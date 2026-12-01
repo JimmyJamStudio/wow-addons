@@ -1,0 +1,14 @@
+# Local captures and conversions (they contain character data)
+*.json
+dumps/
+SavedVariables/
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

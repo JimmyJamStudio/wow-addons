@@ -1,0 +1,63 @@
+# Forever Planner (working name)
+
+A WoW: Forever helper that reads what your character actually has (skills, known recipes, bags, bank, gear, reputation, pet) and turns it into a task list across professions, tuned to your class and level.
+
+Existing addons each cover one piece: profession guides (Mastercraft Forever), bag trackers (Torvin's Logbook), to-do lists (EzNotebook) and supply checklists (Before You Go). This project connects the pieces.
+
+## Features (planned)
+
+- **Leveling routes per profession.** The cheapest path to the next skill-up, built from mats you already own.
+- **Crafts you can make right now.** Recipes you have the mats for, ranked by skill-up chance (orange/yellow) and by usefulness to your class.
+- **Linked professions.** For example: fishing feeds cooking, which feeds the best buff food for your level and spec, which also counts toward pet food for hunters.
+- **Goal-driven shopping lists.** Pick a goal like "fish 40 X", "craft 20 potions" or "reach 225 Leatherworking." The tool subtracts what's in your bags and bank, then lists each missing item with where to get it: farm zone or mob, vendor, or auction house price via Auctionator.
+- **Farm guide with map markers.** Pick a goal such as "cook 20 Tender Wolf Steak." The planner splits it into farm items (Tender Wolf Meat) and buy items (Soothing Spices at a cooking-supply vendor), then:
+  - **Ranks farm spots.** Each candidate is zone + mob, scored on how well the mob's level fits yours, drop rate (QuestieDB's Wowhead rates), how many spawn and how close together, travel distance, and **bonus loot for your other professions** (wolves are skinnable, so you also get leather for Leatherworking and skill-ups for Skinning).
+  - **Puts markers on the world map and minimap** at every spawn of the chosen mobs (HereBeDragons pins, as Questie uses), drawn as a shaded farm area rather than hundreds of dots.
+  - **TomTom arrow** to the nearest cluster, then on to the next one as you clear it.
+  - **Live progress** such as "Tender Wolf Meat 7/20," which shifts to "go buy 20 Soothing Spices" and then "cook at any fire" as each step is done.
+  - The same flow works for fishing (pools, schools and coastline from our own catch log), herbs and ore (node spawns from QuestieDB), and vendor runs.
+- **Faction recipes.** Recipes gated behind reputation, with your current standing, how far you are from the required standing and where to buy them.
+- **Class-aware picks.** Gear, food and consumables are scored against the class and spec you're playing. It works for every class.
+- **Restock reminders.** You set minimums for food, pet food, ammo and reagents. When you drop below one, it tells you to farm, craft or buy, and checks the bank first.
+  - **Opt-in per category.** For example: food, drink, pet food, ammo, bandages, potions, lures, class reagents. Each gets an on/off toggle and a "keep at least N" setting. Sensible defaults come from your class and level, for example drink for mana users.
+  - **Fires at the right moment, not only when you run low:**
+    - entering a city or inn (rested area), where you can actually shop
+    - talking to a vendor who sells something you're short on. This could highlight it, or offer a one-click "buy up to N"; auto-buy would be opt-in only.
+    - talking to a banker when the bank holds what your bags are missing
+    - hearthing or leaving town while still short, as a last-chance warning
+  - **A small always-visible counter** you can turn on, for example "Food 12 · Drink 4 · Pet 18 · Arrows 1,767". Items go yellow when low and red when nearly out.
+  - **Smart levels:** suggests the best food and drink for your current level, and points out when your stack has fallen behind (for example, the food you carry is from 15 levels ago).
+
+- **Class macros.** A Macros tab with a library per class. Each entry has a description, a check that you know the spells, and an **Install** button. The button creates the macro (per character) and puts it on your cursor to drop on your action bar.
+  - Hunter starters: aspect swap (Hawk ⇄ Cheetah), pet attack plus Hunter's Mark, Feign Death, Mend Pet.
+  - **Weapon swap builder:** pick the two-hander and the main-hand/off-hand pair from your bags. It writes a one-button toggle macro using exact item names, and it warns when you lack the free bag slot needed to go from dual wield back to the two-hander.
+  - Players can add their own macros to the library, for example a Maraudon Princess farming macro once we find a trustworthy one.
+
+## Parked
+
+- **Custom map areas** (drawing your own farm spot). Back-burnered 2026-12-01, possibly skipped. The automatic spots from spawn data should cover this.
+
+## Plan
+
+1. **Dump addon** (`addon/ForeverPlannerDump`, done). A dev tool that writes a snapshot to SavedVariables so we can see what Forever's API exposes.
+2. **In-game addon** (`addon/ForeverPlanner`, in progress). It reads everything live, so players never need to `/reload`. An outside planner was dropped in favor of building straight in-game (2026-12-01).
+   - **v0.1 restock reminders** (built, untested in game): the categories above with keep-at-least and restock-to numbers, reminders in cities and inns, a vendor panel with Buy buttons, bank awareness, warnings when leaving town or hearthing out, running-low warnings, pet happiness warnings, the on-screen counter and `/fp track` for any item. Pet food uses QuestieDB's PetFood table.
+   - **Next:** the planner window (crafts you can make now, skill-up picks), then goal shopping lists, the farm guide and faction recipes.
+3. **Optional web companion** fed by an export string.
+
+## Using the addon
+
+`/fp` opens the options. `/fp status` lists every category. `/fp track [item] 10 20` restocks any item, such as class reagents. Right-click the counter for options, and drag it to move it.
+
+The game API reports what you have, not where things come from. Source data has to ship with the tool. Candidate data sources already installed: QuestieDB, AtlasLootClassic_Crafting and Auctionator prices. Check their licenses before reusing any of them.
+
+## Using the dump addon
+
+The addon folder is linked into `_forever_\Interface\AddOns\ForeverPlannerDump` with a directory junction, so edits here go live after a `/reload`.
+
+1. Log in. Bags, skills, gear, reputation, talents and pet are captured automatically.
+2. Open each profession window once (Cooking, Leatherworking, First Aid, and so on) to capture known recipes and their reagents.
+3. Visit a banker once to capture the bank.
+4. Type `/fpd` to see what's captured, then `/reload` to write it to disk.
+
+Output goes to `WTF\Account\<account>\SavedVariables\ForeverPlannerDump.lua`.

@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Forever Planner
+## Notes: Restock reminders for food, drink, pet food, ammo, bandages and more. Profession planning is coming next.
+## Author: Jimmy Jam Studio
+## Version: 0.1.0
+## OptionalDeps: QuestieDB
+## SavedVariablesPerCharacter: ForeverPlannerCharDB
+
+Core.lua
+Items.lua
+Restock.lua
+Merchant.lua
+UI.lua
+Macros.lua

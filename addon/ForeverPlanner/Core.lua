@@ -1,0 +1,231 @@
+-- Forever Planner: core (namespace, saved settings, events, timers, slash commands)
+local ADDON, FP = ...
+_G.ForeverPlanner = FP
+FP.version = "0.1.0"
+
+---------------------------------------------------------------------------
+-- Output
+---------------------------------------------------------------------------
+local PREFIX = "|cff33ff99Forever Planner|r: "
+
+function FP:Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(msg))
+end
+
+function FP.Money(copper)
+    copper = math.floor(copper or 0)
+    if GetCoinTextureString then return GetCoinTextureString(copper) end
+    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    if g > 0 then return string.format("%dg %ds %dc", g, s, c) end
+    if s > 0 then return string.format("%ds %dc", s, c) end
+    return string.format("%dc", c)
+end
+
+---------------------------------------------------------------------------
+-- Events: several handlers per event, each one isolated with pcall so one
+-- failure can't break the others. Events Forever doesn't know are skipped.
+---------------------------------------------------------------------------
+local frame = CreateFrame("Frame")
+local handlers = {}
+
+function FP:On(event, fn, unit)
+    if not handlers[event] then
+        local ok
+        if unit then
+            ok = pcall(frame.RegisterUnitEvent, frame, event, unit)
+        else
+            ok = pcall(frame.RegisterEvent, frame, event)
+        end
+        if not ok then return false end
+        handlers[event] = {}
+    end
+    table.insert(handlers[event], fn)
+    return true
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+    local list = handlers[event]
+    if not list then return end
+    for i = 1, #list do
+        local ok, err = pcall(list[i], event, ...)
+        if not ok then geterrorhandler()(err) end
+    end
+end)
+
+-- Run fn once after `delay` seconds; repeated calls with the same key while
+-- waiting are merged into that one run.
+local pending = {}
+function FP:Schedule(key, delay, fn)
+    if pending[key] then return end
+    pending[key] = true
+    C_Timer.After(delay, function()
+        pending[key] = nil
+        local ok, err = pcall(fn)
+        if not ok then geterrorhandler()(err) end
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Saved settings (per character, since class and professions differ)
+---------------------------------------------------------------------------
+FP.CATEGORIES = {
+    { key = "food",    label = "Food",            short = "Food" },
+    { key = "drink",   label = "Drink",           short = "Drink" },
+    { key = "petfood", label = "Pet food",        short = "Pet" },
+    { key = "ammo",    label = "Ammo",            short = "Ammo" },
+    { key = "bandage", label = "Bandages",        short = "Bandages" },
+    { key = "healpot", label = "Healing potions", short = "HP pots" },
+    { key = "manapot", label = "Mana potions",    short = "MP pots" },
+    { key = "lure",    label = "Fishing lures",   short = "Lures" },
+}
+
+local DEFAULTS = {
+    counter = { shown = true, locked = false },
+    triggers = {
+        city = true,      -- entering a city or inn (rested area)
+        vendor = true,    -- restock panel at vendors
+        bank = true,      -- banker holds what your bags are missing
+        leaving = true,   -- leaving a rested area or hearthing while short
+        low = true,       -- a category drops below its minimum
+        pet = true,       -- pet is no longer happy
+    },
+    screenAlert = true,
+    sound = true,
+    cats = {},
+    tracked = {},         -- [itemID] = { enabled, min, target }
+    bank = nil,           -- last bank visit: { at, counts = {}, items = {} }
+    pet = nil,            -- last known pet: { name, family, level, foodTypes = {} }
+}
+
+local function fill(dst, src)
+    for k, v in pairs(src) do
+        if dst[k] == nil then
+            if type(v) == "table" then
+                dst[k] = {}
+                fill(dst[k], v)
+            else
+                dst[k] = v
+            end
+        elseif type(v) == "table" and type(dst[k]) == "table" then
+            fill(dst[k], v)
+        end
+    end
+end
+
+-- Category defaults depend on class and professions, so they're set at login.
+local function categoryDefaults()
+    local _, class = UnitClass("player")
+    local hunter = class == "HUNTER"
+    local usesMana = UnitPowerType("player") == 0 or class == "DRUID"
+    local fishing, firstAid
+    if GetProfessions then
+        local _, _, _, f, _, fa = GetProfessions()
+        fishing, firstAid = f, fa
+    end
+    return {
+        food    = { enabled = true,              min = 10,   target = 20 },
+        drink   = { enabled = usesMana,          min = 10,   target = 20 },
+        petfood = { enabled = hunter,            min = 10,   target = 20 },
+        ammo    = { enabled = hunter,            min = 1000, target = 2000 },
+        bandage = { enabled = firstAid ~= nil,   min = 10,   target = 20 },
+        healpot = { enabled = false,             min = 5,    target = 10 },
+        manapot = { enabled = false,             min = 5,    target = 10 },
+        lure    = { enabled = fishing ~= nil,    min = 3,    target = 10 },
+    }
+end
+
+FP:On("ADDON_LOADED", function(_, name)
+    if name ~= ADDON then return end
+    ForeverPlannerCharDB = ForeverPlannerCharDB or {}
+    FP.db = ForeverPlannerCharDB
+    fill(FP.db, DEFAULTS)
+end)
+
+FP:On("PLAYER_LOGIN", function()
+    fill(FP.db.cats, categoryDefaults())
+    if FP.OnLogin then FP:OnLogin() end
+end)
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+local function itemIDFrom(text)
+    if not text then return nil end
+    return tonumber(text:match("item:(%d+)")) or tonumber(text:match("^%s*(%d+)"))
+end
+
+local HELP = {
+    "/fp - open the restock options",
+    "/fp status - list every category and what you carry",
+    "/fp macros - class macros and the weapon swap builder",
+    "/fp counter - show or hide the on-screen counter",
+    "/fp lock - lock or unlock the counter",
+    "/fp track [item] [min] [target] - restock a specific item (shift-click it into chat)",
+    "/fp untrack [item] - stop tracking it",
+    "/fp resetpos - move the counter back to the middle of the screen",
+}
+
+SLASH_FOREVERPLANNER1 = "/fp"
+SLASH_FOREVERPLANNER2 = "/foreverplanner"
+SlashCmdList.FOREVERPLANNER = function(msg)
+    msg = msg or ""
+    local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = (cmd or ""):lower()
+
+    if cmd == "" or cmd == "options" or cmd == "config" then
+        FP.UI.ToggleOptions()
+    elseif cmd == "macros" or cmd == "macro" or cmd == "swap" then
+        FP.Macros.Toggle()
+    elseif cmd == "status" then
+        FP.Restock.PrintStatus()
+    elseif cmd == "counter" then
+        FP.db.counter.shown = not FP.db.counter.shown
+        FP:Refresh()
+        FP:Print("Counter " .. (FP.db.counter.shown and "shown." or "hidden."))
+    elseif cmd == "lock" then
+        FP.db.counter.locked = not FP.db.counter.locked
+        FP:Print("Counter " .. (FP.db.counter.locked and "locked." or "unlocked; drag it to move it."))
+    elseif cmd == "resetpos" then
+        FP.db.counter.point = nil
+        FP.UI.PlaceCounter()
+    elseif cmd == "track" then
+        local id = itemIDFrom(rest)
+        if not id then FP:Print("Usage: /fp track [item link or ID] [min] [target]"); return end
+        local after
+        if rest:find("|H") then
+            after = rest:gsub("|c.-|r", "")      -- drop the item link
+        else
+            after = rest:gsub("^%s*%d+", "")     -- drop the leading item ID
+        end
+        local min, target = after:match("(%d+)%s*(%d*)")
+        min = tonumber(min) or 5
+        target = tonumber(target) or min * 2
+        FP.db.tracked[id] = { enabled = true, min = min, target = math.max(target, min) }
+        FP:Refresh()
+        FP:Print(string.format("Tracking %s: keep at least %d, restock to %d.", FP.Items.Name(id), min, math.max(target, min)))
+    elseif cmd == "debug" and rest == "quiver" then
+        local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        for bag = 1, (NUM_BAG_SLOTS or 4) do
+            local invID = C_Container and C_Container.ContainerIDToInventoryID
+                and select(2, pcall(C_Container.ContainerIDToInventoryID, bag))
+            local id = type(invID) == "number" and GetInventoryItemID("player", invID)
+            local name = (C_Container and C_Container.GetBagName and C_Container.GetBagName(bag)) or "?"
+            local classID, subID
+            if id then classID, subID = select(6, GetInstant(id)) end
+            FP:Print(string.format("bag %d: inv %s, item %s (%s), class %s/%s, %d slots",
+                bag, tostring(invID), tostring(id), name, tostring(classID), tostring(subID),
+                (C_Container and C_Container.GetContainerNumSlots(bag)) or 0))
+        end
+    elseif cmd == "untrack" then
+        local id = itemIDFrom(rest)
+        if id and FP.db.tracked[id] then
+            FP.db.tracked[id] = nil
+            FP:Refresh()
+            FP:Print("Stopped tracking " .. FP.Items.Name(id) .. ".")
+        else
+            FP:Print("That item isn't tracked.")
+        end
+    else
+        for _, line in ipairs(HELP) do FP:Print(line) end
+    end
+end

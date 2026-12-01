@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Forever Planner Dump
+## Notes: Snapshots your skills, recipes, bags, bank, gear, talents and pet to SavedVariables for the Forever Planner.
+## Author: Jimmy Jam Studio
+## Version: 0.3.0
+## SavedVariables: ForeverPlannerDumpDB
+
+Dump.lua

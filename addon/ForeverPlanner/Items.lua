@@ -1,0 +1,283 @@
+-- Forever Planner: item classification and bag/bank counting
+local _, FP = ...
+local Items = {}
+FP.Items = Items
+
+local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local GetItemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+local RequestLoad = C_Item and C_Item.RequestLoadItemDataByID
+
+local CLASS_CONSUMABLE, CLASS_WEAPON, CLASS_PROJECTILE = 0, 2, 6
+local SUB_BANDAGE = 7
+local AMMO_ARROW, AMMO_BULLET = 2, 3
+local WEAPON_BOW, WEAPON_GUN, WEAPON_CROSSBOW = 2, 3, 18
+local RANGED_SLOT = INVSLOT_RANGED or 18
+
+-- Fishing lures by item ID (Classic). Forever may add more; /fp track covers those.
+local LURES = { [6529] = true, [6530] = true, [6532] = true, [6533] = true, [6811] = true, [7307] = true }
+
+-- Item spell names are English for now. Localising them is a release task.
+local FOOD_SPELLS = { ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+local DRINK_SPELLS = { ["Drink"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+
+function Items.Name(id)
+    local name = GetItemInfo(id)
+    return name or ("item " .. id)
+end
+
+---------------------------------------------------------------------------
+-- Classification. Returns nil while the item's data isn't loaded yet; the
+-- caller retries after GET_ITEM_INFO_RECEIVED.
+---------------------------------------------------------------------------
+local cache = {}
+Items.missing = false
+
+function Items.Classify(id)
+    local c = cache[id]
+    if c then return c end
+    local _, _, _, _, _, classID, subClassID = GetItemInfoInstant(id)
+    if not classID then return nil end
+    local name, _, _, itemLevel, minLevel = GetItemInfo(id)
+    if not name then
+        if RequestLoad then pcall(RequestLoad, id) end
+        Items.missing = true
+        return nil
+    end
+    local spell = GetItemSpell(id)
+    if classID == CLASS_CONSUMABLE and not spell then
+        -- Every consumable has a use spell; nil means it hasn't loaded yet.
+        Items.missing = true
+        return nil
+    end
+
+    c = { name = name, classID = classID, subClassID = subClassID,
+          itemLevel = itemLevel or 0, minLevel = minLevel or 0, cats = {} }
+    if classID == CLASS_CONSUMABLE then
+        if FOOD_SPELLS[spell] then c.cats.food = true end
+        if DRINK_SPELLS[spell] then c.cats.drink = true end
+        if spell == "First Aid" or subClassID == SUB_BANDAGE then c.cats.bandage = true end
+        if spell == "Healing Potion" or name:find("Healing Potion", 1, true) then c.cats.healpot = true end
+        if spell == "Restore Mana" or name:find("Mana Potion", 1, true) then c.cats.manapot = true end
+    elseif classID == CLASS_PROJECTILE then
+        c.cats.ammo = true
+        c.ammoType = subClassID
+    end
+    if LURES[id] then c.cats.lure = true end
+    cache[id] = c
+    return c
+end
+
+---------------------------------------------------------------------------
+-- Ammo: which projectile the equipped ranged weapon fires.
+-- Returns AMMO_ARROW, AMMO_BULLET, false (no ammo needed) or nil (unknown).
+---------------------------------------------------------------------------
+function Items.WantedAmmo()
+    local id = GetInventoryItemID("player", RANGED_SLOT)
+    if not id then return nil end
+    local _, _, _, _, _, classID, sub = GetItemInfoInstant(id)
+    if classID ~= CLASS_WEAPON then return nil end
+    if sub == WEAPON_BOW or sub == WEAPON_CROSSBOW then return AMMO_ARROW end
+    if sub == WEAPON_GUN then return AMMO_BULLET end
+    return false
+end
+
+-- How much ammo the equipped quivers or ammo pouches hold (slots x stack size).
+-- Returns nil when there's no quiver.
+local CLASS_QUIVER = 11
+function Items.AmmoCapacity(ammoItems)
+    if not (C_Container and C_Container.ContainerIDToInventoryID) then return nil end
+    local slots = 0
+    for bag = 1, (NUM_BAG_SLOTS or 4) do
+        local ok, invID = pcall(C_Container.ContainerIDToInventoryID, bag)
+        local id = ok and invID and GetInventoryItemID("player", invID)
+        if id then
+            local _, _, _, _, _, classID = GetItemInfoInstant(id)
+            if classID == CLASS_QUIVER then slots = slots + (C_Container.GetContainerNumSlots(bag) or 0) end
+        end
+    end
+    if slots == 0 then return nil end
+    local stack = 200
+    for id in pairs(ammoItems or {}) do
+        local s = select(8, GetItemInfo(id))
+        if s and s > 0 then stack = s; break end
+    end
+    return slots * stack
+end
+
+function Items.AmmoLabel()
+    local wanted = Items.WantedAmmo()
+    if wanted == AMMO_ARROW then return "Arrows" end
+    if wanted == AMMO_BULLET then return "Bullets" end
+    return "Ammo"
+end
+
+---------------------------------------------------------------------------
+-- Pet food: the pet's food types (from the game) mapped to item IDs
+-- (QuestieDB's PetFood table, generated from the Forever client).
+---------------------------------------------------------------------------
+local petSet, petSetKey
+
+local function foodTypesFrom(fn, ...)
+    if not fn then return nil end
+    local r = { pcall(fn, ...) }
+    if not r[1] then return nil end
+    local types = type(r[2]) == "table" and r[2] or { select(2, unpack(r)) }
+    local out = {}
+    for _, t in ipairs(types) do
+        if type(t) == "string" and t ~= "" then out[#out + 1] = t end
+    end
+    return #out > 0 and out or nil
+end
+
+-- Records what the pet eats. Uses the live pet when it's out, otherwise the
+-- stable's slot 1 (the active pet on Forever). Returns true if it changed.
+function Items.UpdatePet()
+    local P, S = C_PetInfo, C_StableInfo
+    local pet
+    if UnitExists("pet") then
+        local types = foodTypesFrom(P and P.GetPetFoodTypes)
+        if types then
+            pet = { name = UnitName("pet"), family = UnitCreatureFamily and UnitCreatureFamily("pet"),
+                    level = UnitLevel("pet"), foodTypes = types }
+        end
+    end
+    if not pet and not FP.db.pet and S and S.GetStablePetInfo then
+        local ok, info = pcall(S.GetStablePetInfo, 1)
+        local types = foodTypesFrom(S.GetStablePetFoodTypes, 1)
+        if ok and type(info) == "table" and types then
+            pet = { name = info.name, family = info.familyName, level = info.level, foodTypes = types }
+        end
+    end
+    if not pet then return false end
+    local old = FP.db.pet
+    local changed = not old or old.name ~= pet.name or table.concat(old.foodTypes or {}, ",") ~= table.concat(pet.foodTypes, ",")
+    FP.db.pet = pet
+    return changed
+end
+
+local function questiePetFood()
+    local L = _G.LibQuestieDB
+    if not (L and L.Support and L.Support.Get) then return nil end
+    local ok, pf = pcall(L.Support.Get, "PetFood")
+    if ok and type(pf) == "table" and pf.itemIdsByFoodType and pf.foodTypesByName then return pf end
+    return nil
+end
+
+-- Returns a set of item IDs the pet eats, or nil when we can't tell.
+function Items.PetFoodSet()
+    local pet = FP.db.pet
+    if not (pet and pet.foodTypes) then return nil end
+    local key = table.concat(pet.foodTypes, ",")
+    if petSet and petSetKey == key then return petSet end
+    local pf = questiePetFood()
+    if not pf then return nil end
+    local set = {}
+    for _, typeName in ipairs(pet.foodTypes) do
+        local typeID = pf.foodTypesByName[typeName]
+        for _, itemID in ipairs((typeID and pf.itemIdsByFoodType[typeID]) or {}) do
+            set[itemID] = true
+        end
+    end
+    petSet, petSetKey = set, key
+    return set
+end
+
+-- Without QuestieDB, ask the game directly (only works while the pet is out).
+local function petCanEat(id)
+    local set = Items.PetFoodSet()
+    if set then return set[id] == true end
+    if UnitExists("pet") and C_PetInfo and C_PetInfo.CanPetEatItem then
+        local ok, yes = pcall(C_PetInfo.CanPetEatItem, id)
+        return ok and yes == true
+    end
+    return false
+end
+Items.PetCanEat = petCanEat
+
+---------------------------------------------------------------------------
+-- Which categories an item counts toward (including tracked items).
+---------------------------------------------------------------------------
+function Items.CategoriesOf(id, wantedAmmo)
+    local out = {}
+    local c = Items.Classify(id)
+    if c then
+        for cat in pairs(c.cats) do
+            if cat ~= "ammo" or not wantedAmmo or c.ammoType == wantedAmmo then
+                out[cat] = true
+            end
+        end
+    end
+    if FP.db.pet and petCanEat(id) then out.petfood = true end
+    if FP.db.tracked[id] then out["item:" .. id] = true end
+    return out, c
+end
+
+---------------------------------------------------------------------------
+-- Bags
+---------------------------------------------------------------------------
+function Items.BagIDs()
+    local ids = {}
+    for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do ids[#ids + 1] = bag end
+    return ids
+end
+
+function Items.BankBagIDs()
+    local ids = {}
+    if Enum and Enum.BagIndex then
+        for name, id in pairs(Enum.BagIndex) do
+            if name:find("^CharacterBankTab_%d") then ids[#ids + 1] = id end
+        end
+    end
+    table.sort(ids)
+    return ids
+end
+
+local function slotInfo(bag, slot)
+    if C_Container and C_Container.GetContainerItemInfo then
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        if info then return info.itemID, info.stackCount end
+        return nil
+    end
+    local _, count, _, _, _, _, link = GetContainerItemInfo(bag, slot)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    return id, count
+end
+
+local function numSlots(bag)
+    if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) or 0 end
+    return GetContainerNumSlots(bag) or 0
+end
+
+-- Count every category across the given bags.
+-- Returns counts[cat] = n and items[cat][itemID] = n.
+function Items.Count(bagIDs)
+    local counts, items = {}, {}
+    local wanted = Items.WantedAmmo()
+    Items.missing = false
+    for _, bag in ipairs(bagIDs) do
+        for slot = 1, numSlots(bag) do
+            local id, n = slotInfo(bag, slot)
+            if id then
+                n = n or 1
+                for cat in pairs(Items.CategoriesOf(id, wanted)) do
+                    counts[cat] = (counts[cat] or 0) + n
+                    items[cat] = items[cat] or {}
+                    items[cat][id] = (items[cat][id] or 0) + n
+                end
+            end
+        end
+    end
+    return counts, items
+end
+
+-- Highest required level among the items of a category (for "your food is
+-- from 15 levels ago" warnings).
+function Items.BestMinLevel(itemSet)
+    local best
+    for id in pairs(itemSet or {}) do
+        local c = Items.Classify(id)
+        if c and (not best or c.minLevel > best) then best = c.minLevel end
+    end
+    return best
+end
