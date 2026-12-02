@@ -50,8 +50,10 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
      - Buy buttons on the vendor panel for vendor-sold materials
      - an auction house button that hands the rest to Auctionator's "Forever Planner" shopping list
 
-     Crafting a goal's recipe counts it down. It assumes each craft makes one item.
-   - **Next:** the farm guide (map markers and TomTom for the farm items), then faction recipes.
+     Crafting a goal's recipe counts it down by the items you receive, and recipes that make several per craft need fewer crafts.
+   - **Recipe data is checked against the game** (2026-12-02). Opening a profession window compares it with LibProfessionDB once per session and saves corrections. Corrections found in development ship in `RecipeFixes.lua` (see "Development" below).
+   - **Next:** straighten out the current features, then Onyxia attunement tracking.
+   - **Later, all classes and professions:** built-in restock categories for every class's reagents (Rogue poisons and Flash Powder, Mage runes, Priest candles, Shaman Ankhs, Warlock soul shards, Druid seeds), class macros beyond Hunter, and verifying every crafting profession against the game (only Leatherworking, Cooking and First Aid are verified so far). Then the farm guide (map markers and TomTom) and faction recipes. Forever only for now; other WoW versions come later.
 3. **Optional web companion** fed by an export string.
 
 ## Libraries and credits
@@ -62,17 +64,20 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
 
 ## Using the addon
 
-`/fp` opens the options. `/fp status` lists every category. `/fp track [item] 10 20` restocks any item, such as class reagents. Right-click the counter for options, and drag it to move it.
+`/fp` opens the options. `/fp status` lists every category. `/fp track [item] 10 20` restocks any item, such as class reagents. Click the counter or the goal tracker for a menu of every window; drag to move them. `/fp minimap` adds an optional minimap button.
 
 The game API reports what you have, not where things come from. Source data has to ship with the tool. Candidate data sources already installed: QuestieDB, AtlasLootClassic_Crafting and Auctionator prices. Check their licenses before reusing any of them.
 
-## Using the dump addon
+## Development
 
-The addon folder is linked into `_forever_\Interface\AddOns\ForeverPlannerDump` with a directory junction, so edits here go live after a `/reload`.
+`addon/ForeverPlannerDump` is a **local dev tool and is never shipped**: releases contain `addon/ForeverPlanner` only. It's linked into `_forever_\Interface\AddOns\ForeverPlannerDump` with a directory junction, so edits go live after a `/reload`.
 
-1. Log in. Bags, skills, gear, reputation, talents and pet are captured automatically.
-2. Open each profession window once (Cooking, Leatherworking, First Aid, and so on) to capture known recipes and their reagents.
-3. Visit a banker once to capture the bank.
-4. Type `/fpd` to see what's captured, then `/reload` to write it to disk.
+**Turning it on or off:** at character select, click **AddOns** and tick or untick **Forever Planner Dump**. In game, the dev window's **Turn dev tools off** button disables it for that character and reloads.
 
-Output goes to `WTF\Account\<account>\SavedVariables\ForeverPlannerDump.lua`.
+**Checking recipe data against the game:**
+
+1. In game, type `/fpdev` and click **Capture all**. It opens each crafting profession in turn, saves its recipes, closes it and reloads to write the file. The window reopens afterwards with a summary. If a profession won't open by itself, open it by hand and capture again.
+2. On the PC, run `pwsh ForeverPlanner/tools/dev-sync.ps1`. It compares the capture with the embedded data, regenerates `addon/ForeverPlanner/RecipeFixes.lua` and syntax-checks everything. With `-Watch` it keeps running and syncs after every reload.
+3. Review the `RecipeFixes.lua` diff and commit it.
+
+Bags, skills, gear, reputation, talents and pet are captured automatically at login, and the bank when you visit a banker. `/fpd` prints what's captured. Output goes to `WTF\Account\<account>\SavedVariables\ForeverPlannerDump.lua`.

@@ -690,3 +690,7 @@ SlashCmdList.FOREVERPLANNERDUMP = function(msg)
     if c.errors and #c.errors > 0 then print(("  |cffff6060%d scan errors logged (see SavedVariables).|r"):format(#c.errors)) end
     print("  Type |cffffffff/reload|r to write the file to disk.")
 end
+
+-- For DevWindow.lua
+local _, ns = ...
+ns.Scan, ns.charDB = Scan, charDB

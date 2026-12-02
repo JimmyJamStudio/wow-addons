@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: Forever Planner Dump
-## Notes: Snapshots your skills, recipes, bags, bank, gear, talents and pet to SavedVariables for the Forever Planner.
+## Notes: LOCAL DEV TOOL, never shipped. Snapshots skills, recipes, bags, bank, gear, talents and pet to SavedVariables; /fpdev opens the capture window.
 ## Author: Jimmy Jam Studio
 ## Version: 0.3.0
 ## SavedVariables: ForeverPlannerDumpDB
 
 Dump.lua
+DevWindow.lua
