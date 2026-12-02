@@ -21,6 +21,12 @@ Add-ons embed their libraries so players install one thing. Each project with em
 
 Run the check before every release.
 
+## Checking Lua syntax
+
+`pwsh tools/check-lua.ps1` parses every add-on Lua file with LuaJIT, which uses Lua 5.1 syntax like WoW. Embedded libraries are skipped. The pre-commit hook runs it and stops a commit that has a syntax error. Install LuaJIT once with `winget install DEVCOM.LuaJIT`.
+
+This only catches syntax errors. Runtime errors, such as calling a missing function, still show up only in game, so keep BugSack handy.
+
 ## Working on an add-on in game
 
 Link each add-on folder into the game's `Interface\AddOns` with a directory junction, so edits go live after a `/reload`. New files need a full game restart. For example, in PowerShell:

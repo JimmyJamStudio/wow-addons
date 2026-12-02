@@ -1,8 +1,17 @@
 #!/bin/sh
-# Warn (never block) when an add-on's embedded libraries are behind the
-# versions installed in the game. Enable once per clone:
+# 1. Block the commit when an add-on Lua file has a syntax error (LuaJIT,
+#    Lua 5.1 syntax like WoW). Skipped with a note if LuaJIT isn't installed.
+# 2. Warn (never block) when an add-on's embedded libraries are behind the
+#    versions installed in the game.
+# Enable once per clone:
 #   git config core.hooksPath .githooks
 root="$(git rev-parse --show-toplevel)"
+
+if ! pwsh -NoProfile -File "$root/tools/check-lua.ps1"; then
+  echo "Commit stopped: fix the Lua syntax errors above."
+  exit 1
+fi
+
 for script in "$root"/*/tools/update-libs.ps1; do
   [ -f "$script" ] || continue
   out="$(pwsh -NoProfile -File "$script" -Check 2>&1)"
