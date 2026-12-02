@@ -487,6 +487,14 @@ local function trackerRow(i)
         GameTooltip:Show()
     end)
     r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.x = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
+    r.x:SetSize(16, 16)
+    r.x:SetNormalFontObject("GameFontNormalSmall")
+    r.x:SetHighlightFontObject("GameFontHighlightSmall")
+    r.x:SetText("x")
+    r.x:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r.x:SetScript("OnEnter", r.btn:GetScript("OnEnter"))
+    r.x:SetScript("OnLeave", function() GameTooltip:Hide() end)
     tracker.rows[i] = r
     return r
 end
@@ -503,17 +511,32 @@ end
 
 local function updateTracker(lines)
     local shown = not (FP.db.tracker and FP.db.tracker.hidden)
-    local attune = FP.Attune and FP.Attune.TrackerLines() or {}
+    local attune, attuneKeys = {}, {}
+    if FP.Attune then attune, attuneKeys = FP.Attune.TrackerLines() end
     if (#goals() == 0 and #attune == 0) or not shown then
         if tracker then tracker:Hide() end
         return
     end
     if not tracker then buildTracker() end
     local out = {}
-    for _, l in ipairs(attune) do out[#out + 1] = { text = l } end
+    for i, l in ipairs(attune) do
+        local row = { text = l }
+        local key = attuneKeys and attuneKeys[i]
+        if key then
+            row.remove = function() FP.Attune.SetTracked(key, false) end
+            row.removeTip = "Stop tracking this attunement.\n|cff9d9d9dTurn it back on in Attunements (/fp attune).|r"
+        end
+        out[#out + 1] = row
+    end
     for _, g in ipairs(goals()) do
-        out[#out + 1] = { text = string.format("|cffffd200%s|r x%d", g.name or "?", g.qty),
-                          craft = trackerCraft(g.prof, g.recipe, G.GoalCrafts(g), g.name or "it") }
+        local name, recipe = g.name or "?", g.recipe
+        out[#out + 1] = { text = string.format("|cffffd200%s|r x%d", name, g.qty),
+                          craft = trackerCraft(g.prof, g.recipe, G.GoalCrafts(g), name),
+                          remove = function()
+                              G.Remove(recipe)
+                              FP:Print(string.format("Removed the goal: %s. Add it again with + in the planner (/fp craft).", name))
+                          end,
+                          removeTip = "Remove this craft goal." }
     end
     for _, l in ipairs(lines) do
         local name = G.ItemName(l.id)
@@ -531,7 +554,7 @@ local function updateTracker(lines)
         out[#out + 1] = row
     end
 
-    local y, width, anyButton = -6, 0, false
+    local y, width, anyButton, anyX = -6, 0, false, false
     for i, line in ipairs(out) do
         local r = trackerRow(i)
         r.text:ClearAllPoints()
@@ -540,10 +563,21 @@ local function updateTracker(lines)
         r.text:Show()
         width = math.max(width, r.text:GetStringWidth())
         local h = math.max(r.text:GetStringHeight(), 10)
+        if line.remove then
+            anyX = true
+            r.x:ClearAllPoints()
+            r.x:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -4, y + 3)
+            r.x.fn, r.x.tip = line.remove, line.removeTip
+            r.x:Show()
+            h = math.max(h, 14)
+        else
+            r.x.fn = nil
+            r.x:Hide()
+        end
         if line.craft then
             anyButton = true
             r.btn:ClearAllPoints()
-            r.btn:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -4, y + 3)
+            r.btn:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -22, y + 3)
             r.btn:SetText(line.craft.text)
             r.btn.fn, r.btn.tip = line.craft.fn, line.craft.tip
             r.btn:Show()
@@ -557,8 +591,9 @@ local function updateTracker(lines)
     for i = #out + 1, #tracker.rows do
         tracker.rows[i].text:Hide()
         tracker.rows[i].btn:Hide()
+        tracker.rows[i].x:Hide()
     end
-    tracker:SetSize(math.max(width + 16 + (anyButton and 64 or 0), 120), -y + 4)
+    tracker:SetSize(math.max(width + 16 + (anyButton and 84 or anyX and 24 or 0), 120), -y + 4)
     tracker:Show()
 end
 

@@ -233,12 +233,15 @@ function A.Summary(att)
 end
 
 -- Lines for the on-screen tracker.
+-- Returns the lines, and keys[i] = attunement key for each attunement's first line
+-- (the tracker puts a "stop tracking" button there).
 function A.TrackerLines()
-    local out = {}
+    local out, keys = {}, {}
     FP.db.attune = FP.db.attune or {}
     for _, att in ipairs(A.LIST) do
         if FP.db.attune[att.key] then
             local done, total, nxt = A.Summary(att)
+            keys[#out + 1] = att.key
             if done == total then
                 out[#out + 1] = string.format("|cff33ff99%s attunement: done|r", att.name)
             else
@@ -253,7 +256,7 @@ function A.TrackerLines()
             end
         end
     end
-    return out
+    return out, keys
 end
 
 function A.SetTracked(key, on)
