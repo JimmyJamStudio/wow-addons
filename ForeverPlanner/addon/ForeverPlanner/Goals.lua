@@ -239,6 +239,7 @@ function G.Shopping()
             -- n items from recipes that make several per craft (Cured Rugged Hide makes 2)
             local crafts = math.ceil(n / m.yield)
             l.craft = l.craft + n
+            l.maker = m
             for rid, q in pairs(m.reagents) do want(rid, q * crafts, depth + 1) end
             local spare = crafts * m.yield - n
             if spare > 0 then pool[id] = (pool[id] or 0) + spare end
@@ -257,6 +258,67 @@ function G.Shopping()
         l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)
     end
     return lines
+end
+
+---------------------------------------------------------------------------
+-- Craft buttons
+-- The game only crafts while that profession's window is open, and each
+-- craft must come from a click. So a click opens the profession at the recipe
+-- if it isn't open yet; the next click crafts (as many as the goal needs and
+-- your bags allow, in one go).
+---------------------------------------------------------------------------
+local function openProfession()
+    local T = C_TradeSkillUI
+    if not (T and T.GetBaseProfessionInfo) then return nil end
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return nil end
+    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil end
+    local ok, base = pcall(T.GetBaseProfessionInfo)
+    return ok and base and base.professionID or nil
+end
+
+-- How many crafts: { can = from bags now, want = still needed, bank = more in the bank }
+function G.CraftCount(profID, recipeID, wantCrafts)
+    local r = G.Recipe(profID, recipeID)
+    if not (r and C.Craftable(r) and r.reagents and next(r.reagents)) then return 0, wantCrafts or 0, false end
+    local bags, bank = C.Inventory()
+    local total, fromBags = C.MaxCrafts(r.reagents, bags, bank)
+    return math.min(wantCrafts, fromBags), wantCrafts, total > fromBags
+end
+
+-- Crafts still needed for a goal.
+function G.GoalCrafts(g)
+    local r = G.Recipe(g.prof, g.recipe)
+    return math.max(0, math.ceil(g.qty / ((r and r.yield) or 1)))
+end
+
+function G.CraftNow(profID, recipeID, wantCrafts, name)
+    name = name or "it"
+    if InCombatLockdown() then FP:Print("You can't craft in combat."); return end
+    if not C.IsLearned(profID, recipeID) then FP:Print("You haven't learned " .. name .. " yet."); return end
+    local can, _, inBank = G.CraftCount(profID, recipeID, wantCrafts)
+    if can <= 0 then
+        FP:Print(string.format("Not enough materials in your bags for %s.%s", name,
+            inBank and " Some are in your bank: take them out first." or ""))
+        return
+    end
+    local T = C_TradeSkillUI
+    if openProfession() ~= profID then
+        local opened = false
+        if T and T.OpenRecipe then opened = pcall(T.OpenRecipe, recipeID) end
+        if not opened and T and T.OpenTradeSkill then opened = pcall(T.OpenTradeSkill, profID) end
+        if opened then
+            FP:Print(string.format("Opened the profession. Click Craft again to make %s.", name))
+        else
+            FP:Print("Couldn't open the profession. Open it yourself, then click Craft.")
+        end
+        return
+    end
+    if not (T and T.CraftRecipe) then
+        FP:Print("This version of the game has no crafting call for add-ons. Craft from the profession window.")
+        return
+    end
+    local ok, err = pcall(T.CraftRecipe, recipeID, can)
+    if not ok then FP:Print("Couldn't craft: " .. tostring(err)) end
 end
 
 -- Totals for the tracker headline.

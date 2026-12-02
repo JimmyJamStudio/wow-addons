@@ -191,6 +191,19 @@ local function getRow(i)
     r.action:SetSize(22, ROW_H)
     r.action:SetPoint("RIGHT", -2, 0)
     r.action:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    -- Second button (Craft on goal rows), left of the first.
+    r.craft = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.craft:SetSize(60, ROW_H)
+    r.craft:SetPoint("RIGHT", r.action, "LEFT", -2, 0)
+    r.craft:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r.craft:SetScript("OnEnter", function(self)
+        if not self.tip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.craft:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.craft:SetMotionScriptsWhileDisabled(true)
     r:SetScript("OnEnter", function(self)
         if self.entry then recipeTooltip(self) elseif self.mat then matTooltip(self) end
     end)
@@ -365,6 +378,22 @@ local function profByID()
     return out
 end
 
+-- The Craft button for a recipe that needs `crafts` more casts.
+local function craftButton(profID, recipeID, crafts, name)
+    local G = FP.Goals
+    if not C.IsLearned(profID, recipeID) or crafts <= 0 then return nil end
+    local can, _, inBank = G.CraftCount(profID, recipeID, crafts)
+    local tip
+    if can > 0 then
+        tip = string.format("Craft %d %s (%s).\n|cff9d9d9dOpens the profession first if it isn't open; then click again.|r",
+            can, name, can < crafts and string.format("all your bags allow, %d needed", crafts) or "all that's needed")
+    else
+        tip = "Not enough materials in your bags." .. (inBank and "\n|cff9d9d9dSome are in your bank.|r" or "")
+    end
+    return { text = can > 0 and ("Craft " .. can) or "Craft", enabled = can > 0, tip = tip,
+             fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
+end
+
 local function buildGoals()
     lines = {}
     local G = FP.Goals
@@ -389,6 +418,7 @@ local function buildGoals()
             end
             addLine("goal", colored(e) .. " |cffffffffx" .. g.qty .. "|r", status, "", e,
                 { text = "x", fn = function() G.Remove(g.recipe) end })
+            lines[#lines].craft = craftButton(g.prof, g.recipe, G.GoalCrafts(g), e.name)
         end
     end
     addLine("gap")
@@ -399,10 +429,13 @@ local function buildGoals()
     for _, l in ipairs(mats) do
         local icon = FP.Items.Icon(l.id)
         local name = (icon and ("|T" .. icon .. ":14|t ") or "") .. itemName(l.id)
-        local mid, right
+        local mid, right, craft
         if l.craft > 0 then
             mid = string.format("|cff9d9d9dhave %d, make %d yourself|r", l.have, l.craft)
-            right = "|cff9d9d9dcraft|r"
+            right = ""
+            local m = l.maker
+            craft = m and craftButton(m.prof, m.recipe, math.ceil(l.craft / (m.yield or 1)), itemName(l.id))
+            if not craft then right = "|cff9d9d9dcraft|r" end
         elseif l.short == 0 then
             mid = string.format("|cff33ff99have %d / %d|r", l.need, l.need)
             right = "|cff33ff99done|r"
@@ -413,7 +446,7 @@ local function buildGoals()
             mid = string.format("have %d / %d  |cff9d9d9d%s|r%s", l.have, l.need, src, ah)
             right = "|cffff8040need " .. l.short .. "|r"
         end
-        lines[#lines + 1] = { kind = "mat", left = name, mid = mid, right = right, mat = l }
+        lines[#lines + 1] = { kind = "mat", left = name, mid = mid, right = right, mat = l, craft = craft }
     end
     addLine("gap")
     addLine("note", "|cff808080Vendor items get Buy buttons on the vendor panel. Farm the rest or use the AH button.|r")
@@ -438,6 +471,22 @@ local function render()
         else
             r.action.fn = nil
             r.action:Hide()
+        end
+        local c = line.craft
+        if c then
+            r.craft:SetText(c.text)
+            r.craft.fn, r.craft.tip = c.fn, c.tip
+            r.craft:SetEnabled(c.enabled ~= false)
+            r.craft:ClearAllPoints()
+            if line.action then
+                r.craft:SetPoint("RIGHT", r.action, "LEFT", -2, 0)
+            else
+                r.craft:SetPoint("RIGHT", -2, 0)
+            end
+            r.craft:Show()
+        else
+            r.craft.fn, r.craft.tip = nil, nil
+            r.craft:Hide()
         end
         r:EnableMouse(line.entry ~= nil or line.mat ~= nil)
         r:Show()

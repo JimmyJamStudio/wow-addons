@@ -521,6 +521,7 @@ local PROBE = {
     "GetSpecialization", "GetPetHappiness", "GetPetFoodTypes", "GetNormalizedRealmName",
     "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeInfo", "C_TradeSkillUI.GetRecipeSchematic",
     "C_TradeSkillUI.GetBaseProfessionInfo", "C_TradeSkillUI.GetChildProfessionInfo", "C_TradeSkillUI.OpenTradeSkill",
+    "C_TradeSkillUI.CraftRecipe", "C_TradeSkillUI.OpenRecipe", "DoTradeSkill",
     "C_Reputation.GetNumFactions", "C_Reputation.GetFactionDataByIndex", "C_Reputation.ExpandAllFactionHeaders",
     "C_ClassTalents.GetActiveConfigID", "C_Traits.GetConfigInfo", "C_SpecializationInfo.GetTalentInfo",
     "C_Bank.FetchPurchasedBankTabData", "C_Container.GetContainerNumSlots", "C_Item.GetItemCount",
