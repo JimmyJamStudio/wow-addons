@@ -260,7 +260,9 @@ function Items.Count(bagIDs)
             local id, n = slotInfo(bag, slot)
             if id then
                 n = n or 1
-                for cat in pairs(Items.CategoriesOf(id, wanted)) do
+                local cats, c = Items.CategoriesOf(id, wanted)
+                for cat in pairs(cats) do
+                    Items.Remember(cat, id, c)
                     counts[cat] = (counts[cat] or 0) + n
                     items[cat] = items[cat] or {}
                     items[cat][id] = (items[cat][id] or 0) + n
@@ -269,6 +271,45 @@ function Items.Count(bagIDs)
         end
     end
     return counts, items
+end
+
+-- Every item in the given bags: { [itemID] = count }.
+function Items.CountAll(bagIDs)
+    local out = {}
+    for _, bag in ipairs(bagIDs) do
+        for slot = 1, numSlots(bag) do
+            local id, n = slotInfo(bag, slot)
+            if id then out[id] = (out[id] or 0) + (n or 1) end
+        end
+    end
+    return out
+end
+
+-- How "good" an item is within a category: required level, or item level for
+-- pet food (most pet food has no level requirement).
+function Items.Rank(cat, c)
+    if not c then return 0 end
+    return (cat == "petfood" and c.itemLevel or c.minLevel) or 0
+end
+
+-- Categories where you can choose which item to buy.
+Items.PICKABLE = { food = true, drink = true, petfood = true, ammo = true, bandage = true, healpot = true, manapot = true }
+
+-- Remember items seen at vendors or carried, per category, so the "Buy" picker
+-- can offer them later: FP.db.seen[cat][itemID] = { n = name, l = rank }.
+function Items.Remember(cat, id, c)
+    if not Items.PICKABLE[cat] then return end
+    FP.db.seen = FP.db.seen or {}
+    local s = FP.db.seen[cat]
+    if not s then s = {}; FP.db.seen[cat] = s end
+    if s[id] then return end
+    c = c or Items.Classify(id)
+    if c then s[id] = { n = c.name, l = Items.Rank(cat, c) } end
+end
+
+function Items.Icon(id)
+    if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
+    return GetItemIcon and GetItemIcon(id)
 end
 
 -- Highest required level among the items of a category (for "your food is

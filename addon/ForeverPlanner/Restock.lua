@@ -63,6 +63,18 @@ function R.Shortages()
     return out
 end
 
+-- What a vendor should offer: anything below "keep at least", plus anything
+-- below the top-up percentage of "restock to" (so you can top up while you're
+-- at a vendor anyway, without being nagged about it elsewhere).
+function R.VendorNeeds()
+    local out = {}
+    local pct = (FP.db.topUp or 80) / 100
+    for _, row in ipairs(R.Rows()) do
+        if row.low or row.count < math.floor(row.target * pct) then out[#out + 1] = row end
+    end
+    return out
+end
+
 local function listText(rows)
     local parts = {}
     for _, row in ipairs(rows) do
@@ -87,7 +99,8 @@ function R.LevelNotes()
     if level < 20 then return notes end
     for _, key in ipairs({ "food", "drink" }) do
         local cfg = FP.db.cats[key]
-        if cfg and cfg.enabled and (R.counts[key] or 0) > 0 then
+        -- No nagging when you picked a specific item to buy.
+        if cfg and cfg.enabled and not cfg.prefer and (R.counts[key] or 0) > 0 then
             local best = FP.Items.BestMinLevel(R.items[key])
             if best and level - best >= FOOD_LAG then
                 notes[#notes + 1] = string.format("Your best %s is for level %d; you're %d. Time for an upgrade.", key, best, level)
@@ -119,28 +132,61 @@ local function shortScreenText(rows)
     return "Restock: " .. table.concat(parts, " · ")
 end
 
+-- Could you fix this shortage in the town you're in? A vendor here sells it,
+-- or the bank has some. Tracked items and lures we can't look up, so yes.
+function R.CanGetHere(row)
+    if row.bank > 0 or not FP.Items.PICKABLE[row.key] then return true end
+    return FP.Merchant and FP.Merchant.SellersText and FP.Merchant.SellersText(row.key) ~= nil
+end
+
 function R.CityReminder()
     if not FP.db.triggers.city then return end
     local short = R.Shortages()
     local notes = R.LevelNotes()
     if #short == 0 and #notes == 0 then return end
     local text
+    -- Only pop up on screen for things you can actually get here: a vendor in
+    -- this zone sells it, or your bank has it. The rest is a chat note.
+    local here = {}
     if #short > 0 then
-        text = "You're in town. Restock: " .. listText(short) .. "."
+        local parts = {}
+        for _, row in ipairs(short) do
+            local where = FP.Merchant and FP.Merchant.SellersText and FP.Merchant.SellersText(row.key)
+            local s = string.format("%s %d/%d", row.label, row.count, row.min)
+            if where then
+                s = s .. " (" .. where .. ")"
+                here[#here + 1] = row
+            elseif R.CanGetHere(row) then
+                here[#here + 1] = row
+            else
+                s = s .. " (no seller known here)"
+            end
+            parts[#parts + 1] = s
+        end
+        text = "You're in town. Restock: " .. table.concat(parts, ", ") .. "."
         local b = bankText(short)
         if b then text = text .. " " .. b end
     else
         text = "You're in town."
     end
     if #notes > 0 then text = text .. " " .. table.concat(notes, " ") end
-    R.Alert("city", text, #short > 0 and shortScreenText(short) or nil, false)
+    R.Alert("city", text, #here > 0 and shortScreenText(here) or nil, false)
 end
 
 function R.LeavingWarning(how)
     if not FP.db.triggers.leaving then return end
     local short = R.Shortages()
     if #short == 0 then return end
-    R.Alert("leaving", how .. " while short on " .. listText(short) .. ".", "Still short! " .. shortScreenText(short), true)
+    local here = {}
+    for _, row in ipairs(short) do
+        if R.CanGetHere(row) then here[#here + 1] = row end
+    end
+    if #here > 0 then
+        R.Alert("leaving", how .. " while short on " .. listText(short) .. ".", "Still short! " .. shortScreenText(here), true)
+    else
+        -- Nothing here could have fixed it: a quiet note, no horn.
+        R.Alert("leaving", how .. " while short on " .. listText(short) .. ". No vendor here sells it that I know of.", nil, false)
+    end
 end
 
 -- A category just crossed below its minimum.
@@ -170,7 +216,7 @@ local function scanBank()
         slots = slots + ((C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0)
     end
     if slots == 0 and not any then return false end
-    FP.db.bank = { at = time(), counts = counts, items = items }
+    FP.db.bank = { at = time(), counts = counts, items = items, all = FP.Items.CountAll(FP.Items.BankBagIDs()) }
     return true
 end
 
@@ -217,17 +263,34 @@ FP:On("PLAYERBANKSLOTS_CHANGED", function() if bankOpen then FP:Schedule("bank",
 -- Pet happiness: 1 unhappy, 2 content, 3 happy
 ---------------------------------------------------------------------------
 local lastHappiness
+local petDied = false
 local HAPPINESS = { "unhappy", "content", "happy" }
+
+local function petAlert(happiness, loud)
+    if not FP.db.triggers.pet then return end
+    local name = UnitName("pet") or "Your pet"
+    local food = (R.counts.petfood or 0) > 0 and "" or " You have no pet food in your bags."
+    R.Alert("pet", string.format("%s is %s now. Feed them to keep the damage bonus.%s", name, HAPPINESS[happiness] or "less happy", food),
+        string.format("Feed %s", name), loud)
+end
 
 local function checkPet()
     if not (UnitExists("pet") and C_PetInfo and C_PetInfo.GetPetHappiness) then lastHappiness = nil; return end
+    -- Dying costs happiness, but you can't feed a dead pet (or one while
+    -- you're dead). Wait until it's revived and you're both alive.
+    if UnitIsDeadOrGhost("pet") or UnitIsDeadOrGhost("player") then
+        if UnitIsDeadOrGhost("pet") then petDied = true end
+        lastHappiness = nil
+        return
+    end
     local ok, happiness = pcall(C_PetInfo.GetPetHappiness)
     if not ok or type(happiness) ~= "number" then return end
-    if lastHappiness and happiness < lastHappiness and happiness < 3 and FP.db.triggers.pet then
-        local name = UnitName("pet") or "Your pet"
-        local food = (R.counts.petfood or 0) > 0 and "" or " You have no pet food in your bags."
-        R.Alert("pet", string.format("%s is %s now. Feed them to keep the damage bonus.%s", name, HAPPINESS[happiness] or "less happy", food),
-            string.format("Feed %s", name), happiness == 1)
+    if petDied then
+        -- Just revived: one quiet reminder if it needs food.
+        petDied = false
+        if happiness < 3 then petAlert(happiness, false) end
+    elseif lastHappiness and happiness < lastHappiness and happiness < 3 then
+        petAlert(happiness, happiness == 1)
     end
     lastHappiness = happiness
 end
@@ -248,13 +311,34 @@ local function refreshSoon()
     FP:Schedule("refresh", 0.3, function() FP:Refresh() end)
 end
 
+-- Resting in a town or inn, as opposed to at a campfire or sleeping bag.
+local townRest = false
+
+local function isTown()
+    local t = FP.Merchant and FP.Merchant.InTown and FP.Merchant.InTown()
+    if t == nil then return true end   -- can't tell (no QuestieDB, scan not done): assume town
+    return t
+end
+
+-- Just started resting: town reminder, unless it's a campfire.
+local function arrived()
+    if not IsResting() then return end
+    townRest = isTown()
+    if townRest then
+        FP:Refresh()
+        R.CityReminder()
+    end
+end
+
 function FP:OnLogin()
     wasResting = IsResting()
     FP:Refresh()
+    -- Learn where the inns are (background, a few seconds).
+    if FP.Merchant and FP.Merchant.ScanInns then FP.Merchant.ScanInns() end
     -- The pet usually appears a moment after login.
     C_Timer.After(3, function() FP:Refresh() end)
     -- Logging in at an inn or in a city counts as arriving in town.
-    if wasResting then FP:Schedule("city", 6, function() FP:Refresh(); R.CityReminder() end) end
+    if wasResting then FP:Schedule("city", 6, arrived) end
     checkPet()
 end
 
@@ -275,20 +359,25 @@ FP:On("UNIT_PET", function(_, unit)
     FP:Schedule("pet", 1, checkPet)
 end)
 FP:On("UNIT_HAPPINESS", function() FP:Schedule("pet", 0.5, checkPet) end)
+FP:On("UNIT_HEALTH", function()
+    if UnitIsDeadOrGhost("pet") then petDied = true; lastHappiness = nil end
+end, "pet")
 FP:On("PET_UI_UPDATE", function() FP:Schedule("pet", 0.5, checkPet) end)
 
 FP:On("PLAYER_UPDATE_RESTING", function()
     local now = IsResting()
     if now and not wasResting then
-        FP:Schedule("city", 2, function() FP:Refresh(); R.CityReminder() end)
+        townRest = false
+        FP:Schedule("city", 2, arrived)
     elseif wasResting and not now then
-        R.LeavingWarning("Leaving town")
+        if townRest then R.LeavingWarning("Leaving town") end
+        townRest = false
     end
     wasResting = now
 end)
 
 FP:On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
-    if spellID == HEARTHSTONE and IsResting() then R.LeavingWarning("Hearthing out") end
+    if spellID == HEARTHSTONE and IsResting() and townRest then R.LeavingWarning("Hearthing out") end
 end, "player")
 
 ---------------------------------------------------------------------------

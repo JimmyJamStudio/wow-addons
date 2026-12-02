@@ -26,6 +26,7 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
     - talking to a banker when the bank holds what your bags are missing
     - hearthing or leaving town while still short, as a last-chance warning
   - **A small always-visible counter** you can turn on, for example "Food 12 · Drink 4 · Pet 18 · Arrows 1,767". Items go yellow when low and red when nearly out.
+  - **Choose what to buy** (built 2026-12-01). Each category has a *Buy at vendors* picker in `/fp`, and a ▼ button on the vendor panel. The default is the best item for your level. A pick is remembered for every vendor, and a vendor that doesn't sell it falls back to the best for your level. Choices come from items you've seen at vendors or carried.
   - **Smart levels:** suggests the best food and drink for your current level, and points out when your stack has fallen behind (for example, the food you carry is from 15 levels ago).
 
 - **Class macros.** A Macros tab with a library per class. Each entry has a description, a check that you know the spells, and an **Install** button. The button creates the macro (per character) and puts it on your cursor to drop on your action bar.
@@ -42,7 +43,8 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
 1. **Dump addon** (`addon/ForeverPlannerDump`, done). A dev tool that writes a snapshot to SavedVariables so we can see what Forever's API exposes.
 2. **In-game addon** (`addon/ForeverPlanner`, in progress). It reads everything live, so players never need to `/reload`. An outside planner was dropped in favor of building straight in-game (2026-12-01).
    - **v0.1 restock reminders** (built, untested in game): the categories above with keep-at-least and restock-to numbers, reminders in cities and inns, a vendor panel with Buy buttons, bank awareness, warnings when leaving town or hearthing out, running-low warnings, pet happiness warnings, the on-screen counter and `/fp track` for any item. Pet food uses QuestieDB's PetFood table.
-   - **Next:** the planner window (crafts you can make now, skill-up picks), then goal shopping lists, the farm guide and faction recipes.
+   - **Crafting planner** (`/fp craft`, built 2026-12-01, untested in game): per-profession tabs with *Ready to craft* (skill-ups makeable from bags + bank, with chance and expected points), *Skill-ups missing materials* (with buy / farm / craft tags from QuestieDB), and *Learn next* (unlearned recipes that give skill-ups now or within 15 points, with trainer/vendor/drop sources from LibProfessionDB). Colours come from LibProfessionDB thresholds, which matched the game for 754 of 755 recipes. Learned recipes are cached each time a profession window opens. Working Overtime is assumed to add +10% per rank.
+   - **Next:** goal shopping lists, then the farm guide and faction recipes.
 3. **Optional web companion** fed by an export string.
 
 ## Using the addon

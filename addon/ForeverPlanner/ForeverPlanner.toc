@@ -3,7 +3,7 @@
 ## Notes: Restock reminders for food, drink, pet food, ammo, bandages and more. Profession planning is coming next.
 ## Author: Jimmy Jam Studio
 ## Version: 0.1.0
-## OptionalDeps: QuestieDB
+## OptionalDeps: QuestieDB, ProfessionDB
 ## SavedVariablesPerCharacter: ForeverPlannerCharDB
 
 Core.lua
@@ -12,3 +12,5 @@ Restock.lua
 Merchant.lua
 UI.lua
 Macros.lua
+Crafting.lua
+CraftUI.lua

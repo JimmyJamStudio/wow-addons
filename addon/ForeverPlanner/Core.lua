@@ -91,6 +91,7 @@ local DEFAULTS = {
     },
     screenAlert = true,
     sound = true,
+    topUp = 80,        -- vendors offer a top-up below this % of "restock to"
     cats = {},
     tracked = {},         -- [itemID] = { enabled, min, target }
     bank = nil,           -- last bank visit: { at, counts = {}, items = {} }
@@ -157,6 +158,7 @@ end
 local HELP = {
     "/fp - open the restock options",
     "/fp status - list every category and what you carry",
+    "/fp craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/fp macros - class macros and the weapon swap builder",
     "/fp counter - show or hide the on-screen counter",
     "/fp lock - lock or unlock the counter",
@@ -174,6 +176,8 @@ SlashCmdList.FOREVERPLANNER = function(msg)
 
     if cmd == "" or cmd == "options" or cmd == "config" then
         FP.UI.ToggleOptions()
+    elseif cmd == "craft" or cmd == "crafting" or cmd == "plan" then
+        FP.CraftUI.Toggle()
     elseif cmd == "macros" or cmd == "macro" or cmd == "swap" then
         FP.Macros.Toggle()
     elseif cmd == "status" then
@@ -203,6 +207,10 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.db.tracked[id] = { enabled = true, min = min, target = math.max(target, min) }
         FP:Refresh()
         FP:Print(string.format("Tracking %s: keep at least %d, restock to %d.", FP.Items.Name(id), min, math.max(target, min)))
+    elseif cmd == "debug" and rest == "town" then
+        local t = FP.Merchant.InTown()
+        FP:Print(string.format("Resting: %s.  Town check: %s (map %s).", tostring(IsResting()),
+            t == nil and "can't tell yet" or (t and "town" or "not a town, e.g. a campfire"), tostring(FP.Merchant.PlayerMap())))
     elseif cmd == "debug" and rest == "quiver" then
         local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
         for bag = 1, (NUM_BAG_SLOTS or 4) do

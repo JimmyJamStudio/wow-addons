@@ -16,6 +16,128 @@ local function formatCount(n)
 end
 
 ---------------------------------------------------------------------------
+-- Pick list: a small popup of choices under a button.
+-- entries = { { text = "...", id = itemID or nil, value = any, disabled = bool }, ... }
+---------------------------------------------------------------------------
+local pick
+local PICK_MAX = 20
+
+function UI.HidePickList() if pick then pick:Hide() end end
+
+function UI.PickList(anchor, entries, onPick)
+    if not pick then
+        pick = CreateFrame("Frame", "ForeverPlannerPickList", UIParent)
+        pick:SetFrameStrata("FULLSCREEN_DIALOG")
+        pick:SetClampedToScreen(true)
+        local bg = pick:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.1, 0.1, 0.12, 0.98)
+        local edge = pick:CreateTexture(nil, "BORDER")
+        edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(1)
+        edge:SetColorTexture(0.2, 1, 0.6, 0.6)
+        pick.buttons = {}
+        tinsert(UISpecialFrames, "ForeverPlannerPickList")
+    end
+    if pick:IsShown() and pick.anchor == anchor then pick:Hide(); return end
+    pick.anchor = anchor
+    local n = math.min(#entries, PICK_MAX)
+    for i = 1, n do
+        local b = pick.buttons[i]
+        if not b then
+            b = CreateFrame("Button", nil, pick)
+            b:SetSize(292, 20)
+            b:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 20)
+            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            b.text:SetPoint("LEFT", 4, 0)
+            b.text:SetWidth(284)
+            b.text:SetJustifyH("LEFT")
+            b.text:SetWordWrap(false)
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(0.2, 1, 0.6, 0.15)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            pick.buttons[i] = b
+        end
+        local e = entries[i]
+        b.text:SetText(e.text)
+        b:SetScript("OnClick", function()
+            pick:Hide()
+            if not e.disabled then onPick(e.value) end
+        end)
+        b:SetScript("OnEnter", function(self)
+            if e.id then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetItemByID(e.id)
+                GameTooltip:Show()
+            elseif e.tip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(e.tip, 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+        b:Show()
+    end
+    for i = n + 1, #pick.buttons do pick.buttons[i]:Hide() end
+    pick:SetSize(300, 8 + n * 20)
+    pick:ClearAllPoints()
+    pick:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    pick:Show()
+end
+
+-- Text for an item: icon + name, greyed with its level when you're too low.
+function UI.ItemText(id, name, level)
+    local icon = FP.Items.Icon(id)
+    local t = (icon and ("|T" .. icon .. ":14|t ") or "") .. (name or FP.Items.Name(id))
+    if level and level > 0 then
+        if level > UnitLevel("player") then
+            t = "|cff808080" .. t .. " (level " .. level .. ")|r"
+        else
+            t = t .. " |cff9d9d9d" .. level .. "|r"
+        end
+    end
+    return t
+end
+
+-- The "Buy" choice for a category: auto (best for your level) or one item.
+-- choices = { { id, name, level }, ... } already filtered to the category.
+function UI.BuyEntries(choices)
+    local entries = { { text = "|cff33ff99Best for my level (auto)|r", value = false,
+                        tip = "Buys the highest-level item the vendor sells that you can use." } }
+    for _, ch in ipairs(choices) do
+        entries[#entries + 1] = { text = UI.ItemText(ch.id, ch.name, ch.level), id = ch.id, value = ch.id }
+    end
+    if #choices == 0 then
+        entries[#entries + 1] = { text = "|cff808080Visit a vendor to see more choices.|r", disabled = true }
+    end
+    return entries
+end
+
+-- Everything seen for a category that still fits (current pet's diet, the
+-- ammo your weapon fires), best first.
+function UI.SeenChoices(cat)
+    local out = {}
+    local wanted = FP.Items.WantedAmmo()
+    for id, s in pairs((FP.db.seen or {})[cat] or {}) do
+        local cats, c = FP.Items.CategoriesOf(id, wanted)
+        if cats[cat] or not c then
+            out[#out + 1] = { id = id, name = s.n, level = s.l or 0 }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.level ~= b.level then return a.level > b.level end
+        return (a.name or "") < (b.name or "")
+    end)
+    return out
+end
+
+function UI.PreferText(cat, cfg)
+    local id = cfg and cfg.prefer
+    if not id then return "|cff33ff99Best for level|r" end
+    local s = FP.db.seen and FP.db.seen[cat]
+    return UI.ItemText(id, s and s[id] and s[id].n)
+end
+
+---------------------------------------------------------------------------
 -- Counter: "Food 12 · Drink 4 · Pet 18 · Arrows 1,767"
 ---------------------------------------------------------------------------
 local counter
@@ -147,7 +269,7 @@ local function catRow(i)
     local r = catRows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, options)
-    r:SetSize(420, 24)
+    r:SetSize(596, 24)
     r:SetPoint("TOPLEFT", 16, -62 - (i - 1) * 26)
     r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
     r.check:SetSize(24, 24)
@@ -168,6 +290,28 @@ local function catRow(i)
     r.have:SetPoint("LEFT", 345, 0)
     r.have:SetWidth(70)
     r.have:SetJustifyH("LEFT")
+    r.buy = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.buy:SetSize(176, 22)
+    r.buy:SetPoint("LEFT", 418, 0)
+    local fs = r.buy:GetFontString()
+    if fs then fs:SetWidth(166); fs:SetWordWrap(false) end
+    r.buy:SetScript("OnClick", function(self)
+        UI.PickList(self, UI.BuyEntries(UI.SeenChoices(r.key)), function(value)
+            r.cfg.prefer = value or nil
+            FP:Refresh()
+        end)
+    end)
+    r.buy:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("What to buy at vendors")
+        GameTooltip:AddLine("Best for level picks the highest-level item the vendor sells that you can use. Pick an item to always buy that one; if a vendor doesn't sell it, the best for your level is offered instead.", 1, 1, 1, true)
+        if r.cfg.prefer then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Your pick: " .. FP.Items.Name(r.cfg.prefer), 0.2, 1, 0.6)
+        end
+        GameTooltip:Show()
+    end)
+    r.buy:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.check:SetScript("OnClick", function(self)
         r.cfg.enabled = self:GetChecked() and true or false
         FP:Refresh()
@@ -178,7 +322,8 @@ end
 
 local function buildOptions()
     options = CreateFrame("Frame", "ForeverPlannerOptions", UIParent)
-    options:SetSize(452, 200)
+    options:SetSize(624, 200)
+    options:SetScript("OnHide", UI.HidePickList)
     options:SetPoint("CENTER")
     options:SetFrameStrata("DIALOG")
     options:SetMovable(true)
@@ -209,6 +354,12 @@ local function buildOptions()
     macros:SetText("Macros")
     macros:SetScript("OnClick", function() FP.Macros.Toggle() end)
 
+    local crafting = CreateFrame("Button", nil, options, "UIPanelButtonTemplate")
+    crafting:SetSize(80, 22)
+    crafting:SetPoint("RIGHT", macros, "LEFT", -4, 0)
+    crafting:SetText("Crafting")
+    crafting:SetScript("OnClick", function() FP.CraftUI.Toggle() end)
+
     local function header(text, x)
         local h = options:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         h:SetPoint("TOPLEFT", x, -42)
@@ -218,6 +369,7 @@ local function buildOptions()
     header("Keep at least", 220)
     header("Restock to", 292)
     header("In bags", 361)
+    header("Buy at vendors", 434)
 
     options.toggles = {}
     local db = FP.db
@@ -238,9 +390,23 @@ local function buildOptions()
         options.toggles[i] = cb
     end
 
+    -- "Top up at vendors below [80]% of Restock to"
+    local topUp = CreateFrame("Frame", nil, options)
+    topUp:SetSize(590, 24)
+    topUp.before = topUp:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    topUp.before:SetPoint("LEFT", 4, 0)
+    topUp.before:SetText("At vendors, offer a top-up below")
+    topUp.box = numberBox(topUp, 36, function(n) db.topUp = math.max(1, math.min(n, 100)) end)
+    topUp.box:SetMaxLetters(3)
+    topUp.box:SetPoint("LEFT", topUp.before, "RIGHT", 10, 0)
+    topUp.after = topUp:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    topUp.after:SetPoint("LEFT", topUp.box, "RIGHT", 4, 0)
+    topUp.after:SetText("% of \"Restock to\"  |cff9d9d9d(warnings still wait for \"Keep at least\")|r")
+    options.topUp = topUp
+
     options.hint = options:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     options.hint:SetJustifyH("LEFT")
-    options.hint:SetWidth(420)
+    options.hint:SetWidth(590)
     options.hint:SetText("Track any other item (class reagents, a favourite food): /fp track [shift-click item] 10 20.  Untrack: /fp untrack [item].")
 end
 
@@ -256,6 +422,12 @@ local function updateOptions()
         if not r.target:HasFocus() then r.target:SetText(tostring(row.target)) end
         local bank = row.bank > 0 and string.format(" |cff9d9d9d+%d|r", row.bank) or ""
         r.have:SetText(colorFor(row) .. formatCount(row.count) .. "|r" .. bank)
+        if FP.Items.PICKABLE[row.key] then
+            r.buy:SetText(UI.PreferText(row.key, row.cfg))
+            r.buy:Show()
+        else
+            r.buy:Hide()
+        end
         r:Show()
     end
     for i = #rows + 1, #catRows do catRows[i]:Hide() end
@@ -263,11 +435,15 @@ local function updateOptions()
     local y = -62 - #rows * 26 - 10
     options.hint:ClearAllPoints()
     options.hint:SetPoint("TOPLEFT", 16, y)
-    y = y - 34
+    y = y - 30
+    options.topUp:ClearAllPoints()
+    options.topUp:SetPoint("TOPLEFT", 16, y)
+    if not options.topUp.box:HasFocus() then options.topUp.box:SetText(tostring(FP.db.topUp or 80)) end
+    y = y - 32
     for i, cb in ipairs(options.toggles) do
         local col, line = (i - 1) % 2, math.floor((i - 1) / 2)
         cb:ClearAllPoints()
-        cb:SetPoint("TOPLEFT", 16 + col * 215, y - line * 26)
+        cb:SetPoint("TOPLEFT", 16 + col * 300, y - line * 26)
         cb.refresh()
     end
     local lines = math.ceil(#options.toggles / 2)
