@@ -92,6 +92,8 @@ local DEFAULTS = {
     screenAlert = true,
     sound = true,
     topUp = 80,        -- vendors offer a top-up below this % of "restock to"
+    minimap = { shown = false, angle = 200 },
+    craftView = "plan",   -- crafting planner: "plan" (skill-ups) or "known" (every known recipe)
     cats = {},
     tracked = {},         -- [itemID] = { enabled, min, target }
     bank = nil,           -- last bank visit: { at, counts = {}, items = {} }
@@ -161,6 +163,7 @@ local HELP = {
     "/fp craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/fp goals - craft goals: shopping list, vendor and auction house buying",
     "/fp tracker - show or hide the on-screen goal tracker",
+    "/fp minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/fp macros - class macros and the weapon swap builder",
     "/fp version - add-on and recipe data versions",
     "/fp counter - show or hide the on-screen counter",
@@ -185,6 +188,11 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.CraftUI.ShowGoals()
     elseif cmd == "tracker" then
         FP.Goals.ToggleTracker()
+    elseif cmd == "menu" then
+        FP.UI.ShowMenu(UIParent)
+    elseif cmd == "minimap" then
+        FP.UI.SetMinimapShown(not FP.db.minimap.shown)
+        FP:Print("Minimap button " .. (FP.db.minimap.shown and "shown." or "hidden."))
     elseif cmd == "macros" or cmd == "macro" or cmd == "swap" then
         FP.Macros.Toggle()
     elseif cmd == "status" then

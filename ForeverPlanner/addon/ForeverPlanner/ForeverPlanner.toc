@@ -5,6 +5,8 @@
 ## Version: 0.1.0
 ## OptionalDeps: QuestieDB, ProfessionDB
 ## SavedVariablesPerCharacter: ForeverPlannerCharDB
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+## AddonCompartmentFunc: ForeverPlanner_OnAddonCompartmentClick
 
 libs\LibStub\LibStub.lua
 libs\LibProfessionDB\LibProfessionDB.xml

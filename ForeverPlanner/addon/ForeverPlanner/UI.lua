@@ -138,6 +138,107 @@ function UI.PreferText(cat, cfg)
 end
 
 ---------------------------------------------------------------------------
+-- Menu: every window and toggle, from the counter, the goal tracker,
+-- the minimap button and the add-on compartment.
+---------------------------------------------------------------------------
+function UI.ShowMenu(anchor)
+    local db = FP.db
+    local trackerShown = not (db.tracker and db.tracker.hidden)
+    local entries = {
+        { text = "Crafting planner",  value = function() FP.CraftUI.Toggle() end },
+        { text = "Craft goals",       value = function() FP.CraftUI.ShowGoals() end },
+        { text = "Restock options",   value = function() UI.ToggleOptions() end },
+        { text = "Class macros",      value = function() FP.Macros.Toggle() end },
+        { text = (trackerShown and "Hide" or "Show") .. " the goal tracker",
+          value = function() FP.Goals.ToggleTracker() end },
+        { text = (db.counter.shown and "Hide" or "Show") .. " the restock counter",
+          value = function() db.counter.shown = not db.counter.shown; FP:Refresh() end },
+        { text = (db.minimap.shown and "Hide" or "Show") .. " the minimap button",
+          value = function() UI.SetMinimapShown(not db.minimap.shown) end },
+    }
+    UI.PickList(anchor, entries, function(fn) fn() end)
+end
+
+-- Click opens the menu; a drag only moves the frame.
+function UI.MenuOnClick(frame)
+    frame:HookScript("OnDragStart", function(self) self.dragging = true end)
+    frame:HookScript("OnMouseUp", function(self, button)
+        if self.dragging then self.dragging = nil; return end
+        if button == "LeftButton" or button == "RightButton" then UI.ShowMenu(self) end
+    end)
+end
+
+-- Optional minimap button (off by default; there are enough of those).
+local mini
+local function placeMinimap()
+    local a = math.rad(FP.db.minimap.angle or 200)
+    local r = (Minimap:GetWidth() / 2) + 5
+    mini:ClearAllPoints()
+    mini:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+local function buildMinimap()
+    mini = CreateFrame("Button", "ForeverPlannerMinimapButton", Minimap)
+    mini:SetSize(31, 31)
+    mini:SetFrameStrata("MEDIUM")
+    mini:SetFrameLevel(8)
+    mini:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    mini:RegisterForDrag("LeftButton")
+    mini:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    local icon = mini:CreateTexture(nil, "BACKGROUND")
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", 7, -5)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    local border = mini:CreateTexture(nil, "OVERLAY")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    mini:SetScript("OnClick", function(self) UI.ShowMenu(self) end)
+    mini:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            FP.db.minimap.angle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            placeMinimap()
+        end)
+    end)
+    mini:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    mini:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Forever Planner")
+        GameTooltip:AddLine("Click: menu.  Drag: move.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    mini:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    placeMinimap()
+end
+
+function UI.SetMinimapShown(shown)
+    FP.db.minimap.shown = shown
+    if shown and not mini then buildMinimap() end
+    if mini then mini:SetShown(shown) end
+end
+
+-- Add-on compartment (the minimap's add-on list, if this client has it).
+function ForeverPlanner_OnAddonCompartmentClick()
+    UI.ShowMenu(_G.AddonCompartmentFrame or UIParent)
+end
+
+FP:On("PLAYER_LOGIN", function()
+    if FP.db.minimap.shown then UI.SetMinimapShown(true) end
+    -- Data broker launcher, for display bars like Titan Panel or ChocolateBar.
+    local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
+    if ldb then
+        ldb:NewDataObject("ForeverPlanner", {
+            type = "launcher", label = "Forever Planner", icon = "Interface\\Icons\\INV_Misc_Note_01",
+            OnClick = function(self) UI.ShowMenu(self) end,
+            OnTooltipShow = function(tt) tt:AddLine("Forever Planner"); tt:AddLine("Click: menu.", 0.6, 0.6, 0.6) end,
+        })
+    end
+end)
+
+---------------------------------------------------------------------------
 -- Counter: "Food 12 · Drink 4 · Pet 18 · Arrows 1,767"
 ---------------------------------------------------------------------------
 local counter
@@ -177,7 +278,7 @@ local function counterTooltip(self)
     else
         GameTooltip:AddLine("Visit a banker once to include your bank.", 0.6, 0.6, 0.6)
     end
-    GameTooltip:AddLine("Right-click: options.  Drag: move (/fp lock).", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("Click: menu (planner, goals, options).  Drag: move (/fp lock).", 0.6, 0.6, 0.6)
     GameTooltip:Show()
 end
 
@@ -202,9 +303,7 @@ local function buildCounter()
         local p, _, rp, x, y = self:GetPoint()
         FP.db.counter.point = { p, rp, x, y }
     end)
-    counter:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then UI.ToggleOptions() end
-    end)
+    UI.MenuOnClick(counter)
     counter:SetScript("OnEnter", counterTooltip)
     counter:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.PlaceCounter()

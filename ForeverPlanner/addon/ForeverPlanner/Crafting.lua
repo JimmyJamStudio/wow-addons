@@ -180,9 +180,12 @@ end
 ---------------------------------------------------------------------------
 -- req = the skill needed to learn it. Prefer requiredSkill: some entries carry
 -- a placeholder 1 as their orange threshold (Heavy Mageweave Bandage is {1, 240, ...}).
-function C.Color(diff, skill, req)
+-- A recipe you already know is never red: Forever lowered some learn
+-- requirements, and the data can still carry the Classic one (Guardian Gloves
+-- says 190 but is learnable earlier).
+function C.Color(diff, skill, req, learned)
     if not diff then return nil end
-    if skill < (req or diff[1]) then return "red" end
+    if not learned and skill < (req or diff[1]) then return "red" end
     if skill < diff[2] then return "orange" end
     if skill < diff[3] then return "yellow" end
     if skill < diff[4] then return "green" end
@@ -191,8 +194,8 @@ end
 
 -- Classic formula: orange always, gray never, otherwise
 -- (gray - skill) / (gray - yellow).
-function C.Chance(diff, skill, req)
-    local color = C.Color(diff, skill, req)
+function C.Chance(diff, skill, req, learned)
+    local color = C.Color(diff, skill, req, learned)
     if color == "orange" then return 1 end
     if color ~= "yellow" and color ~= "green" then return 0 end
     local span = diff[4] - diff[2]
@@ -211,6 +214,7 @@ end
 
 -- How many times the recipe can be made, and how many from bags alone.
 local function maxCrafts(reagents, bags, bank)
+    bags, bank = bags or {}, bank or {}
     local total, fromBags, any = math.huge, math.huge, false
     for id, need in pairs(reagents or {}) do
         any = true
@@ -221,6 +225,7 @@ local function maxCrafts(reagents, bags, bank)
     if not any then return 0, 0 end
     return total, fromBags
 end
+C.MaxCrafts = maxCrafts
 
 -- Where a reagent comes from: "craft" (one of your own recipes makes it),
 -- "vendor", "drop", "gather" or nil.
@@ -271,11 +276,11 @@ function C.Plan(prof)
             if not r.requiredSkill and (diff[1] or 0) <= 1 and (diff[2] or 0) > 1 then
                 req = diff[2]   -- placeholder orange and no requirement: yellow is the closest estimate
             end
-            local color = C.Color(diff, skill, req)
             local learned = C.IsLearned(prof.id, id)
+            local color = C.Color(diff, skill, req, learned)
             local e = { id = id, name = r.name or ("Recipe " .. id), color = color, diff = diff, req = req,
-                        reagents = r.reagents, craftedItemId = r.craftedItemId,
-                        chance = C.Chance(diff, skill, req), skillUps = skillUps(prof.id, id) }
+                        reagents = r.reagents, craftedItemId = r.craftedItemId, learned = learned,
+                        chance = C.Chance(diff, skill, req, learned), skillUps = skillUps(prof.id, id) }
             if learned and color ~= "gray" and color ~= "red" then
                 e.crafts, e.fromBags = maxCrafts(r.reagents, bags, bank)
                 if e.crafts > 0 then

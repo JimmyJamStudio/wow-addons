@@ -391,14 +391,12 @@ local function buildTracker()
         FP.db.tracker = FP.db.tracker or {}
         FP.db.tracker.point = { p, rp, x, y }
     end)
-    tracker:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" and FP.CraftUI then FP.CraftUI.ShowGoals() end
-    end)
+    FP.UI.MenuOnClick(tracker)
     tracker:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Forever Planner: craft goals")
         GameTooltip:AddLine("Counts bags + bank. Crafting a goal counts it down.", 1, 1, 1, true)
-        GameTooltip:AddLine("Right-click: open goals.  Drag: move.", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine("Click: menu (planner, goals, options).  Drag: move.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     tracker:SetScript("OnLeave", function() GameTooltip:Hide() end)
