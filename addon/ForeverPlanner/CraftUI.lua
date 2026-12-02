@@ -1,4 +1,4 @@
--- Forever Planner: crafting planner window
+-- Forever Planner: crafting planner window (profession tabs + craft goals)
 local _, FP = ...
 local UI = {}
 FP.CraftUI = UI
@@ -6,9 +6,11 @@ FP.CraftUI = UI
 local C = FP.Crafting
 local ROW_H = 18
 local SECTION_LIMIT = 25
-local WIDTH = 580
+local SEARCH_LIMIT = 40
+local WIDTH = 600
+local GOALS_TAB = "goals"
 
-local win, scroll, content
+local win, scroll, content, search, ahBtn, trackBtn, clearBtn
 local tabs, rows = {}, {}
 
 local SOURCE_LABEL = {
@@ -30,19 +32,36 @@ local function sourceText(e)
     if e.autoTaught then return "Learned with profession" end
     if not e.sources then return "|cff808080Source unknown|r" end
     local kinds = {}
-    for kind, list in pairs(e.sources) do
+    for kind in pairs(e.sources) do
         kinds[#kinds + 1] = SOURCE_LABEL[kind] or kind
     end
     table.sort(kinds)
     return table.concat(kinds, ", ") .. (e.borrowed and " |cff808080(unconfirmed)|r" or "")
 end
 
+-- A recipe as a planner entry (for search results and goals).
+local function entryFor(prof, id, r)
+    local lib = C.Lib()
+    local diff = r.difficulty
+    if not diff then return nil end
+    local req = math.max(r.requiredSkill or 0, diff[1] or 0)
+    if not r.requiredSkill and (diff[1] or 0) <= 1 and (diff[2] or 0) > 1 then req = diff[2] end
+    local e = { id = id, prof = prof.id, name = r.name or ("Recipe " .. id), diff = diff, req = req,
+                color = C.Color(diff, prof.skill, req), reagents = r.reagents, craftedItemId = r.craftedItemId,
+                chance = C.Chance(diff, prof.skill, req), skillUps = 1, learned = C.IsLearned(prof.id, id) }
+    if not e.learned and lib then
+        e.autoTaught = lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id)
+        e.sources = lib.GetRecipeSources and lib:GetRecipeSources(id)
+        e.borrowed = lib.IsBorrowed and lib:IsBorrowed(id, "sources")
+    end
+    return e
+end
+
 ---------------------------------------------------------------------------
--- Tooltip for a recipe row
+-- Tooltips
 ---------------------------------------------------------------------------
 local function recipeTooltip(row)
     local e = row.entry
-    if not e then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if e.craftedItemId then
         GameTooltip:SetItemByID(e.craftedItemId)
@@ -54,7 +73,7 @@ local function recipeTooltip(row)
     GameTooltip:AddLine(string.format("%s  learn at %d, yellow %d, green %d, gray %d",
         colored(e), e.req, d[2], d[3], d[4]), 1, 1, 1)
     if e.chance > 0 then
-        local bonus, rank = C.OvertimeBonus()
+        local _, rank = C.OvertimeBonus()
         local extra = rank > 0 and string.format(" (includes Working Overtime %d)", rank) or ""
         local ups = e.skillUps > 1 and string.format(", %d points each", e.skillUps) or ""
         GameTooltip:AddLine("Skill-up chance: " .. pct(e.chance) .. extra .. ups, 0.2, 1, 0.6)
@@ -93,8 +112,35 @@ local function recipeTooltip(row)
     elseif e.autoTaught then
         GameTooltip:AddLine("You get this automatically with the profession.", 0.6, 0.6, 0.6)
     end
-    if row.kind == "ready" then
-        GameTooltip:AddLine("Click: open the profession.  Shift-click: link the item.", 0.6, 0.6, 0.6)
+    if row.kind == "goal" then
+        GameTooltip:AddLine("Click: change how many.  x: remove the goal.", 0.6, 0.6, 0.6)
+    else
+        local g = FP.Goals.Find(e.id)
+        if g then GameTooltip:AddLine(string.format("Goal: craft %d", g.qty), 0.2, 1, 0.6) end
+        GameTooltip:AddLine("+: set a craft goal.  Shift-click: link the item." ..
+            (row.kind == "ready" and "  Click: open the profession." or ""), 0.6, 0.6, 0.6, true)
+    end
+    GameTooltip:Show()
+end
+
+local function matTooltip(row)
+    local l = row.mat
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(l.id)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine("Goals need", tostring(l.need), 1, 0.82, 0, 1, 1, 1)
+    GameTooltip:AddDoubleLine("In bags / bank", string.format("%d / %d", l.bags, l.bank), 1, 0.82, 0, 1, 1, 1)
+    if l.craft > 0 then
+        GameTooltip:AddLine(string.format("You'll make %d yourself; their materials are listed too.", l.craft), 0.2, 1, 0.6, true)
+    elseif l.short > 0 then
+        GameTooltip:AddDoubleLine("Still to get", tostring(l.short), 1, 0.82, 0, 1, 0.3, 0.3)
+        local price = FP.Goals.AHPrice(l.id)
+        if price then
+            GameTooltip:AddDoubleLine("Auction house (Auctionator)", FP.Money(price) .. " each", 1, 0.82, 0, 1, 1, 1)
+        end
+        if l.source == "vendor" then
+            GameTooltip:AddLine("Sold by vendors: the vendor panel offers a Buy button when you talk to one.", 0.6, 0.6, 0.6, true)
+        end
     end
     GameTooltip:Show()
 end
@@ -108,6 +154,7 @@ local function getRow(i)
     r = CreateFrame("Button", nil, content)
     r:SetSize(WIDTH - 50, ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.left = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.left:SetPoint("LEFT", 4, 0)
     r.left:SetWidth(210)
@@ -115,24 +162,39 @@ local function getRow(i)
     r.left:SetWordWrap(false)
     r.mid = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.mid:SetPoint("LEFT", 218, 0)
-    r.mid:SetWidth(250)
+    r.mid:SetWidth(240)
     r.mid:SetJustifyH("LEFT")
     r.mid:SetWordWrap(false)
     r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.right:SetPoint("RIGHT", -4, 0)
+    r.right:SetPoint("RIGHT", -28, 0)
     r.right:SetWidth(56)
     r.right:SetJustifyH("RIGHT")
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
     r.hl:SetColorTexture(0.2, 1, 0.6, 0.12)
-    r:SetScript("OnEnter", function(self) if self.entry then recipeTooltip(self) end end)
+    r.action = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.action:SetSize(22, ROW_H)
+    r.action:SetPoint("RIGHT", -2, 0)
+    r.action:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r:SetScript("OnEnter", function(self)
+        if self.entry then recipeTooltip(self) elseif self.mat then matTooltip(self) end
+    end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self)
         local e = self.entry
+        if self.mat then
+            if IsShiftKeyDown() then
+                local link = select(2, GetItemInfo(self.mat.id))
+                if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+            end
+            return
+        end
         if not e then return end
         if IsShiftKeyDown() and e.craftedItemId then
             local link = select(2, GetItemInfo(e.craftedItemId))
             if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+        elseif self.kind == "goal" then
+            FP.Goals.Prompt(e.prof, e.id, e.name)
         elseif self.kind == "ready" and C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
             pcall(C_TradeSkillUI.OpenTradeSkill, UI.selected)
         end
@@ -142,36 +204,78 @@ local function getRow(i)
 end
 
 local lines
-local function addLine(kind, left, mid, right, entry)
-    lines[#lines + 1] = { kind = kind, left = left or "", mid = mid or "", right = right or "", entry = entry }
+local function addLine(kind, left, mid, right, entry, action)
+    lines[#lines + 1] = { kind = kind, left = left or "", mid = mid or "", right = right or "", entry = entry, action = action }
 end
 
-local function addSection(title, list, render, empty)
+-- "+" on a recipe row: set a craft goal.
+local function plus(e)
+    return { text = FP.Goals.Find(e.id) and "*" or "+", fn = function() FP.Goals.Prompt(e.prof, e.id, e.name) end }
+end
+
+local function addSection(title, list, render, empty, limit)
+    limit = limit or SECTION_LIMIT
     addLine("header", string.format("|cffffd200%s|r |cff808080(%d)|r", title, #list))
     if #list == 0 then addLine("note", "|cff808080" .. empty .. "|r") end
-    for i = 1, math.min(#list, SECTION_LIMIT) do render(list[i]) end
-    if #list > SECTION_LIMIT then addLine("note", string.format("|cff808080...and %d more|r", #list - SECTION_LIMIT)) end
+    for i = 1, math.min(#list, limit) do render(list[i]) end
+    if #list > limit then addLine("note", string.format("|cff808080...and %d more|r", #list - limit)) end
     addLine("gap")
 end
 
-local function buildLines(plan)
+---------------------------------------------------------------------------
+-- Profession tab
+---------------------------------------------------------------------------
+local function searchResults(prof, text)
+    local lib = C.Lib()
+    local out = {}
+    text = text:lower()
+    for id, r in pairs(lib and lib:GetRecipes(prof.id) or {}) do
+        local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
+        if not hidden and r.name and r.name:lower():find(text, 1, true) then
+            local e = entryFor(prof, id, r)
+            if e then out[#out + 1] = e end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.req ~= b.req then return a.req < b.req end
+        return a.name < b.name
+    end)
+    return out
+end
+
+local function buildProfession(plan)
     lines = {}
     local prof = plan.prof
     if not C.Lib() then
         addLine("note", "|cffff4040LibProfessionDB isn't loaded. Install or enable ProfessionDB to use the planner.|r")
         return
     end
+    for _, e in ipairs(plan.ready) do e.prof = prof.id end
+    for _, e in ipairs(plan.missing) do e.prof = prof.id end
+    for _, e in ipairs(plan.learn) do e.prof = prof.id end
+
+    local text = search and search:GetText() or ""
+    if text:len() >= 2 then
+        local found = searchResults(prof, text)
+        addSection("Recipes matching \"" .. text .. "\"", found, function(e)
+            local status = e.learned and "known" or ("|cff808080" .. (e.color == "red" and ("learn at " .. e.req) or "not learned") .. "|r")
+            addLine("search", colored(e), status, e.chance > 0 and pct(e.chance) or "", e, plus(e))
+        end, "No recipe with that name.", SEARCH_LIMIT)
+        return
+    end
+
     if not plan.scanned then
         addLine("note", string.format("|cffffd200Open your %s window once so I can see which recipes you know.|r", prof.name))
     end
     local bankNote = (FP.db.bank and FP.db.bank.all) and "" or "  |cff808080(visit a banker to count your bank too)|r"
     addLine("note", string.format("Skill %d / %d.  About |cff33ff99%d|r skill points from what you have.%s",
         prof.skill, prof.maxSkill, math.floor(plan.points + 0.5), bankNote))
+    addLine("note", "|cff808080+ sets a craft goal. Search above for any recipe, even gray ones.|r")
     addLine("gap")
 
     addSection("Ready to craft", plan.ready, function(e)
         local bank = e.crafts > e.fromBags and string.format(" |cff9d9d9d(%d need bank mats)|r", e.crafts - e.fromBags) or ""
-        addLine("ready", colored(e), string.format("can make %d%s", e.crafts, bank), pct(e.chance), e)
+        addLine("ready", colored(e), string.format("can make %d%s", e.crafts, bank), pct(e.chance), e, plus(e))
     end, "Nothing that gives skill-ups can be made from your bags and bank.")
 
     addSection("Skill-ups missing materials", plan.missing, function(e)
@@ -180,41 +284,124 @@ local function buildLines(plan)
             local tag = m.source and (" |cff9d9d9d" .. (REAGENT_LABEL[m.source] or m.source) .. "|r") or ""
             parts[#parts + 1] = string.format("%d %s%s", m.need - m.have, itemName(m.id), tag)
         end
-        addLine("missing", colored(e), "need " .. table.concat(parts, ", "), pct(e.chance), e)
+        addLine("missing", colored(e), "need " .. table.concat(parts, ", "), pct(e.chance), e, plus(e))
     end, "No orange or yellow recipes are waiting on materials.")
 
     addSection("Learn next", plan.learn, function(e)
         local right = e.soon and ("at " .. e.req) or pct(e.chance)
-        addLine("learn", colored(e), sourceText(e), right, e)
+        addLine("learn", colored(e), sourceText(e), right, e, plus(e))
     end, "No unlearned recipes give skill-ups at your level.")
+end
+
+---------------------------------------------------------------------------
+-- Goals tab
+---------------------------------------------------------------------------
+local function profByID()
+    local out = {}
+    for _, p in ipairs(C.Professions()) do out[p.id] = p end
+    return out
+end
+
+local function buildGoals()
+    lines = {}
+    local G = FP.Goals
+    local list = G.List()
+    if #list == 0 then
+        addLine("note", "|cffffd200No craft goals yet.|r")
+        addLine("note", "Pick a profession tab and press |cffffffff+|r on a recipe to choose how many to craft.")
+        addLine("note", "|cff808080You'll get a shopping list, an on-screen tracker, Buy buttons at vendors and an|r")
+        addLine("note", "|cff808080auction house search (with Auctionator).|r")
+        return
+    end
+    local profs = profByID()
+    addLine("header", string.format("|cffffd200Craft goals|r |cff808080(%d)|r", #list))
+    for _, g in ipairs(list) do
+        local prof = profs[g.prof] or { id = g.prof, skill = 0, name = "?" }
+        local r = G.Recipe(g.prof, g.recipe)
+        local e = r and entryFor(prof, g.recipe, r)
+        if e then
+            local status = prof.name .. (e.learned and "" or "  |cffff8040not learned yet|r")
+            addLine("goal", colored(e) .. " |cffffffffx" .. g.qty .. "|r", status, "", e,
+                { text = "x", fn = function() G.Remove(g.recipe) end })
+        end
+    end
+    addLine("gap")
+
+    local mats = G.Shopping()
+    local total, short = G.Summary(mats)
+    addLine("header", string.format("|cffffd200Shopping list|r |cff808080(%d of %d materials still needed, bags + bank)|r", short, total))
+    for _, l in ipairs(mats) do
+        local icon = FP.Items.Icon(l.id)
+        local name = (icon and ("|T" .. icon .. ":14|t ") or "") .. itemName(l.id)
+        local mid, right
+        if l.craft > 0 then
+            mid = string.format("|cff9d9d9dhave %d, make %d yourself|r", l.have, l.craft)
+            right = "|cff9d9d9dcraft|r"
+        elseif l.short == 0 then
+            mid = string.format("|cff33ff99have %d / %d|r", l.need, l.need)
+            right = "|cff33ff99done|r"
+        else
+            local src = REAGENT_LABEL[l.source] or "farm"
+            local price = G.AHPrice(l.id)
+            local ah = price and ("  |cff9d9d9dAH " .. FP.Money(price) .. "|r") or ""
+            mid = string.format("have %d / %d  |cff9d9d9d%s|r%s", l.have, l.need, src, ah)
+            right = "|cffff8040need " .. l.short .. "|r"
+        end
+        lines[#lines + 1] = { kind = "mat", left = name, mid = mid, right = right, mat = l }
+    end
+    addLine("gap")
+    addLine("note", "|cff808080Vendor items get Buy buttons on the vendor panel. Farm the rest or use the AH button.|r")
 end
 
 local function render()
     for i, line in ipairs(lines) do
         local r = getRow(i)
-        r.kind, r.entry = line.kind, line.entry
+        r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
         if line.kind == "header" or line.kind == "note" then
             r.left:SetWidth(WIDTH - 60)
-            r.left:SetWordWrap(false)
         else
             r.left:SetWidth(210)
         end
         r.left:SetText(line.left)
         r.mid:SetText(line.mid)
         r.right:SetText(line.right)
-        r:EnableMouse(line.entry ~= nil)
+        if line.action then
+            r.action:SetText(line.action.text)
+            r.action.fn = line.action.fn
+            r.action:Show()
+        else
+            r.action.fn = nil
+            r.action:Hide()
+        end
+        r:EnableMouse(line.entry ~= nil or line.mat ~= nil)
         r:Show()
     end
-    for i = #lines + 1, #rows do rows[i]:Hide(); rows[i].entry = nil end
+    for i = #lines + 1, #rows do rows[i]:Hide(); rows[i].entry = nil; rows[i].mat = nil end
     content:SetHeight(math.max(#lines * ROW_H, 1))
 end
 
 ---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
+local function smallButton(text, width, onClick, tip)
+    local b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    b:SetSize(width, 22)
+    b:SetText(text)
+    b:SetScript("OnClick", onClick)
+    if tip then
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    return b
+end
+
 local function build()
     win = CreateFrame("Frame", "ForeverPlannerCrafting", UIParent)
-    win:SetSize(WIDTH, 500)
+    win:SetSize(WIDTH, 520)
     win:SetPoint("CENTER")
     win:SetFrameStrata("DIALOG")
     win:SetMovable(true)
@@ -237,6 +424,31 @@ local function build()
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 2, 2)
 
+    -- Recipe search (profession tabs)
+    search = CreateFrame("EditBox", "ForeverPlannerCraftSearch", win, "InputBoxTemplate")
+    search:SetSize(170, 20)
+    search:SetPoint("TOPRIGHT", -40, -12)
+    search:SetAutoFocus(false)
+    search.hint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    search.hint:SetPoint("LEFT", 4, 0)
+    search.hint:SetText("Search recipes")
+    search:SetScript("OnTextChanged", function(self)
+        self.hint:SetShown(self:GetText() == "")
+        FP:Schedule("craftsearch", 0.3, function() UI.Update(); scroll:SetVerticalScroll(0) end)
+    end)
+    search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+    -- Goals tab buttons
+    ahBtn = smallButton("Search AH", 90, function() FP.Goals.SearchAH() end,
+        "Search the auction house for what your goals still need (vendor items left out). Uses Auctionator's shopping list \"Forever Planner\".")
+    ahBtn:SetPoint("TOPRIGHT", -40, -10)
+    trackBtn = smallButton("Tracker", 70, function() FP.Goals.ToggleTracker(); UI.Update() end,
+        "Show or hide the on-screen goal tracker.")
+    trackBtn:SetPoint("RIGHT", ahBtn, "LEFT", -4, 0)
+    clearBtn = smallButton("Clear all", 76, function() FP.Goals.Clear() end, "Remove every craft goal.")
+    clearBtn:SetPoint("RIGHT", trackBtn, "LEFT", -4, 0)
+
     scroll = CreateFrame("ScrollFrame", "ForeverPlannerCraftingScroll", win, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -72)
     scroll:SetPoint("BOTTOMRIGHT", -32, 12)
@@ -246,43 +458,55 @@ local function build()
 end
 
 local function updateTabs(profs)
-    for i, p in ipairs(profs) do
-        local t = tabs[i]
-        if not t then
-            t = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-            t:SetSize(130, 22)
-            t:SetPoint("TOPLEFT", 16 + (i - 1) * 134, -40)
-            tabs[i] = t
+    local list = {}
+    for _, p in ipairs(profs) do list[#list + 1] = { id = p.id, text = string.format("%s %d", p.name, p.skill) } end
+    list[#list + 1] = { id = GOALS_TAB, text = string.format("Goals (%d)", #FP.Goals.List()) }
+    local w = math.min(130, math.floor((WIDTH - 32) / #list) - 4)
+    for i, t in ipairs(list) do
+        local b = tabs[i]
+        if not b then
+            b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+            tabs[i] = b
         end
-        t:SetText(string.format("%s %d", p.name, p.skill))
-        t.profID = p.id
-        t:SetScript("OnClick", function()
-            UI.selected = p.id
-            FP.db.craftTab = p.id
+        b:SetSize(w, 22)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 16 + (i - 1) * (w + 4), -40)
+        b:SetText(t.text)
+        b:SetScript("OnClick", function()
+            UI.selected = t.id
+            FP.db.craftTab = t.id
             UI.Update()
             scroll:SetVerticalScroll(0)
         end)
-        if p.id == UI.selected then t:LockHighlight() else t:UnlockHighlight() end
-        t:Show()
+        if t.id == UI.selected then b:LockHighlight() else b:UnlockHighlight() end
+        b:Show()
     end
-    for i = #profs + 1, #tabs do tabs[i]:Hide() end
+    for i = #list + 1, #tabs do tabs[i]:Hide() end
 end
 
 function UI.Update()
     if not (win and win:IsShown()) then return end
     local profs = C.Professions()
-    if #profs == 0 then
-        updateTabs(profs)
-        lines = {}
-        addLine("note", "|cff808080You have no crafting professions.|r")
-        render()
-        return
-    end
+    local onGoals = UI.selected == GOALS_TAB
     local current
-    for _, p in ipairs(profs) do if p.id == UI.selected then current = p end end
-    if not current then current = profs[1]; UI.selected = current.id end
+    if not onGoals then
+        for _, p in ipairs(profs) do if p.id == UI.selected then current = p end end
+        if not current then
+            current = profs[1]
+            UI.selected = current and current.id or GOALS_TAB
+            onGoals = not current
+        end
+    end
     updateTabs(profs)
-    buildLines(C.Plan(current))
+    search:SetShown(not onGoals)
+    ahBtn:SetShown(onGoals)
+    trackBtn:SetShown(onGoals)
+    clearBtn:SetShown(onGoals and #FP.Goals.List() > 0)
+    if onGoals then
+        buildGoals()
+    else
+        buildProfession(C.Plan(current))
+    end
     render()
 end
 
@@ -295,6 +519,14 @@ function UI.Toggle()
         win:Show()
         UI.Update()
     end
+end
+
+function UI.ShowGoals()
+    if not win then build() end
+    UI.selected = GOALS_TAB
+    FP.db.craftTab = GOALS_TAB
+    win:Show()
+    UI.Update()
 end
 
 local function soon() if win and win:IsShown() then FP:Schedule("craftui", 0.5, UI.Update) end end

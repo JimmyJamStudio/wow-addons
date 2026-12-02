@@ -13,4 +13,5 @@ Merchant.lua
 UI.lua
 Macros.lua
 Crafting.lua
+Goals.lua
 CraftUI.lua

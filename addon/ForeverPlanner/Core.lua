@@ -159,6 +159,8 @@ local HELP = {
     "/fp - open the restock options",
     "/fp status - list every category and what you carry",
     "/fp craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
+    "/fp goals - craft goals: shopping list, vendor and auction house buying",
+    "/fp tracker - show or hide the on-screen goal tracker",
     "/fp macros - class macros and the weapon swap builder",
     "/fp counter - show or hide the on-screen counter",
     "/fp lock - lock or unlock the counter",
@@ -178,6 +180,10 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.UI.ToggleOptions()
     elseif cmd == "craft" or cmd == "crafting" or cmd == "plan" then
         FP.CraftUI.Toggle()
+    elseif cmd == "goals" or cmd == "goal" then
+        FP.CraftUI.ShowGoals()
+    elseif cmd == "tracker" then
+        FP.Goals.ToggleTracker()
     elseif cmd == "macros" or cmd == "macro" or cmd == "swap" then
         FP.Macros.Toggle()
     elseif cmd == "status" then

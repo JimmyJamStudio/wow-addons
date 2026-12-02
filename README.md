@@ -44,7 +44,14 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
 2. **In-game addon** (`addon/ForeverPlanner`, in progress). It reads everything live, so players never need to `/reload`. An outside planner was dropped in favor of building straight in-game (2026-12-01).
    - **v0.1 restock reminders** (built, untested in game): the categories above with keep-at-least and restock-to numbers, reminders in cities and inns, a vendor panel with Buy buttons, bank awareness, warnings when leaving town or hearthing out, running-low warnings, pet happiness warnings, the on-screen counter and `/fp track` for any item. Pet food uses QuestieDB's PetFood table.
    - **Crafting planner** (`/fp craft`, built 2026-12-01, untested in game): per-profession tabs with *Ready to craft* (skill-ups makeable from bags + bank, with chance and expected points), *Skill-ups missing materials* (with buy / farm / craft tags from QuestieDB), and *Learn next* (unlearned recipes that give skill-ups now or within 15 points, with trainer/vendor/drop sources from LibProfessionDB). Colours come from LibProfessionDB thresholds, which matched the game for 754 of 755 recipes. Learned recipes are cached each time a profession window opens. Working Overtime is assumed to add +10% per rank.
-   - **Next:** goal shopping lists, then the farm guide and faction recipes.
+   - **Craft goals** (`/fp goals`, built 2026-12-02, untested in game). Press **+** on any recipe (or search for one) and choose how many to craft. You get:
+     - a shopping list from bags + bank that also makes in-between items you can craft (for example Cured Heavy Hide)
+     - an on-screen tracker with "enough" and "ready to craft" alerts
+     - Buy buttons on the vendor panel for vendor-sold materials
+     - an auction house button that hands the rest to Auctionator's "Forever Planner" shopping list
+
+     Crafting a goal's recipe counts it down. It assumes each craft makes one item.
+   - **Next:** the farm guide (map markers and TomTom for the farm items), then faction recipes.
 3. **Optional web companion** fed by an export string.
 
 ## Using the addon

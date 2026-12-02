@@ -235,7 +235,6 @@ end
 function M.Offers()
     local stock = M.Stock()   -- always scan, so the options picker learns this vendor
     local short = FP.Restock.VendorNeeds()
-    if #short == 0 then return {} end
     local offers = {}
     for _, row in ipairs(short) do
         local prefer = FP.Items.PICKABLE[row.key] and row.cfg.prefer
@@ -262,6 +261,33 @@ function M.Offers()
             o.per = per
             o.cost = o.buys * o.info.price
             if o.buys > 0 then offers[#offers + 1] = o end
+        end
+    end
+
+    -- Craft goal materials this vendor sells (Salt, Thread, dyes...).
+    if FP.Goals and #FP.Goals.List() > 0 then
+        local byID = {}
+        for index = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
+            local id, info = itemID(index), itemInfo(index)
+            if id and info and (info.price or 0) > 0 and not info.hasExtendedCost and info.isPurchasable ~= false then
+                byID[id] = { index = index, info = info }
+            end
+        end
+        for _, l in ipairs(FP.Goals.Shopping()) do
+            local s = byID[l.id]
+            if s and l.short > 0 then
+                local per = math.max(s.info.stackCount or 1, 1)
+                local buys = math.ceil(l.short / per)
+                if s.info.numAvailable and s.info.numAvailable >= 0 then buys = math.min(buys, s.info.numAvailable) end
+                buys = math.min(buys, math.floor(GetMoney() / s.info.price))
+                if buys > 0 then
+                    offers[#offers + 1] = {
+                        row = { key = "goal", label = "Goal", count = l.have, target = l.need, cfg = {} },
+                        index = s.index, id = l.id, info = s.info, per = per, buys = buys,
+                        cost = buys * s.info.price, goal = true,
+                    }
+                end
+            end
         end
     end
     return offers
@@ -347,7 +373,9 @@ local function build()
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetMerchantItem(self.offer.index)
                 GameTooltip:AddLine(" ")
-                if self.offer.picked then
+                if self.offer.goal then
+                    GameTooltip:AddLine(string.format("For your craft goals: %d of %d covered by bags + bank", self.offer.row.count, self.offer.row.target), 0.2, 1, 0.6, true)
+                elseif self.offer.picked then
                     GameTooltip:AddLine("Your pick", 0.2, 1, 0.6)
                 elseif self.offer.pickMissing then
                     GameTooltip:AddLine("This vendor doesn't sell your pick (" .. FP.Items.Name(self.offer.row.cfg.prefer) .. "), so this is the best for your level.", 1, 0.82, 0, true)

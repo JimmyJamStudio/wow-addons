@@ -1,0 +1,417 @@
+-- Forever Planner: craft goals, their shopping list and the on-screen tracker
+-- A goal is "craft recipe X, N times". The shopping list adds up every
+-- reagent, makes in-between items you can craft yourself (Cured Heavy Hide),
+-- and subtracts what's in your bags and bank.
+local _, FP = ...
+local G = {}
+FP.Goals = G
+
+local C = FP.Crafting
+local CALLER = "ForeverPlanner"
+local MAX_DEPTH = 4
+
+local function goals()
+    FP.db.goals = FP.db.goals or {}
+    return FP.db.goals
+end
+G.List = goals
+
+local function itemName(id)
+    local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or GetItemInfo(id)
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return name
+end
+G.ItemName = function(id) return itemName(id) or ("item " .. id) end
+
+---------------------------------------------------------------------------
+-- Recipes
+---------------------------------------------------------------------------
+-- Find a recipe in any profession LibProfessionDB knows.
+function G.Recipe(profID, recipeID)
+    local lib = C.Lib()
+    local recipes = lib and lib:GetRecipes(profID)
+    return recipes and recipes[recipeID]
+end
+
+-- Learned recipes (any of your professions) that make an item.
+-- makers[itemID] = { prof, recipe, reagents, name }
+local function makers()
+    local out = {}
+    local lib = C.Lib()
+    if not lib then return out end
+    for _, p in ipairs(C.Professions()) do
+        for id, r in pairs(lib:GetRecipes(p.id) or {}) do
+            if r.craftedItemId and r.reagents and not out[r.craftedItemId] and C.IsLearned(p.id, id) then
+                out[r.craftedItemId] = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name }
+            end
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Goals
+---------------------------------------------------------------------------
+function G.Find(recipeID)
+    for i, g in ipairs(goals()) do
+        if g.recipe == recipeID then return g, i end
+    end
+end
+
+function G.Set(profID, recipeID, qty)
+    local g, i = G.Find(recipeID)
+    if not qty or qty <= 0 then
+        if i then table.remove(goals(), i) end
+    elseif g then
+        g.qty = qty
+    else
+        local r = G.Recipe(profID, recipeID)
+        if not r then return end
+        table.insert(goals(), { prof = profID, recipe = recipeID, qty = qty, name = r.name, item = r.craftedItemId })
+    end
+    G.Changed()
+end
+
+function G.Remove(recipeID) G.Set(nil, recipeID, 0) end
+
+function G.Clear()
+    FP.db.goals = {}
+    G.Changed()
+end
+
+-- Ask for a quantity, then set the goal.
+StaticPopupDialogs["FOREVERPLANNER_GOAL_QTY"] = {
+    text = "How many %s do you want to craft?",
+    button1 = OKAY or "OK",
+    button2 = CANCEL or "Cancel",
+    hasEditBox = true,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+    OnShow = function(self, data)
+        local box = self.editBox or self.EditBox
+        if box then
+            box:SetNumeric(true)
+            box:SetText(tostring(data.qty or 1))
+            box:HighlightText()
+            box:SetFocus()
+        end
+    end,
+    OnAccept = function(self, data)
+        local box = self.editBox or self.EditBox
+        local n = box and tonumber(box:GetText())
+        if n then G.Set(data.prof, data.recipe, n) end
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local parent = self:GetParent()
+        local data = parent.data
+        local n = tonumber(self:GetText())
+        if n and data then G.Set(data.prof, data.recipe, n) end
+        parent:Hide()
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+
+function G.Prompt(profID, recipeID, name)
+    local g = G.Find(recipeID)
+    StaticPopup_Show("FOREVERPLANNER_GOAL_QTY", name or "", nil,
+        { prof = profID, recipe = recipeID, qty = g and g.qty or 1 })
+end
+
+-- Crafting a goal's recipe counts it down.
+FP:On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= "player" then return end
+    local g, i = G.Find(spellID)
+    if not g then return end
+    g.qty = g.qty - 1
+    if g.qty <= 0 then
+        table.remove(goals(), i)
+        FP:Print(string.format("Goal done: %s.", g.name or "craft"))
+    end
+    G.Changed()
+end, "player")
+
+---------------------------------------------------------------------------
+-- Shopping list
+---------------------------------------------------------------------------
+-- Returns lines in first-needed order:
+-- { id, need, have, short, craft, source, bags, bank }
+--   need  = how many the goals use in total
+--   have  = how many of those your bags + bank cover
+--   craft = how many you'll make yourself (its reagents are listed too)
+--   short = how many you still have to get
+function G.Shopping()
+    local bags, bank = C.Inventory()
+    local pool, lines, byID = {}, {}, {}
+    for id, n in pairs(bags) do pool[id] = n end
+    for id, n in pairs(bank) do pool[id] = (pool[id] or 0) + n end
+    local mk = makers()
+    local craftedBy = {}
+    for id, m in pairs(mk) do craftedBy[id] = m.recipe end
+
+    local function line(id)
+        local l = byID[id]
+        if not l then
+            l = { id = id, need = 0, have = 0, short = 0, craft = 0, bags = bags[id] or 0, bank = bank[id] or 0 }
+            byID[id] = l
+            lines[#lines + 1] = l
+        end
+        return l
+    end
+
+    local function want(id, n, depth)
+        local l = line(id)
+        l.need = l.need + n
+        local use = math.min(pool[id] or 0, n)
+        pool[id] = (pool[id] or 0) - use
+        l.have = l.have + use
+        n = n - use
+        if n <= 0 then return end
+        local m = mk[id]
+        if m and depth < MAX_DEPTH then
+            l.craft = l.craft + n
+            for rid, q in pairs(m.reagents) do want(rid, q * n, depth + 1) end
+        else
+            l.short = l.short + n
+        end
+    end
+
+    for _, g in ipairs(goals()) do
+        local r = G.Recipe(g.prof, g.recipe)
+        for rid, q in pairs(r and r.reagents or {}) do want(rid, q * g.qty, 0) end
+    end
+    for _, l in ipairs(lines) do
+        l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)
+    end
+    return lines
+end
+
+-- Totals for the tracker headline.
+function G.Summary(lines)
+    local total, short = 0, 0
+    for _, l in ipairs(lines) do
+        if l.craft == 0 then
+            total = total + 1
+            if l.short > 0 then short = short + 1 end
+        end
+    end
+    return total, short
+end
+
+-- Auction house price per item from Auctionator, or nil.
+function G.AHPrice(id)
+    local A = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not (A and A.GetAuctionPriceByItemID) then return nil end
+    local ok, price = pcall(A.GetAuctionPriceByItemID, CALLER, id)
+    return ok and price or nil
+end
+
+---------------------------------------------------------------------------
+-- Auction house: hand the list to Auctionator
+---------------------------------------------------------------------------
+function G.HasAuctionator()
+    local A = Auctionator and Auctionator.API and Auctionator.API.v1
+    return A and A.CreateShoppingList and A.ConvertToSearchString and true or false
+end
+
+local function ahOpen()
+    return (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown())
+end
+
+-- Writes an Auctionator shopping list "Forever Planner" with everything you're
+-- still short on (vendor items left out), and searches it if the AH is open.
+function G.SearchAH()
+    local list = {}
+    for _, l in ipairs(G.Shopping()) do
+        if l.short > 0 and l.source ~= "vendor" then
+            local name = itemName(l.id)
+            if name then list[#list + 1] = { name = name, qty = l.short } end
+        end
+    end
+    if #list == 0 then
+        FP:Print("Nothing to buy at the auction house for your goals.")
+        return
+    end
+    if not G.HasAuctionator() then
+        local names = {}
+        for _, it in ipairs(list) do names[#names + 1] = it.qty .. " " .. it.name end
+        FP:Print("Auctionator isn't installed, so here's the list to search by hand: " .. table.concat(names, ", ") .. ".")
+        return
+    end
+    local A = Auctionator.API.v1
+    local strings, names = {}, {}
+    for _, it in ipairs(list) do
+        local ok, s = pcall(A.ConvertToSearchString, CALLER, { searchString = it.name, isExact = true, quantity = it.qty })
+        strings[#strings + 1] = ok and s or it.name
+        names[#names + 1] = it.name
+    end
+    local ok, err = pcall(A.CreateShoppingList, CALLER, "Forever Planner", strings)
+    if not ok then FP:Print("Auctionator refused the list: " .. tostring(err)); return end
+    if ahOpen() and A.MultiSearchExact then
+        pcall(A.MultiSearchExact, CALLER, names)
+        FP:Print(string.format("Searching the auction house for %d goal materials.", #names))
+    else
+        FP:Print(string.format("Saved %d items to Auctionator's \"Forever Planner\" shopping list. Open it at the auction house.", #names))
+    end
+end
+
+-- A button on the auction house window.
+local ahButton
+local function showAHButton()
+    local parent = AuctionHouseFrame or AuctionFrame
+    if not parent or #goals() == 0 then
+        if ahButton then ahButton:Hide() end
+        return
+    end
+    if not ahButton then
+        ahButton = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        ahButton:SetSize(170, 22)
+        ahButton:SetText("Forever Planner: goal mats")
+        ahButton:SetScript("OnClick", G.SearchAH)
+        ahButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Search for your goal materials")
+            GameTooltip:AddLine("Searches everything your craft goals still need, except vendor items.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        ahButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    ahButton:SetParent(parent)
+    ahButton:ClearAllPoints()
+    ahButton:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
+    ahButton:Show()
+end
+FP:On("AUCTION_HOUSE_SHOW", function() C_Timer.After(0.5, showAHButton) end)
+
+---------------------------------------------------------------------------
+-- Tracker: "Guardian Gloves 0/2 · Heavy Leather 12/40"
+---------------------------------------------------------------------------
+local tracker
+local enough = {}      -- itemID -> true once its need was met (for "enough" alerts)
+local allReady = false
+
+local function placeTracker()
+    tracker:ClearAllPoints()
+    local p = FP.db.tracker and FP.db.tracker.point
+    if p then
+        tracker:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    else
+        tracker:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -220)
+    end
+end
+
+local function buildTracker()
+    tracker = CreateFrame("Frame", "ForeverPlannerGoalTracker", UIParent)
+    tracker:SetSize(220, 40)
+    tracker:SetFrameStrata("MEDIUM")
+    tracker:SetClampedToScreen(true)
+    tracker:SetMovable(true)
+    tracker:EnableMouse(true)
+    tracker:RegisterForDrag("LeftButton")
+    local bg = tracker:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.55)
+    tracker.text = tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    tracker.text:SetPoint("TOPLEFT", 8, -6)
+    tracker.text:SetJustifyH("LEFT")
+    tracker.text:SetSpacing(2)
+    tracker:SetScript("OnDragStart", function(self)
+        if not (FP.db.counter and FP.db.counter.locked) then self:StartMoving() end
+    end)
+    tracker:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        FP.db.tracker = FP.db.tracker or {}
+        FP.db.tracker.point = { p, rp, x, y }
+    end)
+    tracker:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" and FP.CraftUI then FP.CraftUI.ShowGoals() end
+    end)
+    tracker:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Forever Planner: craft goals")
+        GameTooltip:AddLine("Counts bags + bank. Crafting a goal counts it down.", 1, 1, 1, true)
+        GameTooltip:AddLine("Right-click: open goals.  Drag: move.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    tracker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    placeTracker()
+end
+
+local function updateTracker(lines)
+    local shown = not (FP.db.tracker and FP.db.tracker.hidden)
+    if #goals() == 0 or not shown then
+        if tracker then tracker:Hide() end
+        return
+    end
+    if not tracker then buildTracker() end
+    local out = {}
+    for _, g in ipairs(goals()) do
+        out[#out + 1] = string.format("|cffffd200%s|r x%d", g.name or "?", g.qty)
+    end
+    for _, l in ipairs(lines) do
+        local name = G.ItemName(l.id)
+        local text
+        if l.craft > 0 then
+            text = string.format("  |cff9d9d9dmake %d %s|r", l.craft, name)
+        elseif l.short == 0 then
+            text = string.format("  |cff33ff99%s %d/%d|r", name, l.need, l.need)
+        else
+            local tag = l.source == "vendor" and " |cff9d9d9dvendor|r" or ""
+            text = string.format("  %s |cffffffff%d|r/%d%s", name, l.have, l.need, tag)
+        end
+        out[#out + 1] = text
+    end
+    tracker.text:SetText(table.concat(out, "\n"))
+    tracker:SetSize(math.max(tracker.text:GetStringWidth() + 16, 120), tracker.text:GetStringHeight() + 12)
+    tracker:Show()
+end
+
+-- "You have enough Heavy Hide" and "Ready to craft" alerts.
+local function checkEnough(lines)
+    local total, short = G.Summary(lines)
+    for _, l in ipairs(lines) do
+        local ok = l.short == 0 and l.craft == 0
+        if ok and enough[l.id] == false and FP.Restock then
+            FP.Restock.Alert("goal:" .. l.id, string.format("You have enough %s for your goals (%d).", G.ItemName(l.id), l.need),
+                "Enough " .. G.ItemName(l.id), false)
+        end
+        enough[l.id] = ok
+    end
+    local ready = total > 0 and short == 0
+    if ready and not allReady and FP.Restock and #goals() > 0 then
+        FP.Restock.Alert("goal:ready", "You have every material for your craft goals. Time to craft!", "Goal materials complete", false)
+    end
+    allReady = ready
+end
+
+function G.Update()
+    if not FP.db then return end
+    local lines = G.Shopping()
+    updateTracker(lines)
+    checkEnough(lines)
+    if FP.CraftUI then FP.CraftUI.Update() end
+end
+
+-- Goal list changed: forget old alert state so new needs start fresh.
+function G.Changed()
+    enough, allReady = {}, false
+    local lines = G.Shopping()
+    for _, l in ipairs(lines) do enough[l.id] = l.short == 0 and l.craft == 0 end
+    allReady = select(2, G.Summary(lines)) == 0
+    updateTracker(lines)
+    if FP.CraftUI then FP.CraftUI.Update() end
+    if FP.Merchant then FP.Merchant.Update() end
+end
+
+function G.ToggleTracker()
+    FP.db.tracker = FP.db.tracker or {}
+    FP.db.tracker.hidden = not FP.db.tracker.hidden
+    G.Update()
+end
+
+local function soon() FP:Schedule("goals", 0.5, G.Update) end
+FP:On("BAG_UPDATE_DELAYED", soon)
+FP:On("GET_ITEM_INFO_RECEIVED", function() if tracker and tracker:IsShown() then soon() end end)
+FP:On("PLAYER_LOGIN", function() C_Timer.After(4, G.Changed) end)
