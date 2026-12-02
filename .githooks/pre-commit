@@ -1,0 +1,13 @@
+#!/bin/sh
+# Warn (never block) when an add-on's embedded libraries are behind the
+# versions installed in the game. Enable once per clone:
+#   git config core.hooksPath .githooks
+root="$(git rev-parse --show-toplevel)"
+for script in "$root"/*/tools/update-libs.ps1; do
+  [ -f "$script" ] || continue
+  out="$(pwsh -NoProfile -File "$script" -Check 2>&1)"
+  if [ $? -ne 0 ]; then
+    echo "warning: $(basename "$(dirname "$(dirname "$script")")"): $out"
+  fi
+done
+exit 0

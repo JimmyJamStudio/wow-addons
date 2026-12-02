@@ -162,6 +162,7 @@ local HELP = {
     "/fp goals - craft goals: shopping list, vendor and auction house buying",
     "/fp tracker - show or hide the on-screen goal tracker",
     "/fp macros - class macros and the weapon swap builder",
+    "/fp version - add-on and recipe data versions",
     "/fp counter - show or hide the on-screen counter",
     "/fp lock - lock or unlock the counter",
     "/fp track [item] [min] [target] - restock a specific item (shift-click it into chat)",
@@ -213,6 +214,29 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.db.tracked[id] = { enabled = true, min = min, target = math.max(target, min) }
         FP:Refresh()
         FP:Print(string.format("Tracking %s: keep at least %d, restock to %d.", FP.Items.Name(id), min, math.max(target, min)))
+    elseif cmd == "version" then
+        local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        local mine = meta and meta(ADDON, "Version") or "?"
+        local embedded = FP.EmbeddedProfessionDB or "?"
+        local ok, installed = pcall(meta, "ProfessionDB", "Version")
+        installed = ok and installed and installed:gsub("^ProfessionDB%-v", "") or nil
+        local lib = LibStub and LibStub("LibProfessionDB-1.0", true)
+        local _, minor = LibStub and LibStub:GetLibrary("LibProfessionDB-1.0", true)
+        FP:Print(string.format("Forever Planner %s. Recipe data: embedded ProfessionDB %s%s; library %s (minor %s).",
+            mine, embedded,
+            installed and (", installed ProfessionDB " .. installed) or "",
+            lib and "loaded" or "|cffff4040missing|r", tostring(minor or "?")))
+        local function parts(v)
+            local a, b, c = tostring(v):match("(%d+)%.(%d+)%.?(%d*)")
+            return tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
+        end
+        if installed then
+            local a1, b1, c1 = parts(installed)
+            local a2, b2, c2 = parts(embedded)
+            if a1 > a2 or (a1 == a2 and (b1 > b2 or (b1 == b2 and c1 > c2))) then
+                FP:Print("Your installed ProfessionDB is newer, so its data is used too. (Dev: run tools/update-libs.ps1 to refresh the embedded copy.)")
+            end
+        end
     elseif cmd == "debug" and rest == "town" then
         local t = FP.Merchant.InTown()
         FP:Print(string.format("Resting: %s.  Town check: %s (map %s).", tostring(IsResting()),

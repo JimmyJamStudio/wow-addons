@@ -1,4 +1,5 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="EmbeddedVersion.lua"/>
     <Script file="LibProfessionDB-1.0.lua"/>
     <Script file="Data\Forever\_core\Alchemy.lua"/>
     <Script file="Data\Forever\_core\Blacksmithing.lua"/>

@@ -10,6 +10,17 @@ Jimmy Jam Studio's World of Warcraft add-ons. Each add-on project lives in its o
 
 Each project folder holds its own README, docs and tools. The in-game add-on folders live under `<project>/addon/`.
 
+## Keeping embedded libraries current
+
+Add-ons embed their libraries so players install one thing. Each project with embedded libraries has a `tools/update-libs.ps1`:
+
+- `pwsh <project>/tools/update-libs.ps1 -Check` reports whether the embedded copy matches the version installed in the game. Your add-on manager keeps the installed one up to date.
+- `pwsh <project>/tools/update-libs.ps1` refreshes the embedded copy. Commit the result.
+- The pre-commit hook in `.githooks/` runs the check and warns without blocking the commit. Enable it once per clone with `git config core.hooksPath .githooks`.
+- In game, `/fp version` shows the embedded and installed versions.
+
+Run the check before every release.
+
 ## Working on an add-on in game
 
 Link each add-on folder into the game's `Interface\AddOns` with a directory junction, so edits go live after a `/reload`. New files need a full game restart. For example, in PowerShell:
