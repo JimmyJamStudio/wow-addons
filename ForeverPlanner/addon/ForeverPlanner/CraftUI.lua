@@ -454,6 +454,22 @@ local function buildGoals()
             right = "|cffff8040need " .. l.short .. "|r"
         end
         lines[#lines + 1] = { kind = "mat", left = name, mid = mid, right = right, mat = l, craft = craft }
+        -- Leather you could make from the leather below it (never planned on its own).
+        local c = l.convert
+        if c then
+            local from = itemName(c.from)
+            local text, sub
+            if c.canMake > 0 then
+                text = string.format("|cff33ff99or make %d from your %s|r", math.min(c.canMake, l.short), from)
+                sub = craftButton(c.prof, c.recipe, math.min(c.canMake, l.short), itemName(l.id))
+            end
+            if c.cheaper then
+                local price = string.format("%s each vs %s on the AH", FP.Money(math.floor(c.convert)), FP.Money(c.buy))
+                text = (text and (text .. "  ") or "") ..
+                    string.format("|cffffd100cheaper from %d %s: %s|r", c.ratio, from, price)
+            end
+            lines[#lines + 1] = { kind = "conv", left = "      " .. text, mid = "", right = "", craft = sub }
+        end
     end
     addLine("gap")
     addLine("note", "|cff808080Vendor items get Buy buttons on the vendor panel. Farm the rest or use the AH button.|r")
@@ -465,6 +481,8 @@ local function render()
         r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
         if line.kind == "header" or line.kind == "note" then
             r.left:SetWidth(WIDTH - 60)
+        elseif line.kind == "conv" then
+            r.left:SetWidth(WIDTH - 130)
         else
             r.left:SetWidth(210)
         end

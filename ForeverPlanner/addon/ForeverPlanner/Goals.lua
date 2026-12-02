@@ -48,19 +48,42 @@ local NOT_PLANNED = {
 
 -- Learned recipes (any of your professions) that make an item.
 -- makers[itemID] = { prof, recipe, reagents, name }
+-- The second result holds the NOT_PLANNED recipes you know, so the planner can
+-- still say when converting is worth it.
 local function makers()
-    local out = {}
+    local out, conv = {}, {}
     local lib = C.Lib()
-    if not lib then return out end
+    if not lib then return out, conv end
     for _, p in ipairs(C.Professions()) do
         for id, r in pairs(lib:GetRecipes(p.id) or {}) do
-            if r.craftedItemId and r.reagents and not out[r.craftedItemId] and not NOT_PLANNED[r.craftedItemId]
-                    and C.IsLearned(p.id, id) then
-                out[r.craftedItemId] = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name, yield = r.yield or 1 }
+            local item = r.craftedItemId
+            if item and r.reagents and not out[item] and not conv[item] and C.IsLearned(p.id, id) then
+                local m = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name, yield = r.yield or 1 }
+                if NOT_PLANNED[item] then conv[item] = m else out[item] = m end
             end
         end
     end
-    return out
+    return out, conv
+end
+
+-- For a leather you're short of: can you make it from the leather below it,
+-- and is that cheaper than buying it (Auctionator prices)?
+-- Returns { from, ratio, prof, recipe, have, canMake, cheaper, buy, convert } or nil.
+local function conversion(id, conv, pool)
+    local m = conv[id]
+    if not m then return nil end
+    local from, ratio = next(m.reagents)
+    if not from or next(m.reagents, from) then return nil end   -- single-material recipes only
+    local have = math.max(0, pool[from] or 0)   -- bags + bank not used by other goals
+    local c = { from = from, ratio = ratio, prof = m.prof, recipe = m.recipe, have = have,
+                canMake = math.floor(have / ratio) * (m.yield or 1) }
+    local buy, part = G.AHPrice(id), G.AHPrice(from)
+    if buy and part then
+        c.buy, c.convert = buy, part * ratio / (m.yield or 1)
+        c.cheaper = c.convert < buy
+    end
+    if c.canMake == 0 and not c.cheaper then return nil end
+    return c
 end
 
 ---------------------------------------------------------------------------
@@ -225,7 +248,7 @@ function G.Shopping()
     local pool, lines, byID = {}, {}, {}
     for id, n in pairs(bags) do pool[id] = n end
     for id, n in pairs(bank) do pool[id] = (pool[id] or 0) + n end
-    local mk = makers()
+    local mk, conv = makers()
     local craftedBy = {}
     for id, m in pairs(mk) do craftedBy[id] = m.recipe end
 
@@ -269,6 +292,7 @@ function G.Shopping()
     end
     for _, l in ipairs(lines) do
         l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)
+        if l.short > 0 then l.convert = conversion(l.id, conv, pool) end
     end
     return lines
 end
@@ -563,6 +587,14 @@ local function updateTracker(lines)
         else
             local tag = l.source == "vendor" and " |cff9d9d9dvendor|r" or ""
             row.text = string.format("  %s |cffffffff%d|r/%d%s", name, l.have, l.need, tag)
+            local c = l.convert
+            if c and c.canMake > 0 then
+                local n = math.min(c.canMake, l.short)
+                row.text = row.text .. string.format(" |cff33ff99(make %d from %s)|r", n, G.ItemName(c.from))
+                row.craft = trackerCraft(c.prof, c.recipe, n, name)
+            elseif c and c.cheaper then
+                row.text = row.text .. string.format(" |cffffd100(cheaper from %s)|r", G.ItemName(c.from))
+            end
         end
         out[#out + 1] = row
     end
