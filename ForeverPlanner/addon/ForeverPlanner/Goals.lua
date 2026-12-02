@@ -34,6 +34,18 @@ function G.Recipe(profID, recipeID)
     return recipes and recipes[recipeID]
 end
 
+-- Items the shopping list never plans to make, even when you know the recipe:
+-- the leather upgrades (4 Light -> 1 Medium ... 6 Thick -> 1 Rugged, and Light
+-- Leather from scraps). Chaining those turns "30 Thick Leather" into thousands
+-- of scraps. You skin or buy these; a goal for one still works.
+local NOT_PLANNED = {
+    [2318] = true,   -- Light Leather (from Ruined Leather Scraps)
+    [2319] = true,   -- Medium Leather
+    [4234] = true,   -- Heavy Leather
+    [4304] = true,   -- Thick Leather
+    [8170] = true,   -- Rugged Leather
+}
+
 -- Learned recipes (any of your professions) that make an item.
 -- makers[itemID] = { prof, recipe, reagents, name }
 local function makers()
@@ -42,7 +54,8 @@ local function makers()
     if not lib then return out end
     for _, p in ipairs(C.Professions()) do
         for id, r in pairs(lib:GetRecipes(p.id) or {}) do
-            if r.craftedItemId and r.reagents and not out[r.craftedItemId] and C.IsLearned(p.id, id) then
+            if r.craftedItemId and r.reagents and not out[r.craftedItemId] and not NOT_PLANNED[r.craftedItemId]
+                    and C.IsLearned(p.id, id) then
                 out[r.craftedItemId] = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name, yield = r.yield or 1 }
             end
         end
