@@ -20,10 +20,14 @@ $libs = Join-Path $PSScriptRoot "..\addon\ForeverPlanner\libs"
 $libs = [System.IO.Path]::GetFullPath($libs)
 $toc  = Join-Path $src "ProfessionDB_Camelot.toc"   # the Forever TOC
 if (-not (Test-Path $toc)) {
-    # The installed ProfessionDB is our update source: the add-on manager keeps
-    # it current. It can stay disabled in game (and needs no Ace3 for this);
-    # only its files are read.
-    Write-Host "ProfessionDB isn't installed at $src, so there's nothing to compare against. Install it with your add-on manager (it can stay disabled in game) to track updates."
+    # Not installed on purpose: Forever Planner embeds it, so nobody needs it.
+    # Before a release, check https://www.curseforge.com/wow/addons/libprofessiondb
+    # by hand; to refresh, install it temporarily and run this script.
+    if ($Check) {
+        Write-Host "ProfessionDB isn't installed, so the embedded copy wasn't compared. Before a release, check CurseForge for a newer version."
+        exit 0
+    }
+    Write-Host "ProfessionDB isn't installed at $src. Install it temporarily with your add-on manager, run this again, then uninstall it."
     exit 1
 }
 

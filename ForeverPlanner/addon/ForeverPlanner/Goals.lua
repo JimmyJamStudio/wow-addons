@@ -43,7 +43,7 @@ local function makers()
     for _, p in ipairs(C.Professions()) do
         for id, r in pairs(lib:GetRecipes(p.id) or {}) do
             if r.craftedItemId and r.reagents and not out[r.craftedItemId] and C.IsLearned(p.id, id) then
-                out[r.craftedItemId] = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name }
+                out[r.craftedItemId] = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name, yield = r.yield or 1 }
             end
         end
     end
@@ -236,16 +236,22 @@ function G.Shopping()
         if n <= 0 then return end
         local m = mk[id]
         if m and depth < MAX_DEPTH then
+            -- n items from recipes that make several per craft (Cured Rugged Hide makes 2)
+            local crafts = math.ceil(n / m.yield)
             l.craft = l.craft + n
-            for rid, q in pairs(m.reagents) do want(rid, q * n, depth + 1) end
+            for rid, q in pairs(m.reagents) do want(rid, q * crafts, depth + 1) end
+            local spare = crafts * m.yield - n
+            if spare > 0 then pool[id] = (pool[id] or 0) + spare end
         else
             l.short = l.short + n
         end
     end
 
+    -- A goal counts items, so recipes that make several need fewer crafts.
     for _, g in ipairs(goals()) do
         local r = G.Recipe(g.prof, g.recipe)
-        for rid, q in pairs(r and r.reagents or {}) do want(rid, q * g.qty, 0) end
+        local crafts = math.ceil(g.qty / ((r and r.yield) or 1))
+        for rid, q in pairs(r and r.reagents or {}) do want(rid, q * crafts, 0) end
     end
     for _, l in ipairs(lines) do
         l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)

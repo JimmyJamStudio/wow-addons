@@ -43,13 +43,18 @@ end
 local function entryFor(prof, id, r)
     local lib = C.Lib()
     local diff = r.difficulty
-    if not diff then return nil end
+    local learned = C.IsLearned(prof.id, id)
+    if not diff then
+        -- A recipe only the game told us about (newer than the data): no colours.
+        if not r.added then return nil end
+        return { id = id, prof = prof.id, name = r.name, req = 0, color = "unknown", chance = 0, skillUps = 1,
+                 reagents = r.reagents, craftedItemId = r.craftedItemId, yield = r.yield, learned = learned }
+    end
     local req = math.max(r.requiredSkill or 0, diff[1] or 0)
     if not r.requiredSkill and (diff[1] or 0) <= 1 and (diff[2] or 0) > 1 then req = diff[2] end
-    local learned = C.IsLearned(prof.id, id)
     local e = { id = id, prof = prof.id, name = r.name or ("Recipe " .. id), diff = diff, req = req,
                 color = C.Color(diff, prof.skill, req, learned), reagents = r.reagents, craftedItemId = r.craftedItemId,
-                chance = C.Chance(diff, prof.skill, req, learned), skillUps = 1, learned = learned }
+                yield = r.yield, chance = C.Chance(diff, prof.skill, req, learned), skillUps = 1, learned = learned }
     if not e.learned and lib then
         e.autoTaught = lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id)
         e.sources = lib.GetRecipeSources and lib:GetRecipeSources(id)
@@ -72,8 +77,15 @@ local function recipeTooltip(row)
     GameTooltip:AddLine(" ")
     local d = e.diff
     local learnAt = e.learned and "known" or ("learn at " .. e.req)
-    GameTooltip:AddLine(string.format("%s  %s, yellow %d, green %d, gray %d",
-        colored(e), learnAt, d[2], d[3], d[4]), 1, 1, 1)
+    if d then
+        GameTooltip:AddLine(string.format("%s  %s, yellow %d, green %d, gray %d",
+            colored(e), learnAt, d[2], d[3], d[4]), 1, 1, 1)
+    else
+        GameTooltip:AddLine(colored(e) .. "  |cff9d9d9dnew on Forever: skill colours unknown|r", 1, 1, 1)
+    end
+    if e.yield and e.yield > 1 then
+        GameTooltip:AddLine(string.format("Makes %d per craft.", e.yield), 1, 1, 1)
+    end
     if e.chance > 0 then
         local _, rank = C.OvertimeBonus()
         local extra = rank > 0 and string.format(" (includes Working Overtime %d)", rank) or ""
@@ -234,7 +246,7 @@ local function searchResults(prof, text)
     text = text:lower()
     for id, r in pairs(lib and lib:GetRecipes(prof.id) or {}) do
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
-        if not hidden and r.name and r.name:lower():find(text, 1, true) then
+        if not hidden and C.Craftable(r) and r.name:lower():find(text, 1, true) then
             local e = entryFor(prof, id, r)
             if e then out[#out + 1] = e end
         end
@@ -246,7 +258,7 @@ local function searchResults(prof, text)
     return out
 end
 
-local COLOR_RANK = { orange = 1, yellow = 2, green = 3, gray = 4, red = 5 }
+local COLOR_RANK = { orange = 1, yellow = 2, green = 3, unknown = 4, gray = 5, red = 6 }
 
 -- Every recipe you know, gray ones included, optionally filtered by name.
 local function buildKnown(prof, text)
@@ -256,7 +268,7 @@ local function buildKnown(prof, text)
     text = text:lower()
     for id, r in pairs(lib:GetRecipes(prof.id) or {}) do
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
-        if not hidden and C.IsLearned(prof.id, id)
+        if not hidden and C.Craftable(r) and C.IsLearned(prof.id, id)
                 and (text == "" or (r.name and r.name:lower():find(text, 1, true))) then
             local e = entryFor(prof, id, r)
             if e then
@@ -372,6 +384,9 @@ local function buildGoals()
         local e = r and entryFor(prof, g.recipe, r)
         if e then
             local status = prof.name .. (e.learned and "" or "  |cffff8040not learned yet|r")
+            if e.yield and e.yield > 1 then
+                status = status .. string.format("  |cff9d9d9d%d crafts (makes %d)|r", math.ceil(g.qty / e.yield), e.yield)
+            end
             addLine("goal", colored(e) .. " |cffffffffx" .. g.qty .. "|r", status, "", e,
                 { text = "x", fn = function() G.Remove(g.recipe) end })
         end

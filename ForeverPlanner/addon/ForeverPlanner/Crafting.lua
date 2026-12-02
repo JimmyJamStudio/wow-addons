@@ -12,7 +12,7 @@ local GATHERING = { [182] = true, [393] = true, [356] = true }   -- Herbalism, S
 
 C.COLORS = {
     red = "|cffff2020", orange = "|cffff8040", yellow = "|cffffff00",
-    green = "|cff40c040", gray = "|cff808080",
+    green = "|cff40c040", gray = "|cff808080", unknown = "|cffffffff",
 }
 local COLOR_RANK = { orange = 1, yellow = 2, green = 3, gray = 4, red = 5 }
 
@@ -98,6 +98,99 @@ local function skillUps(profID, recipeID)
     return type(n) == "number" and n > 0 and n or 1
 end
 
+---------------------------------------------------------------------------
+-- Recipe fixes: where the game disagrees with LibProfessionDB, the game wins.
+-- A fix is { reagents = {[item] = n}, item = crafted item, yield = items per
+-- craft, req = learn requirement cap, name = (recipes the data lacks) }.
+-- Two sources: RecipeFixes.lua (shipped, from a dev dump via
+-- tools/verify-recipes.lua --write) and FP.db.recipeFixes (found at runtime
+-- whenever a profession window opens). The library's tables are patched in place.
+---------------------------------------------------------------------------
+function C.ApplyFixes(profID, fixes)
+    local lib = C.Lib()
+    local recipes = lib and lib:GetRecipes(profID)
+    if not recipes then return end
+    for id, f in pairs(fixes) do
+        local r = recipes[id]
+        if not r and f.name then
+            r = { name = f.name, teaches = id, added = true }
+            recipes[id] = r
+        end
+        if r then
+            if f.reagents then r.reagents = f.reagents end
+            if f.item then r.craftedItemId = f.item end
+            if f.yield then r.yield = f.yield end
+            if f.req and (r.requiredSkill or 0) > f.req then r.requiredSkill = f.req end
+        end
+    end
+end
+
+local fixesApplied = false
+function C.ApplyAllFixes()
+    if fixesApplied or not C.Lib() then return end
+    fixesApplied = true
+    for profID, fixes in pairs(FP.RECIPE_FIXES or {}) do C.ApplyFixes(profID, fixes) end
+    for profID, fixes in pairs(FP.db.recipeFixes or {}) do C.ApplyFixes(profID, fixes) end
+end
+FP:On("PLAYER_LOGIN", function() C.ApplyAllFixes() end)
+
+-- A recipe that makes something (an item, or an enchant: reagents but no item).
+function C.Craftable(r)
+    return r.name ~= nil and (r.craftedItemId ~= nil or next(r.reagents or {}) ~= nil)
+end
+
+-- Compare one profession's recipes with the game (once per session each).
+local checked = {}
+local function sameReagents(a, b)
+    for id, n in pairs(a) do if b[id] ~= n then return false end end
+    for id in pairs(b) do if not a[id] then return false end end
+    return true
+end
+
+local function checkAgainstGame(profID, ids, baseSkill)
+    local T = C_TradeSkillUI
+    local recipes = C.Lib() and C.Lib():GetRecipes(profID)
+    if checked[profID] or not (recipes and T.GetRecipeSchematic) then return end
+    checked[profID] = true
+    FP.db.recipeFixes = FP.db.recipeFixes or {}
+    local saved = FP.db.recipeFixes[profID] or {}
+    local found = 0
+    for _, id in ipairs(ids) do
+        local info = T.GetRecipeInfo(id)
+        local ok, s = pcall(T.GetRecipeSchematic, id, false)
+        if info and ok and s then
+            local reagents = {}
+            for _, slot in ipairs(s.reagentSlotSchematics or {}) do
+                local rg = slot.reagents and slot.reagents[1]
+                if rg and rg.itemID and slot.required ~= false then
+                    reagents[rg.itemID] = (reagents[rg.itemID] or 0) + (slot.quantityRequired or 1)
+                end
+            end
+            local r = recipes[id]
+            local f = {}
+            local item = s.outputItemID and s.outputItemID > 0 and s.outputItemID or nil
+            if not r then
+                if info.name and info.name ~= "" then
+                    f = { name = info.name, reagents = reagents, item = item }
+                end
+            else
+                if next(reagents) and not sameReagents(reagents, r.reagents or {}) then f.reagents = reagents end
+                if item and r.craftedItemId and item ~= r.craftedItemId then f.item = item end
+                if info.learned and (r.requiredSkill or 0) > baseSkill then f.req = baseSkill end
+            end
+            local yield = s.quantityMin or 1
+            if yield > 1 and (not r or r.yield ~= yield) then f.yield = yield end
+            if next(f) then
+                saved[id] = saved[id] or {}
+                for k, v in pairs(f) do saved[id][k] = v end
+                found = found + 1
+            end
+        end
+    end
+    if next(saved) then FP.db.recipeFixes[profID] = saved end
+    if found > 0 then C.ApplyFixes(profID, saved) end
+end
+
 local function scanOpenProfession()
     local T = C_TradeSkillUI
     if not (T and T.GetBaseProfessionInfo and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
@@ -106,8 +199,9 @@ local function scanOpenProfession()
     local base = T.GetBaseProfessionInfo()
     local profID = base and base.professionID
     if not profID or profID == 0 then return end
+    local ids = T.GetAllRecipeIDs() or {}
     local set, any = {}, false
-    for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
+    for _, id in ipairs(ids) do
         local info = T.GetRecipeInfo(id)
         if info and info.learned then
             set[id] = (info.numSkillUps and info.numSkillUps > 0) and info.numSkillUps or true
@@ -117,6 +211,9 @@ local function scanOpenProfession()
     if not any then return end
     FP.db.learned = FP.db.learned or {}
     FP.db.learned[profID] = set
+    C.ApplyAllFixes()
+    local ok, err = pcall(checkAgainstGame, profID, ids, base.skillLevel or 0)
+    if not ok then geterrorhandler()(err) end
     if FP.CraftUI then FP.CraftUI.Update() end
 end
 
@@ -258,6 +355,7 @@ function C.Plan(prof)
     local lib = C.Lib()
     local plan = { prof = prof, ready = {}, missing = {}, learn = {}, points = 0, scanned = C.HasScan(prof.id) }
     if not lib then return plan end
+    C.ApplyAllFixes()
     local recipes = lib:GetRecipes(prof.id) or {}
     local bags, bank = C.Inventory()
     local skill = prof.skill
@@ -271,7 +369,10 @@ function C.Plan(prof)
     for id, r in pairs(recipes) do
         local diff = r.difficulty
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
-        if diff and not hidden then
+        -- Skip unnamed entries (unused spells). Rank-up books such as Expert
+        -- First Aid make nothing: they can be learned but never crafted.
+        local craftable = C.Craftable(r)
+        if diff and not hidden and r.name then
             local req = math.max(r.requiredSkill or 0, diff[1] or 0)
             if not r.requiredSkill and (diff[1] or 0) <= 1 and (diff[2] or 0) > 1 then
                 req = diff[2]   -- placeholder orange and no requirement: yellow is the closest estimate
@@ -281,7 +382,7 @@ function C.Plan(prof)
             local e = { id = id, name = r.name or ("Recipe " .. id), color = color, diff = diff, req = req,
                         reagents = r.reagents, craftedItemId = r.craftedItemId, learned = learned,
                         chance = C.Chance(diff, skill, req, learned), skillUps = skillUps(prof.id, id) }
-            if learned and color ~= "gray" and color ~= "red" then
+            if learned and craftable and color ~= "gray" and color ~= "red" then
                 e.crafts, e.fromBags = maxCrafts(r.reagents, bags, bank)
                 if e.crafts > 0 then
                     plan.ready[#plan.ready + 1] = e
