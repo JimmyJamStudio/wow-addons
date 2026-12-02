@@ -79,6 +79,20 @@ local function fix(prof, id, k, v)
 end
 local function count(k) totals[k] = (totals[k] or 0) + 1 end
 
+-- A learn requirement fix means "learned at this skill or lower". A later scan
+-- at a higher skill can't see that any more, so keep the lowest one found.
+do
+    local old = loadfile(here .. "../addon/ForeverPlanner/RecipeFixes.lua")
+    local FP = {}
+    if old and pcall(old, "ForeverPlanner", FP) then
+        for prof, list in pairs(FP.RECIPE_FIXES or {}) do
+            for id, f in pairs(list) do
+                if f.req then fix(prof, id, "req", f.req) end
+            end
+        end
+    end
+end
+
 for _, scan in ipairs(scans) do
     local b = scan.baseInfo
     local prof, skill = b.professionID, (b.skillLevel or 0) + (b.skillModifier or 0)

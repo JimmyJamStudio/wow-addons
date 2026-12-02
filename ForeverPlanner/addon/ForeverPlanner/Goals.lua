@@ -446,10 +446,7 @@ local function buildTracker()
     local bg = tracker:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.55)
-    tracker.text = tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    tracker.text:SetPoint("TOPLEFT", 8, -6)
-    tracker.text:SetJustifyH("LEFT")
-    tracker.text:SetSpacing(2)
+    tracker.rows = {}
     tracker:SetScript("OnDragStart", function(self)
         if not (FP.db.counter and FP.db.counter.locked) then self:StartMoving() end
     end)
@@ -464,11 +461,44 @@ local function buildTracker()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Forever Planner: craft goals")
         GameTooltip:AddLine("Counts bags + bank. Crafting a goal counts it down.", 1, 1, 1, true)
+        GameTooltip:AddLine("Craft buttons appear when your bags hold enough to craft.", 1, 1, 1, true)
         GameTooltip:AddLine("Click: menu (planner, goals, options).  Drag: move.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     tracker:SetScript("OnLeave", function() GameTooltip:Hide() end)
     placeTracker()
+end
+
+-- One text line per row, with a Craft button on rows you can craft right now.
+local function trackerRow(i)
+    local r = tracker.rows[i]
+    if r then return r end
+    r = {}
+    r.text = tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetJustifyH("LEFT")
+    r.btn = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
+    r.btn:SetSize(58, 16)
+    r.btn:SetNormalFontObject("GameFontNormalSmall")
+    r.btn:SetHighlightFontObject("GameFontHighlightSmall")
+    r.btn:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r.btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self.tip or "", 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    tracker.rows[i] = r
+    return r
+end
+
+-- A Craft button for the tracker, only when your bags allow at least one craft.
+local function trackerCraft(profID, recipeID, crafts, name)
+    if crafts <= 0 or not C.IsLearned(profID, recipeID) then return nil end
+    local can = G.CraftCount(profID, recipeID, crafts)
+    if can <= 0 then return nil end
+    return { text = "Craft " .. can,
+             tip = string.format("Craft %d %s.\n|cff9d9d9dOpens the profession first if it isn't open; then click again.|r", can, name),
+             fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
 end
 
 local function updateTracker(lines)
@@ -480,25 +510,55 @@ local function updateTracker(lines)
     end
     if not tracker then buildTracker() end
     local out = {}
-    for _, l in ipairs(attune) do out[#out + 1] = l end
+    for _, l in ipairs(attune) do out[#out + 1] = { text = l } end
     for _, g in ipairs(goals()) do
-        out[#out + 1] = string.format("|cffffd200%s|r x%d", g.name or "?", g.qty)
+        out[#out + 1] = { text = string.format("|cffffd200%s|r x%d", g.name or "?", g.qty),
+                          craft = trackerCraft(g.prof, g.recipe, G.GoalCrafts(g), g.name or "it") }
     end
     for _, l in ipairs(lines) do
         local name = G.ItemName(l.id)
-        local text
+        local row = {}
         if l.craft > 0 then
-            text = string.format("  |cff9d9d9dmake %d %s|r", l.craft, name)
+            row.text = string.format("  |cff9d9d9dmake %d %s|r", l.craft, name)
+            local m = l.maker
+            if m then row.craft = trackerCraft(m.prof, m.recipe, math.ceil(l.craft / (m.yield or 1)), name) end
         elseif l.short == 0 then
-            text = string.format("  |cff33ff99%s %d/%d|r", name, l.need, l.need)
+            row.text = string.format("  |cff33ff99%s %d/%d|r", name, l.need, l.need)
         else
             local tag = l.source == "vendor" and " |cff9d9d9dvendor|r" or ""
-            text = string.format("  %s |cffffffff%d|r/%d%s", name, l.have, l.need, tag)
+            row.text = string.format("  %s |cffffffff%d|r/%d%s", name, l.have, l.need, tag)
         end
-        out[#out + 1] = text
+        out[#out + 1] = row
     end
-    tracker.text:SetText(table.concat(out, "\n"))
-    tracker:SetSize(math.max(tracker.text:GetStringWidth() + 16, 120), tracker.text:GetStringHeight() + 12)
+
+    local y, width, anyButton = -6, 0, false
+    for i, line in ipairs(out) do
+        local r = trackerRow(i)
+        r.text:ClearAllPoints()
+        r.text:SetPoint("TOPLEFT", 8, y)
+        r.text:SetText(line.text)
+        r.text:Show()
+        width = math.max(width, r.text:GetStringWidth())
+        local h = math.max(r.text:GetStringHeight(), 10)
+        if line.craft then
+            anyButton = true
+            r.btn:ClearAllPoints()
+            r.btn:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -4, y + 3)
+            r.btn:SetText(line.craft.text)
+            r.btn.fn, r.btn.tip = line.craft.fn, line.craft.tip
+            r.btn:Show()
+            h = math.max(h, 14)
+        else
+            r.btn.fn = nil
+            r.btn:Hide()
+        end
+        y = y - h - 3
+    end
+    for i = #out + 1, #tracker.rows do
+        tracker.rows[i].text:Hide()
+        tracker.rows[i].btn:Hide()
+    end
+    tracker:SetSize(math.max(width + 16 + (anyButton and 64 or 0), 120), -y + 4)
     tracker:Show()
 end
 

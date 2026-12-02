@@ -390,7 +390,7 @@ local function craftButton(profID, recipeID, crafts, name)
     else
         tip = "Not enough materials in your bags." .. (inBank and "\n|cff9d9d9dSome are in your bank.|r" or "")
     end
-    return { text = can > 0 and ("Craft " .. can) or "Craft", enabled = can > 0, tip = tip,
+    return { text = can > 0 and ("Craft " .. can) or "Craft", enabled = can > 0, tip = tip, can = can, want = crafts,
              fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
 end
 
@@ -418,7 +418,11 @@ local function buildGoals()
             end
             addLine("goal", colored(e) .. " |cffffffffx" .. g.qty .. "|r", status, "", e,
                 { text = "x", fn = function() G.Remove(g.recipe) end })
-            lines[#lines].craft = craftButton(g.prof, g.recipe, G.GoalCrafts(g), e.name)
+            local craft = craftButton(g.prof, g.recipe, G.GoalCrafts(g), e.name)
+            lines[#lines].craft = craft
+            if craft and craft.can > 0 and craft.can < craft.want then
+                lines[#lines].mid = status .. string.format("  |cffff8040bags: %d of %d|r", craft.can, craft.want)
+            end
         end
     end
     addLine("gap")
@@ -436,6 +440,9 @@ local function buildGoals()
             local m = l.maker
             craft = m and craftButton(m.prof, m.recipe, math.ceil(l.craft / (m.yield or 1)), itemName(l.id))
             if not craft then right = "|cff9d9d9dcraft|r" end
+            if craft and craft.can > 0 and craft.can < craft.want then
+                mid = mid .. string.format("  |cffff8040bags: %d of %d|r", craft.can, craft.want)
+            end
         elseif l.short == 0 then
             mid = string.format("|cff33ff99have %d / %d|r", l.need, l.need)
             right = "|cff33ff99done|r"
