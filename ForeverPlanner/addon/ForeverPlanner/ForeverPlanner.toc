@@ -1,10 +1,13 @@
 ## Interface: 16001
 ## Title: Forever Planner
-## Notes: Restock reminders for food, drink, pet food, ammo, bandages and more. Profession planning is coming next.
+## Notes: Restock reminders, a crafting planner and craft goals with shopping lists. Recipe data from LibProfessionDB (embedded).
 ## Author: Jimmy Jam Studio
 ## Version: 0.1.0
 ## OptionalDeps: QuestieDB, ProfessionDB
 ## SavedVariablesPerCharacter: ForeverPlannerCharDB
+
+libs\LibStub\LibStub.lua
+libs\LibProfessionDB\LibProfessionDB.xml
 
 Core.lua
 Items.lua

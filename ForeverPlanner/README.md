@@ -54,6 +54,12 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
    - **Next:** the farm guide (map markers and TomTom for the farm items), then faction recipes.
 3. **Optional web companion** fed by an export string.
 
+## Libraries and credits
+
+- **LibProfessionDB-1.0** by Pimptasty, from ProfessionDB, MIT licence. It provides the recipe data and skill-up colours. It's **embedded** in `addon/ForeverPlanner/libs/LibProfessionDB`, so players don't need to install ProfessionDB, Ace3 or VersionCheck. Only the library and its WoW Forever data are included; ProfessionDB's VersionCheck hook is left out. Refresh it from the installed ProfessionDB with `tools/update-libs.ps1`. If the standalone ProfessionDB is installed too, LibStub keeps the newer version and the data merges harmlessly.
+- **LibStub**, public domain.
+- **QuestieDB** (optional, loaded if installed) supplies pet food, vendor and item sources, and inn locations. Without it, those features fall back or stay quiet.
+
 ## Using the addon
 
 `/fp` opens the options. `/fp status` lists every category. `/fp track [item] 10 20` restocks any item, such as class reagents. Right-click the counter for options, and drag it to move it.

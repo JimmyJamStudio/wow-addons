@@ -247,7 +247,8 @@ local function buildProfession(plan)
     lines = {}
     local prof = plan.prof
     if not C.Lib() then
-        addLine("note", "|cffff4040LibProfessionDB isn't loaded. Install or enable ProfessionDB to use the planner.|r")
+        addLine("note", "|cffff4040The recipe database isn't available.|r")
+        addLine("note", "|cffffd200" .. C.LibProblem() .. "|r")
         return
     end
     for _, e in ipairs(plan.ready) do e.prof = prof.id end

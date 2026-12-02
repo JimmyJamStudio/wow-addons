@@ -1,0 +1,3 @@
+Embedded copy of LibProfessionDB-1.0 from ProfessionDB ProfessionDB-v1.10.1 by Pimptasty (MIT, see LICENSE).
+https://www.curseforge.com/wow/addons/professiondb (project 1558781)
+Only the library and its WoW Forever data are included. Refresh with tools/update-libs.ps1.

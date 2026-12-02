@@ -18,10 +18,37 @@ local COLOR_RANK = { orange = 1, yellow = 2, green = 3, gray = 4, red = 5 }
 
 local libDB
 function C.Lib()
-    if libDB == nil then
-        libDB = (LibStub and LibStub("LibProfessionDB-1.0", true)) or false
+    if not libDB then
+        libDB = LibStub and LibStub("LibProfessionDB-1.0", true)   -- retried until it's there
     end
-    return libDB or nil
+    return libDB
+end
+
+-- Why the recipe database isn't available, in words for the player.
+function C.LibProblem()
+    local A = C_AddOns or {}
+    local getInfo = A.GetAddOnInfo or GetAddOnInfo
+    local isLoaded = A.IsAddOnLoaded or IsAddOnLoaded
+    local ok, name, _, _, loadable, reason = pcall(getInfo, "ProfessionDB")
+    if not ok or not name then
+        return "ProfessionDB isn't installed. Install \"Lib: ProfessionDB\" to use the planner."
+    end
+    if isLoaded and isLoaded("ProfessionDB") then
+        return "ProfessionDB is loaded, but its LibProfessionDB-1.0 library didn't register."
+    end
+    if reason == "DEP_MISSING" or reason == "MISSING" then
+        local missing = {}
+        for _, dep in ipairs({ "Ace3", "VersionCheck-1.0" }) do
+            local dok, dname = pcall(getInfo, dep)
+            if not dok or not dname then missing[#missing + 1] = dep end
+        end
+        return "ProfessionDB is installed but didn't load because a library it needs is missing" ..
+            (#missing > 0 and (": " .. table.concat(missing, ", ")) or "") .. ". Install Ace3, then restart the game."
+    end
+    if reason == "DISABLED" then
+        return "ProfessionDB is disabled. Enable it in the AddOns list and restart the game."
+    end
+    return "ProfessionDB didn't load (" .. tostring(reason or "unknown reason") .. "). Check the AddOns list."
 end
 
 ---------------------------------------------------------------------------
