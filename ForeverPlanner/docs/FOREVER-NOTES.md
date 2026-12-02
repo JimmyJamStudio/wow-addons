@@ -119,6 +119,12 @@ Counts are client rows from wowforeverguides.com, comparing Forever 1.60.1.70862
 - Fishing zone skill requirements on Forever, and the names and locations of new fish.
 - Which reputation factions sell recipes, and at what standing. `C_TradeSkillUI` lists unlearned recipes, but not their sources.
 - Whether `IsPlayerSpell(recipeID)` reports known recipes without opening the profession window.
+- **Onyxia attunement, to confirm in game (noted 2026-12-02).** `Attune.lua` follows QuestieDB's Forever data, which has no Forever-specific changes for either chain. Confirm these while doing the questline (Zugzug, Horde, starts at 55):
+  - **New Horde starter quest?** One search summary claimed a new level-60 Horde starter. No guide we read and nothing in QuestieDB supports it. Check what starts the chain: is Warlord's Command (4903) still from Warlord Goretooth in Kargath at 55?
+  - **Seal of Ascension still the UBRS key?** One guide says Forever dropped it as a reward. QuestieDB still has quests 4742/4743. Check whether UBRS asks for a key.
+  - **Icemaw.** QuestieDB says the Skull of Scryer (quest 6582) can also drop from NPC 269004 "Icemaw", which isn't in Classic and has no spawn data. Note where it is if seen.
+  - **Rewards.** Guides say the Chipped Drakefire Amulet is gone and Warlord's Command's reward changed. Note what each quest gives.
+  - **Everything else:** quest IDs, NPC locations and levels. The window warns if QuestieDB's names or levels change; the game's own quest IDs are the final word.
 
 ## Sources
 
