@@ -52,7 +52,8 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
 
      Crafting a goal's recipe counts it down by the items you receive, and recipes that make several per craft need fewer crafts.
    - **Recipe data is checked against the game** (2026-12-02). Opening a profession window compares it with LibProfessionDB once per session and saves corrections. Corrections found in development ship in `RecipeFixes.lua` (see "Development" below).
-   - **Next:** straighten out the current features, then Onyxia attunement tracking.
+   - **Attunements** (`/fp attune`, built 2026-12-02, untested in game): every Onyxia attunement step for your faction, with the NPC, place, level and what to do. Progress comes from the game's own quest-completed flags, quest objectives show live, and clicking a step sets a TomTom arrow. "Show on the tracker" puts the next step on the on-screen tracker. The optional Seal of Ascension (Upper Blackrock Spire key) is listed too. Steps come from QuestieDB's Forever data (quest IDs, NPCs, coordinates, levels); guides report Blizzard kept the chain unchanged from Classic. With QuestieDB installed, the add-on rechecks names and levels against it when the window opens. `tools/test-attune.lua` tests the step logic offline.
+   - **Next:** straighten out the current features.
    - **Later, all classes and professions:** built-in restock categories for every class's reagents (Rogue poisons and Flash Powder, Mage runes, Priest candles, Shaman Ankhs, Warlock soul shards, Druid seeds), class macros beyond Hunter, and verifying every crafting profession against the game (only Leatherworking, Cooking and First Aid are verified so far). Then the farm guide (map markers and TomTom) and faction recipes. Forever only for now; other WoW versions come later.
 3. **Optional web companion** fed by an export string.
 

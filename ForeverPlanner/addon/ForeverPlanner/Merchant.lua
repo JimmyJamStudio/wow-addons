@@ -75,6 +75,23 @@ local function areaForMap(map)
     return mapToArea and mapToArea[map]
 end
 
+-- QuestieDB AreaID -> uiMapID (the zone or city map, for TomTom).
+local areaToMap
+function M.MapForArea(area)
+    if not areaToMap then
+        areaForMap(0)   -- loads the table
+        if not mapToArea then return nil end
+        areaToMap = {}
+        local zoneTypes = Enum and Enum.UIMapType and { [Enum.UIMapType.Zone] = true, [Enum.UIMapType.City] = true }
+        for map, a in pairs(mapToArea) do
+            local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+            local good = info and (not zoneTypes or zoneTypes[info.mapType])
+            if good and (not areaToMap[a] or map < areaToMap[a]) then areaToMap[a] = map end
+        end
+    end
+    return areaToMap[area]
+end
+
 ---------------------------------------------------------------------------
 -- Town or campfire? Sleeping bags and campfires make you "rested" too, so
 -- resting alone doesn't mean you're in town. We call it town when you're in a

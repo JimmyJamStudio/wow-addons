@@ -20,4 +20,5 @@ UI.lua
 Macros.lua
 Crafting.lua
 Goals.lua
+Attune.lua
 CraftUI.lua

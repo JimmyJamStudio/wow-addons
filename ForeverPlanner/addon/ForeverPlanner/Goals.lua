@@ -411,12 +411,14 @@ end
 
 local function updateTracker(lines)
     local shown = not (FP.db.tracker and FP.db.tracker.hidden)
-    if #goals() == 0 or not shown then
+    local attune = FP.Attune and FP.Attune.TrackerLines() or {}
+    if (#goals() == 0 and #attune == 0) or not shown then
         if tracker then tracker:Hide() end
         return
     end
     if not tracker then buildTracker() end
     local out = {}
+    for _, l in ipairs(attune) do out[#out + 1] = l end
     for _, g in ipairs(goals()) do
         out[#out + 1] = string.format("|cffffd200%s|r x%d", g.name or "?", g.qty)
     end
