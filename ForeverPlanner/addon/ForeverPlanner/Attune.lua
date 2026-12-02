@@ -130,7 +130,7 @@ A.LIST = {
         extra = {
             { quests = { 4742 }, title = "Seal of Ascension (UBRS key, part 1)", level = 57, optional = true, dungeon = "Lower Blackrock Spire",
               todo = "From Vaelan (a Scarshield Infiltrator) inside Lower Blackrock Spire: bring the Gemstones of Spirestone (Highlord Omokk), Smolderthorn (War Master Voone) and Bloodaxe (Overlord Wyrmthalak) plus an Unadorned Seal of Ascension (drops in LBRS).",
-              note = "Only one player in the group needs the key to open Upper Blackrock Spire." },
+              note = "Upper Blackrock Spire's door needs it (still true on Forever, per players). Only one player in the group needs the key; get it if nobody in your group has one." },
             { quests = { 4743 }, title = "Seal of Ascension (UBRS key, part 2)", level = 57, optional = true,
               where = { Z.DUSTWALLOW, 56.7, 87.7, "Emberstrife, the Wyrmbog" },
               todo = "Beat Emberstrife down, place the Unforged Seal of Ascension, then use the Orb of Draconic Energy on him to forge the seal. Return to Vaelan for the Seal of Ascension." },
@@ -434,7 +434,7 @@ function A.Update()
         local st = STATE[e.state] or STATE.later
         r.step = e
         r.state:SetText(st[1]:format(e.level))
-        r.title:SetText((e.optional and "|cff9d9d9d(optional)|r " or "") .. e.title)
+        r.title:SetText((e.optional and "|cffffd100(one per group)|r " or "") .. e.title)
         r.where:SetText(e.where and (e.where[4] .. ", " .. e.where[1][2]) or (e.dungeon or ""))
         r.todo:SetText(e.progress and ("|cff33ff99" .. e.progress .. "|r") or e.todo)
         r:SetAlpha(st[2])
