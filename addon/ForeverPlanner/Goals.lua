@@ -8,6 +8,7 @@ FP.Goals = G
 
 local C = FP.Crafting
 local CALLER = "ForeverPlanner"
+local COOKING = 185
 local MAX_DEPTH = 4
 
 local function goals()
@@ -67,7 +68,8 @@ function G.Set(profID, recipeID, qty)
     else
         local r = G.Recipe(profID, recipeID)
         if not r then return end
-        table.insert(goals(), { prof = profID, recipe = recipeID, qty = qty, name = r.name, item = r.craftedItemId })
+        table.insert(goals(), { prof = profID, recipe = recipeID, qty = qty, name = r.name, item = r.craftedItemId,
+                                seen = G.BagCount and G.BagCount(r.craftedItemId) or nil })
     end
     G.Changed()
 end
@@ -81,7 +83,7 @@ end
 
 -- Ask for a quantity, then set the goal.
 StaticPopupDialogs["FOREVERPLANNER_GOAL_QTY"] = {
-    text = "How many %s do you want to craft?",
+    text = "How many %s do you want to make?\n|cff9d9d9dBonus results (Master Chef) count toward it.|r",
     button1 = OKAY or "OK",
     button2 = CANCEL or "Cancel",
     hasEditBox = true,
@@ -119,18 +121,82 @@ function G.Prompt(profID, recipeID, name)
         { prof = profID, recipe = recipeID, qty = g and g.qty or 1 })
 end
 
--- Crafting a goal's recipe counts it down.
+-- Crafting counts a goal down by the items you actually got, so bonus results
+-- (Master Chef's extra cooking result, recipes that make several) count too.
+-- Recipes that make no item (enchants) count one per cast.
+local function bagCount(itemID)
+    if not itemID then return 0 end
+    local n = 0
+    for _, bag in ipairs(FP.Items.BagIDs()) do
+        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0
+        for slot = 1, slots do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == itemID then n = n + (info.stackCount or 1) end
+        end
+    end
+    return n
+end
+
+G.BagCount = bagCount
+
+local function finish(g)
+    if g.qty > 0 then return end
+    local _, i = G.Find(g.recipe)
+    if i then table.remove(goals(), i) end
+    FP:Print(string.format("Goal done: %s.", g.name or "craft"))
+end
+
+-- Settle crafts waiting for their items to land in the bags.
+local function settle(force)
+    local changed = false
+    for _, g in ipairs({ unpack(goals()) }) do
+        if g.pending and g.pending > 0 then
+            local now = bagCount(g.item)
+            local got = now - (g.seen or now)
+            if got > 0 then
+                g.qty = g.qty - got
+                -- Cooking procs (Master Chef). Other professions just count quietly,
+                -- since some recipes always make more than one.
+                if got > g.pending and g.prof == COOKING then
+                    FP:Print(string.format("Bonus! %d extra %s. Goal now %d to go.", got - g.pending, g.name or "", math.max(g.qty, 0)))
+                end
+                g.pending, g.seen, changed = 0, now, true
+            elseif force then
+                g.qty = g.qty - g.pending   -- item went somewhere we can't see: count the casts
+                g.pending, g.seen, changed = 0, now, true
+            end
+            finish(g)
+        end
+    end
+    if changed then G.Changed() end
+end
+
 FP:On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" then return end
-    local g, i = G.Find(spellID)
+    local g = G.Find(spellID)
     if not g then return end
-    g.qty = g.qty - 1
-    if g.qty <= 0 then
-        table.remove(goals(), i)
-        FP:Print(string.format("Goal done: %s.", g.name or "craft"))
+    if not g.item then
+        g.qty = g.qty - 1
+        finish(g)
+        G.Changed()
+        return
     end
-    G.Changed()
+    if not g.pending or g.pending == 0 then g.seen = g.seen or bagCount(g.item) end
+    g.pending = (g.pending or 0) + 1
+    FP:Schedule("goalsettle", 3, function() settle(true) end)
 end, "player")
+
+-- Keep the "before" count current while you aren't crafting (eating food,
+-- banking), and settle crafts as their items arrive.
+FP:On("BAG_UPDATE_DELAYED", function()
+    if not FP.db then return end
+    local waiting = false
+    for _, g in ipairs(goals()) do
+        if g.pending and g.pending > 0 then waiting = true
+        elseif g.item then g.seen = bagCount(g.item) end
+    end
+    if waiting then settle(false) end
+end)
 
 ---------------------------------------------------------------------------
 -- Shopping list
