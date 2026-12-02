@@ -249,6 +249,8 @@ local function onBankOpened()
 end
 
 local function onBankClosed()
+    -- Last look before it closes, so items taken out aren't counted twice.
+    if bankOpen and scanBank() then FP:Refresh() end
     bankOpen = false
 end
 
@@ -257,7 +259,10 @@ FP:On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind) if kind == BANK
 FP:On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind) if kind == BANKER then onBankClosed() end end)
 FP:On("BANKFRAME_OPENED", onBankOpened)
 FP:On("BANKFRAME_CLOSED", onBankClosed)
-FP:On("PLAYERBANKSLOTS_CHANGED", function() if bankOpen then FP:Schedule("bank", 0.5, function() scanBank(); FP:Refresh() end) end end)
+-- Forever's bank is tabs (bags 6-14), which report changes as bag updates.
+local function rescanBank() if bankOpen then FP:Schedule("bank", 0.5, function() scanBank(); FP:Refresh() end) end end
+FP:On("PLAYERBANKSLOTS_CHANGED", rescanBank)
+FP:On("BAG_UPDATE_DELAYED", rescanBank)
 
 ---------------------------------------------------------------------------
 -- Pet happiness: 1 unhappy, 2 content, 3 happy
@@ -305,6 +310,7 @@ function FP:Refresh()
     checkLow()
     if FP.UI then FP.UI.Update() end
     if FP.Merchant then FP.Merchant.Update() end
+    if FP.Goals then FP:Schedule("goals", 0.3, FP.Goals.Update) end
 end
 
 local function refreshSoon()

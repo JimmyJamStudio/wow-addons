@@ -292,6 +292,8 @@ function G.Shopping()
     end
     for _, l in ipairs(lines) do
         l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)
+        -- Of what you have, how much is in the bank (crafting only uses bags).
+        l.fromBank = math.max(0, l.have - l.bags)
         if l.short > 0 then l.convert = conversion(l.id, conv, pool) end
     end
     return lines
@@ -596,6 +598,9 @@ local function updateTracker(lines)
                 row.text = row.text .. string.format(" |cffffd100(cheaper from %s)|r", G.ItemName(c.from))
             end
         end
+        if l.craft == 0 and l.fromBank > 0 then
+            row.text = row.text .. string.format(" |cff66bbff(%d in bank)|r", l.fromBank)
+        end
         out[#out + 1] = row
     end
 
@@ -642,20 +647,49 @@ local function updateTracker(lines)
     tracker:Show()
 end
 
+-- "Thick Leather x30, Salt x6": goal materials sitting in the bank.
+local function inBank(lines)
+    local parts = {}
+    for _, l in ipairs(lines) do
+        if l.craft == 0 and l.fromBank > 0 then
+            parts[#parts + 1] = string.format("%s x%d", G.ItemName(l.id), l.fromBank)
+        end
+    end
+    return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+-- At the banker: say what to take out for your goals.
+local function bankReminder()
+    if not FP.db or #goals() == 0 or not FP.Restock then return end
+    local list = inBank(G.Shopping())
+    if list then
+        FP.Restock.Alert("goal:bank", "Take out for your craft goals: " .. list .. ".", "Goal materials in your bank", false)
+    end
+end
+local BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker or 8
+FP:On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind)
+    if kind == BANKER then FP:Schedule("goalbank", 1.5, bankReminder) end
+end)
+FP:On("BANKFRAME_OPENED", function() FP:Schedule("goalbank", 1.5, bankReminder) end)
+
 -- "You have enough Heavy Hide" and "Ready to craft" alerts.
 local function checkEnough(lines)
     local total, short = G.Summary(lines)
     for _, l in ipairs(lines) do
         local ok = l.short == 0 and l.craft == 0
         if ok and enough[l.id] == false and FP.Restock then
-            FP.Restock.Alert("goal:" .. l.id, string.format("You have enough %s for your goals (%d).", G.ItemName(l.id), l.need),
+            FP.Restock.Alert("goal:" .. l.id, string.format("You have enough %s for your goals (%d%s).", G.ItemName(l.id), l.need,
+                l.fromBank > 0 and string.format(", %d of them in the bank", l.fromBank) or ""),
                 "Enough " .. G.ItemName(l.id), false)
         end
         enough[l.id] = ok
     end
     local ready = total > 0 and short == 0
     if ready and not allReady and FP.Restock and #goals() > 0 then
-        FP.Restock.Alert("goal:ready", "You have every material for your craft goals. Time to craft!", "Goal materials complete", false)
+        local bank = inBank(lines)
+        FP.Restock.Alert("goal:ready", "You have every material for your craft goals. " ..
+            (bank and ("Take these out of the bank first: " .. bank .. ".") or "Time to craft!"),
+            bank and "Goal materials complete (some in bank)" or "Goal materials complete", false)
     end
     allReady = ready
 end

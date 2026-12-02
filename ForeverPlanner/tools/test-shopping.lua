@@ -55,4 +55,8 @@ c = find(G.Shopping(), 4304).convert
 fails(c and c.cheaper and c.convert == 3000, "converting 6 x 5s = 30s beats 50s")
 prices = { [4304] = 2000, [4234] = 500 }
 fails(find(G.Shopping(), 4304).convert == nil, "buying is cheaper: no hint")
+prices = {}
+bags, FP.db.bank.all = { [4304] = 35 }, { [4304] = 30 }
+local thick = find(G.Shopping(), 4304)
+fails(thick.short == 0 and thick.fromBank == 30, "30 of the 65 are in the bank")
 print("OK")

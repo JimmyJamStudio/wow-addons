@@ -453,6 +453,9 @@ local function buildGoals()
             mid = string.format("have %d / %d  |cff9d9d9d%s|r%s", l.have, l.need, src, ah)
             right = "|cffff8040need " .. l.short .. "|r"
         end
+        if l.craft == 0 and l.fromBank > 0 then
+            mid = string.format("|cff66bbff%d in bank|r  ", l.fromBank) .. mid
+        end
         lines[#lines + 1] = { kind = "mat", left = name, mid = mid, right = right, mat = l, craft = craft }
         -- Leather you could make from the leather below it (never planned on its own).
         local c = l.convert
