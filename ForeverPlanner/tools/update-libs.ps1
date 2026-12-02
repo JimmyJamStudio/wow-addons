@@ -19,7 +19,13 @@ $src  = Join-Path $AddOns "ProfessionDB"
 $libs = Join-Path $PSScriptRoot "..\addon\ForeverPlanner\libs"
 $libs = [System.IO.Path]::GetFullPath($libs)
 $toc  = Join-Path $src "ProfessionDB_Camelot.toc"   # the Forever TOC
-if (-not (Test-Path $toc)) { throw "ProfessionDB not found at $src" }
+if (-not (Test-Path $toc)) {
+    # The installed ProfessionDB is our update source: the add-on manager keeps
+    # it current. It can stay disabled in game (and needs no Ace3 for this);
+    # only its files are read.
+    Write-Host "ProfessionDB isn't installed at $src, so there's nothing to compare against. Install it with your add-on manager (it can stay disabled in game) to track updates."
+    exit 1
+}
 
 if ($Check) {
     $installed = (Select-String -Path $toc -Pattern '^## Version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
