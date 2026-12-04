@@ -87,4 +87,18 @@ for _, x in ipairs(list) do
 end
 fails(#list > 50 and hon == 28, "LW recipes " .. #list .. ", honored " .. hon)
 fails(T.Vendor(165).name == "Pawani" and T.Camp().name == "Dokimi", "Horde vendors")
+-- Distance: one map unit = 1000 yards; continent = map id // 1000 in this stub
+function CreateVector2D(x, y) return { x = x, y = y } end
+C_Map.GetWorldPosFromMapPos = function(map, v) return math.floor(map / 1000), { x = v.x * 1000 + map % 1000 * 1000, y = v.y * 1000 } end
+C_Map.GetBestMapForUnit = function() return 1010 end   -- Duskwood (area 10) in this stub
+C_Map.GetPlayerMapPosition = function() return { x = 0.80, y = 0.20 } end
+local here = T.Here()
+fails(here and here[1] == 1, "player position")
+local c = T.Writ(tunic).customers[1]
+local d = T.Distance(here, c[2], c[3], c[4])
+fails(d and d < 50, "Kzixx is next to us: " .. tostring(d))
+fails(T.DistanceText(d):find("yd"), "distance text")
+FP.Merchant.MapForArea = function(area) return area == 10 and 1010 or 2000 + area end
+fails(T.Distance(here, 15, 50, 50) == nil, "other continent gives nil")
+fails(T.DistanceText(nil):find("other continent"), "other continent text")
 print("OK", n, "writs", r, "recipes", #list, "LW")

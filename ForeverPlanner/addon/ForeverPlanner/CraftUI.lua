@@ -12,7 +12,7 @@ local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
 
-local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn, arrowsBtn
+local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn
 local tabs, rows = {}, {}
 
 local SOURCE_LABEL = {
@@ -504,18 +504,50 @@ local function tradeHeader()
         (favor and string.format("    |cff9d9d9dMerchant's Favor:|r |cffffffff%d|r", favor) or ""))
 end
 
-local function customerText(w)
+-- "Kzixx, Duskwood 82, 20", plus the distance when sorting by nearest.
+local function customerText(w, here)
     local c = w.customers[1]
     if not c then return "|cff808080customer not known yet|r" end
-    return string.format("%s, %s %.0f, %.0f", c[1], FP.Trade.ZoneName(c[2]), c[3], c[4])
+    local text = string.format("%s, %s %.0f, %.0f", c[1], FP.Trade.ZoneName(c[2]), c[3], c[4])
+    if here then text = text .. "  |cff9d9d9d" .. FP.Trade.DistanceText(FP.Trade.Distance(here, c[2], c[3], c[4])) .. "|r" end
+    return text
 end
+
+-- Yards to a writ's customer (nil: unknown or another continent), for sorting.
+local function writDistance(w, here)
+    local c = w.customers[1]
+    return c and here and FP.Trade.Distance(here, c[2], c[3], c[4]) or nil
+end
+
+local function byDistance(da, db, a, b)
+    if da and db then return da < db end
+    if da or db then return da ~= nil end
+    return a < b
+end
+
+-- The first orders on the Writs tab (nearest first when sorted that way) that you
+-- don't hold and haven't delivered today: what "Search AH" looks for.
+local shownOrders = {}
 
 local function buildWrits(text)
     lines = {}
+    shownOrders = {}
     local T = FP.Trade
     tradeHeader()
+    local near = FP.db.writSort == "near"
+    local here = near and T.Here() or nil
+    if near and not here then
+        addLine("note", "|cff808080Your position isn't available here (instances hide it), so orders are sorted by zone.|r")
+    end
     addLine("gap")
     local named, sealed = T.HeldWrits()
+    local held = {}
+    for _, h in ipairs(named) do held[h.item] = true end
+    if here then
+        table.sort(named, function(a, b)
+            return byDistance(writDistance(a.writ, here), writDistance(b.writ, here), a.writ.name, b.writ.name)
+        end)
+    end
     addLine("header", string.format("|cffffd200Your writs|r |cff808080(%d, click for a map arrow)|r", #named))
     if #named == 0 and #sealed == 0 then
         addLine("note", "|cff808080No Craftsman's Writs in your bags. Sealed writs drop in the world and sell on the AH;|r")
@@ -539,7 +571,7 @@ local function buildWrits(text)
         end
         lines[#lines + 1] = { kind = "writ",
             left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (h.count > 1 and (" x" .. h.count) or ""),
-            mid = customerText(w), right = right, craft = craft, itemTip = h.item,
+            mid = customerText(w, here), right = right, craft = craft, itemTip = h.item,
             click = function() T.WaypointWrit(h.item) end }
     end
     for _, sw in ipairs(sealed) do
@@ -558,13 +590,14 @@ local function buildWrits(text)
                 local c = w.customers[1]
                 local zone = c and T.ZoneName(c[2]) or ""
                 local hay = table.concat({ w.name, w.needName or "", c and c[1] or "", zone,
-                                           T.PROF_NAME[w.prof] or "" }, "|"):lower()
+                                           T.PROF_NAME[w.prof] or "", T.TIER_NAME[w.tier] }, "|"):lower()
                 if text == "" or hay:find(text, 1, true) then
-                    list[#list + 1] = { id = id, w = w, zone = zone }
+                    list[#list + 1] = { id = id, w = w, zone = zone, dist = writDistance(w, here) }
                 end
             end
         end
         table.sort(list, function(a, b)
+            if here then return byDistance(a.dist, b.dist, a.zone .. a.w.name, b.zone .. b.w.name) end
             if a.zone ~= b.zone then return a.zone < b.zone end
             return a.w.name < b.w.name
         end)
@@ -575,15 +608,24 @@ local function buildWrits(text)
             local done = T.DoneToday(w)
             lines[#lines + 1] = { kind = "order",
                 left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (w.n > 1 and (" |cffffffffx" .. w.n .. "|r") or ""),
-                mid = customerText(w),
+                mid = customerText(w, here),
                 right = done and "|cffff6060done|r" or
                     ((known and "|cff33ff99" or "|cff9d9d9d") .. (PROF_SHORT[w.prof] or "") .. "|r"),
                 itemTip = x.id,
-                tip = known and "You know this recipe." or nil,
-                click = function() T.WaypointWrit(x.id) end }
+                tip = (known and "You know this recipe. " or "") .. "Click: map arrow.  Shift-click: search the AH for it.",
+                click = function()
+                    if IsShiftKeyDown() then T.SearchAH({ x.id }) else T.WaypointWrit(x.id) end
+                end }
+            if not done and not held[x.id] then shownOrders[#shownOrders + 1] = { id = x.id, dist = x.dist, n = #shownOrders } end
         end, "No orders match.", 200)
     end
+    -- "Search AH" takes the 10 nearest (or first, by zone) of what's listed.
+    if here then
+        table.sort(shownOrders, function(a, b) return byDistance(a.dist, b.dist, a.n, b.n) end)
+    end
+    for i = #shownOrders, 11, -1 do shownOrders[i] = nil end
     addLine("note", "|cff808080Each order can be delivered once a day. Customers and places from QuestieDB's Forever data.|r")
+    addLine("note", "|cff808080Click an order for a map arrow; shift-click to search the auction house for it.|r")
 end
 
 ---------------------------------------------------------------------------
@@ -743,7 +785,7 @@ local function build()
     edge:SetColorTexture(0.2, 1, 0.6, 0.8)
     local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -12)
-    title:SetText("Forever Planner: crafting")
+    title:SetText("Forever Planner")
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 2, 2)
 
@@ -781,9 +823,21 @@ local function build()
     clearBtn:SetPoint("RIGHT", trackBtn, "LEFT", -4, 0)
 
     -- Writs tab: arrows to every writ customer
-    arrowsBtn = smallButton("Arrows", 70, function() FP.Trade.WaypointAll() end,
+    arrowsBtn = smallButton("Arrows", 62, function() FP.Trade.WaypointAll() end,
         "TomTom arrows to the customers of every writ in your bags (not delivered today).")
     arrowsBtn:SetPoint("RIGHT", search, "LEFT", -12, 0)
+    nearBtn = smallButton("Nearest", 70, function()
+        FP.db.writSort = FP.db.writSort == "near" and "zone" or "near"
+        UI.Update()
+        scroll:SetVerticalScroll(0)
+    end, "Sort orders by distance from you (same continent first), or back to by zone. Type a zone, profession or tier in the search box to narrow it down.")
+    nearBtn:SetPoint("RIGHT", arrowsBtn, "LEFT", -4, 0)
+    writAHBtn = smallButton("Search AH", 80, function()
+        local ids = {}
+        for _, o in ipairs(shownOrders) do ids[#ids + 1] = o.id end
+        FP.Trade.SearchAH(ids)
+    end, "Search the auction house for the first 10 orders listed (the nearest, when sorted by distance) that you don't hold and haven't delivered today. Uses Auctionator.")
+    writAHBtn:SetPoint("RIGHT", nearBtn, "LEFT", -4, 0)
 
     scroll = CreateFrame("ScrollFrame", "ForeverPlannerCraftingScroll", win, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -72)
@@ -860,6 +914,9 @@ function UI.Update()
     trackBtn:SetShown(onGoals)
     clearBtn:SetShown(onGoals and #FP.Goals.List() > 0)
     arrowsBtn:SetShown(UI.selected == WRITS_TAB)
+    nearBtn:SetShown(UI.selected == WRITS_TAB)
+    nearBtn:SetText(FP.db.writSort == "near" and "By zone" or "Nearest")
+    writAHBtn:SetShown(UI.selected == WRITS_TAB)
     if onGoals then
         buildGoals()
     elseif UI.selected == WRITS_TAB then

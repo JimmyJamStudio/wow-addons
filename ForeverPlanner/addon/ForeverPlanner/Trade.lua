@@ -77,6 +77,49 @@ local function zoneName(area)
 end
 T.ZoneName = function(area) return (zoneName(area)) end
 
+---------------------------------------------------------------------------
+-- Distance: straight-line yards from you, same continent only
+---------------------------------------------------------------------------
+local function worldPos(map, x, y)
+    if not (map and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+    if ok and cont and pos then return cont, pos.x, pos.y end
+    return nil
+end
+
+-- { continent, x, y } for the player, or nil (instances hide your position).
+function T.Here()
+    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+    local map = C_Map.GetBestMapForUnit("player")
+    local ok, p = pcall(C_Map.GetPlayerMapPosition, map, "player")
+    if not (ok and p) then return nil end
+    local cont, x, y = worldPos(map, p.x, p.y)
+    return cont and { cont, x, y } or nil
+end
+
+-- Yards from `here` to a spot (area, x, y in 0-100), or nil when on another continent.
+local posCache = {}
+function T.Distance(here, area, x, y)
+    if not (here and area and x and y) then return nil end
+    local key = area .. ":" .. x .. ":" .. y
+    local p = posCache[key]
+    if p == nil then
+        local _, map = zoneName(area)
+        local cont, wx, wy = worldPos(map, x / 100, y / 100)
+        p = cont and { cont, wx, wy } or false
+        posCache[key] = p
+    end
+    if not p or p[1] ~= here[1] then return nil end
+    local dx, dy = p[2] - here[2], p[3] - here[3]
+    return math.sqrt(dx * dx + dy * dy)
+end
+
+function T.DistanceText(yards)
+    if not yards then return "|cff808080other continent|r" end
+    if yards < 1000 then return string.format("%d yd", math.floor(yards / 10 + 0.5) * 10) end
+    return string.format("%.1fk yd", yards / 1000)
+end
+
 function T.Waypoint(title, who, area, x, y)
     if not (area and x and y) then
         FP:Print(title .. ": no known location.")
@@ -154,6 +197,37 @@ function T.WaypointAll()
     if #named == 0 then FP:Print("No Craftsman's Writs in your bags.") return end
     for _, h in ipairs(named) do
         if not T.DoneToday(h.writ) then T.WaypointWrit(h.item) end
+    end
+end
+
+-- Search the auction house for these writs (item IDs). With Auctionator and the AH
+-- open it searches right away; otherwise it saves the Auctionator shopping list
+-- "Forever Planner: writs" (or prints the names).
+function T.SearchAH(ids)
+    local names = {}
+    for _, id in ipairs(ids) do
+        local w = T.Writ(id)
+        if w then names[#names + 1] = "Craftsman's Writ: " .. w.name end
+    end
+    if #names == 0 then FP:Print("No writs to search for.") return end
+    local A = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not (A and A.MultiSearchExact) then
+        FP:Print("Search the auction house for: " .. table.concat(names, ", ") .. ".")
+        return
+    end
+    local open = (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown())
+    if open then
+        pcall(A.MultiSearchExact, "ForeverPlanner", names)
+        FP:Print(string.format("Searching the auction house for %d writ%s.", #names, #names == 1 and "" or "s"))
+    elseif A.CreateShoppingList and A.ConvertToSearchString then
+        local strings = {}
+        for _, n in ipairs(names) do
+            local ok, s = pcall(A.ConvertToSearchString, "ForeverPlanner", { searchString = n, isExact = true })
+            strings[#strings + 1] = ok and s or n
+        end
+        pcall(A.CreateShoppingList, "ForeverPlanner", "Forever Planner: writs", strings)
+        FP:Print(string.format("Saved %d writ%s to Auctionator's \"Forever Planner: writs\" list. Open the AH and click Search AH again to search now.",
+            #names, #names == 1 and "" or "s"))
     end
 end
 
