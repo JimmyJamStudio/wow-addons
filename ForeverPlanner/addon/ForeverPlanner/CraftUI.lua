@@ -7,10 +7,12 @@ local C = FP.Crafting
 local ROW_H = 18
 local SECTION_LIMIT = 40
 local SEARCH_LIMIT = 40
-local WIDTH = 600
+local WIDTH = 640
 local GOALS_TAB = "goals"
+local WRITS_TAB = "writs"
+local FAVOR_TAB = "favor"
 
-local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn
+local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn, arrowsBtn
 local tabs, rows = {}, {}
 
 local SOURCE_LABEL = {
@@ -205,10 +207,21 @@ local function getRow(i)
     r.craft:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.craft:SetMotionScriptsWhileDisabled(true)
     r:SetScript("OnEnter", function(self)
-        if self.entry then recipeTooltip(self) elseif self.mat then matTooltip(self) end
+        if self.entry then recipeTooltip(self) elseif self.mat then matTooltip(self)
+        elseif self.itemTip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.itemTip) else GameTooltip:SetHyperlink("item:" .. self.itemTip) end
+            if self.tip then GameTooltip:AddLine(self.tip, 0.6, 0.6, 0.6, true) end
+            GameTooltip:Show()
+        elseif self.tip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self)
+        if self.click then self.click(); return end
         local e = self.entry
         if self.mat then
             if IsShiftKeyDown() then
@@ -478,13 +491,177 @@ local function buildGoals()
     addLine("note", "|cff808080Vendor items get Buy buttons on the vendor panel. Farm the rest or use the AH button.|r")
 end
 
+---------------------------------------------------------------------------
+-- Writs tab: your Craftsman's Writs, then every order (searchable)
+---------------------------------------------------------------------------
+local PROF_SHORT = { [171] = "Alch", [164] = "BS", [185] = "Cook", [333] = "Ench", [202] = "Eng",
+                     [165] = "LW", [197] = "Tail" }
+
+local function tradeHeader()
+    local T = FP.Trade
+    local favor = T.Favor()
+    addLine("header", "|cffffd200" .. T.StandingText() .. "|r" ..
+        (favor and string.format("    |cff9d9d9dMerchant's Favor:|r |cffffffff%d|r", favor) or ""))
+end
+
+local function customerText(w)
+    local c = w.customers[1]
+    if not c then return "|cff808080customer not known yet|r" end
+    return string.format("%s, %s %.0f, %.0f", c[1], FP.Trade.ZoneName(c[2]), c[3], c[4])
+end
+
+local function buildWrits(text)
+    lines = {}
+    local T = FP.Trade
+    tradeHeader()
+    addLine("gap")
+    local named, sealed = T.HeldWrits()
+    addLine("header", string.format("|cffffd200Your writs|r |cff808080(%d, click for a map arrow)|r", #named))
+    if #named == 0 and #sealed == 0 then
+        addLine("note", "|cff808080No Craftsman's Writs in your bags. Sealed writs drop in the world and sell on the AH;|r")
+        addLine("note", "|cff808080hover one anywhere (AH, chat link) to see what it is.|r")
+    end
+    for _, h in ipairs(named) do
+        local w = h.writ
+        local s = T.NeedStatus(w)
+        local right, craft = "", nil
+        if T.DoneToday(w) then
+            right = "|cffff6060done today|r"
+        elseif s.have >= s.n then
+            right = "|cff33ff99ready|r"
+        elseif s.learned then
+            craft = craftButton(w.prof, w.recipe, s.n - s.have, w.needName)
+            if not craft then right = "|cffffd100craft|r" end
+        elseif s.bank >= s.n - s.have then
+            right = "|cff66bbffin bank|r"
+        else
+            right = "|cffff8040buy|r"
+        end
+        lines[#lines + 1] = { kind = "writ",
+            left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (h.count > 1 and (" x" .. h.count) or ""),
+            mid = customerText(w), right = right, craft = craft, itemTip = h.item,
+            click = function() T.WaypointWrit(h.item) end }
+    end
+    for _, sw in ipairs(sealed) do
+        addLine("note", string.format("%s x%d  |cff808080open it for a random %s order|r",
+            FP.Items.Name(sw.item), sw.count, T.TIER_NAME[sw.tier] or "?"))
+    end
+    addLine("gap")
+
+    -- Every order, for lookups (writs you could buy). Search filters by order, item,
+    -- customer, zone or profession.
+    text = text and text:lower() or ""
+    for tier = 1, 3 do
+        local list = {}
+        for id, w in pairs(FP.TRADE.writs or {}) do
+            if w.tier == tier then
+                local c = w.customers[1]
+                local zone = c and T.ZoneName(c[2]) or ""
+                local hay = table.concat({ w.name, w.needName or "", c and c[1] or "", zone,
+                                           T.PROF_NAME[w.prof] or "" }, "|"):lower()
+                if text == "" or hay:find(text, 1, true) then
+                    list[#list + 1] = { id = id, w = w, zone = zone }
+                end
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.zone ~= b.zone then return a.zone < b.zone end
+            return a.w.name < b.w.name
+        end)
+        local title = string.format("%s orders, %d reputation", T.TIER_NAME[tier], T.TIER_REP[tier])
+        addSection(title, list, function(x)
+            local w = x.w
+            local known = w.prof and w.recipe and C.IsLearned(w.prof, w.recipe)
+            local done = T.DoneToday(w)
+            lines[#lines + 1] = { kind = "order",
+                left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (w.n > 1 and (" |cffffffffx" .. w.n .. "|r") or ""),
+                mid = customerText(w),
+                right = done and "|cffff6060done|r" or
+                    ((known and "|cff33ff99" or "|cff9d9d9d") .. (PROF_SHORT[w.prof] or "") .. "|r"),
+                itemTip = x.id,
+                tip = known and "You know this recipe." or nil,
+                click = function() T.WaypointWrit(x.id) end }
+        end, "No orders match.", 200)
+    end
+    addLine("note", "|cff808080Each order can be delivered once a day. Customers and places from QuestieDB's Forever data.|r")
+end
+
+---------------------------------------------------------------------------
+-- Favor tab: trade-company recipes (price, skill, Honored) for your professions
+---------------------------------------------------------------------------
+local function buildFavor(text)
+    lines = {}
+    local T = FP.Trade
+    tradeHeader()
+    local camp = T.Camp()
+    if camp then
+        lines[#lines + 1] = { kind = "camp",
+            left = "|cff9d9d9dTrade camp:|r " .. camp.name,
+            mid = string.format("%s %.1f, %.1f", T.ZoneName(camp.area), camp.x, camp.y),
+            tip = "Click for a map arrow to the trade camp (crates, writ tools and the recipe vendors).",
+            click = function() T.Waypoint("Trade camp", camp.name, camp.area, camp.x, camp.y) end }
+    end
+    addLine("gap")
+
+    local mine = {}
+    for _, p in ipairs(C.Professions()) do mine[p.id] = p.skill end
+    local searching = text and text:len() >= 2
+    local filter = (not searching and next(mine)) and mine or nil
+    local favor = T.Favor() or 0
+    local honored = T.IsHonored()
+    local byProf, order = {}, {}
+    for _, r in ipairs(T.Recipes(filter, searching and text or nil)) do
+        if not byProf[r.prof] then byProf[r.prof] = {}; order[#order + 1] = r.prof end
+        table.insert(byProf[r.prof], r)
+    end
+    for _, prof in ipairs(order) do
+        local v = T.Vendor(prof)
+        local skill = mine[prof]
+        local title = (T.PROF_NAME[prof] or "?") .. (v and ("  |cff9d9d9d" .. v.name .. "|r") or "")
+        addSection(title, byProf[prof], function(r)
+            local color, why
+            if r.known then
+                color, why = "|cff808080", "known"
+            elseif skill and r.skill and skill < r.skill then
+                color, why = "|cffff6060", string.format("needs skill %d", r.skill)
+            elseif r.honored and not honored then
+                color, why = "|cffff8040", "needs Honored"
+            elseif skill then
+                color, why = "|cff33ff99", "you can learn it"
+            else
+                color, why = "|cffffffff", nil
+            end
+            local mid = string.format("skill %s%s", r.skill or "?", r.honored and "  |cffffd100Honored|r" or "")
+            if why and why ~= "you can learn it" then mid = mid .. "  |cff9d9d9d" .. why .. "|r" end
+            local price = (r.known and "|cff808080" or (favor >= r.cost and "|cffffd100" or "|cffff6060")) .. r.cost .. "|r"
+            lines[#lines + 1] = { kind = "favor", left = color .. r.name .. "|r", mid = mid, right = price,
+                itemTip = r.item,
+                tip = v and string.format("Sold by %s (%s %.1f, %.1f) for %d Merchant's Favor. Click for a map arrow.",
+                    v.name, T.ZoneName(v.area), v.x, v.y, r.cost) or nil,
+                click = v and function() T.Waypoint(T.PROF_NAME[prof] .. " recipes", v.name, v.area, v.x, v.y) end }
+        end, searching and "No recipes match." or "No trade-company recipes.", 200)
+    end
+    if #order == 0 then
+        addLine("note", searching and "|cff808080No recipes match.|r" or "|cff808080Search to look up any profession's recipes.|r")
+    end
+
+    addLine("header", "|cffffd200Other rewards|r")
+    for _, o in ipairs(T.OTHER) do
+        addLine("other", string.format("%s  |cffffffff%d|r", o[1], o[2]), "", o[3] and ("|cffffd100" .. o[3] .. "|r") or "")
+    end
+    addLine("gap")
+    addLine("note", "|cff808080Your professions only; search to look up any profession. Prices in Merchant's Favor (from|r")
+    addLine("note", "|cff808080LibProfessionDB vendor scans); Honored gates from the wow.gg catalog.|r")
+end
+
 local function render()
     for i, line in ipairs(lines) do
         local r = getRow(i)
         r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
+        r.click, r.tip, r.itemTip = line.click, line.tip, line.itemTip
         if line.kind == "header" or line.kind == "note" then
             r.left:SetWidth(WIDTH - 60)
-        elseif line.kind == "conv" then
+        elseif line.kind == "conv" or line.kind == "other" then
             r.left:SetWidth(WIDTH - 130)
         else
             r.left:SetWidth(210)
@@ -516,10 +693,13 @@ local function render()
             r.craft.fn, r.craft.tip = nil, nil
             r.craft:Hide()
         end
-        r:EnableMouse(line.entry ~= nil or line.mat ~= nil)
+        r:EnableMouse(line.entry ~= nil or line.mat ~= nil or line.click ~= nil or line.tip ~= nil or line.itemTip ~= nil)
         r:Show()
     end
-    for i = #lines + 1, #rows do rows[i]:Hide(); rows[i].entry = nil; rows[i].mat = nil end
+    for i = #lines + 1, #rows do
+        local r = rows[i]
+        r:Hide(); r.entry, r.mat, r.click, r.tip, r.itemTip = nil, nil, nil, nil, nil
+    end
     content:SetHeight(math.max(#lines * ROW_H, 1))
 end
 
@@ -600,6 +780,11 @@ local function build()
     clearBtn = smallButton("Clear all", 76, function() FP.Goals.Clear() end, "Remove every craft goal.")
     clearBtn:SetPoint("RIGHT", trackBtn, "LEFT", -4, 0)
 
+    -- Writs tab: arrows to every writ customer
+    arrowsBtn = smallButton("Arrows", 70, function() FP.Trade.WaypointAll() end,
+        "TomTom arrows to the customers of every writ in your bags (not delivered today).")
+    arrowsBtn:SetPoint("RIGHT", search, "LEFT", -12, 0)
+
     scroll = CreateFrame("ScrollFrame", "ForeverPlannerCraftingScroll", win, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -72)
     scroll:SetPoint("BOTTOMRIGHT", -32, 12)
@@ -611,17 +796,27 @@ end
 local function updateTabs(profs)
     local list = {}
     for _, p in ipairs(profs) do list[#list + 1] = { id = p.id, text = string.format("%s %d", p.name, p.skill) } end
-    list[#list + 1] = { id = GOALS_TAB, text = string.format("Goals (%d)", #FP.Goals.List()) }
-    local w = math.min(130, math.floor((WIDTH - 32) / #list) - 4)
+    list[#list + 1] = { id = GOALS_TAB, text = string.format("Goals (%d)", #FP.Goals.List()), w = 76 }
+    list[#list + 1] = { id = WRITS_TAB, text = "Writs", w = 58 }
+    list[#list + 1] = { id = FAVOR_TAB, text = "Favor", w = 58 }
+    -- Fixed-width tabs first, the professions share the rest.
+    local fixed, nProf = 0, 0
+    for _, t in ipairs(list) do
+        if t.w then fixed = fixed + t.w + 4 else nProf = nProf + 1 end
+    end
+    local pw = nProf > 0 and math.min(130, math.floor((WIDTH - 32 - fixed) / nProf) - 4) or 0
+    local x = 16
     for i, t in ipairs(list) do
         local b = tabs[i]
         if not b then
             b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
             tabs[i] = b
         end
+        local w = t.w or pw
         b:SetSize(w, 22)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", 16 + (i - 1) * (w + 4), -40)
+        b:SetPoint("TOPLEFT", x, -40)
+        x = x + w + 4
         b:SetText(t.text)
         b:SetScript("OnClick", function()
             UI.selected = t.id
@@ -638,9 +833,11 @@ end
 function UI.Update()
     if not (win and win:IsShown()) then return end
     local profs = C.Professions()
-    local onGoals = UI.selected == GOALS_TAB
+    local sel = UI.selected
+    local onGoals = sel == GOALS_TAB
+    local onTrade = (sel == WRITS_TAB or sel == FAVOR_TAB) and FP.Trade ~= nil
     local current
-    if not onGoals then
+    if not onGoals and not onTrade then
         for _, p in ipairs(profs) do if p.id == UI.selected then current = p end end
         if not current then
             current = profs[1]
@@ -650,14 +847,25 @@ function UI.Update()
     end
     updateTabs(profs)
     search:SetShown(not onGoals)
-    knownBtn:SetShown(not onGoals)
+    knownBtn:SetShown(not onGoals and not onTrade)
     knownBtn:SetText(FP.db.craftView == "known" and "Skill-up plan" or "All known")
-    search.hint:SetText(FP.db.craftView == "known" and "Filter known" or "Search recipes")
+    if UI.selected == WRITS_TAB then
+        search.hint:SetText("Find an order")
+    elseif UI.selected == FAVOR_TAB then
+        search.hint:SetText("Any profession")
+    else
+        search.hint:SetText(FP.db.craftView == "known" and "Filter known" or "Search recipes")
+    end
     ahBtn:SetShown(onGoals)
     trackBtn:SetShown(onGoals)
     clearBtn:SetShown(onGoals and #FP.Goals.List() > 0)
+    arrowsBtn:SetShown(UI.selected == WRITS_TAB)
     if onGoals then
         buildGoals()
+    elseif UI.selected == WRITS_TAB then
+        buildWrits(search:GetText())
+    elseif UI.selected == FAVOR_TAB then
+        buildFavor(search:GetText())
     else
         buildProfession(C.Plan(current))
     end
@@ -675,13 +883,17 @@ function UI.Toggle()
     end
 end
 
-function UI.ShowGoals()
+function UI.ShowTab(tab)
     if not win then build() end
-    UI.selected = GOALS_TAB
-    FP.db.craftTab = GOALS_TAB
+    UI.selected = tab
+    FP.db.craftTab = tab
     win:Show()
     UI.Update()
 end
+
+function UI.ShowGoals() UI.ShowTab(GOALS_TAB) end
+function UI.ShowWrits() UI.ShowTab(WRITS_TAB) end
+function UI.ShowFavor() UI.ShowTab(FAVOR_TAB) end
 
 local function soon() if win and win:IsShown() then FP:Schedule("craftui", 0.5, UI.Update) end end
 FP:On("BAG_UPDATE_DELAYED", soon)

@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Forever Planner
-## Notes: Restock reminders, a crafting planner and craft goals with shopping lists. Recipe data from LibProfessionDB (embedded).
+## Notes: Restock reminders, a crafting planner, craft goals with shopping lists, Craftsman's Writs and Merchant's Favor recipes. Recipe data from LibProfessionDB (embedded).
 ## Author: Jimmy Jam Studio
 ## Version: 0.1.0
 ## OptionalDeps: QuestieDB, ProfessionDB
@@ -21,4 +21,6 @@ Macros.lua
 Crafting.lua
 Goals.lua
 Attune.lua
+TradeData.lua
+Trade.lua
 CraftUI.lua

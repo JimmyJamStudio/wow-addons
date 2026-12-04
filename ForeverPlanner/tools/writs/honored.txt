@@ -1,0 +1,102 @@
+# Trade-company recipes that need Honored with your trade company.
+# Source: wow.gg Merchant's Favor catalog (https://wow.gg/guides/merchants-favor), read 2026-12-04.
+# Every reputation gate in that catalog is Honored. One name per line, recipe name without
+# the "Pattern:/Plans:/Schematic:/Formula:/Recipe:" prefix.
+Brilliant Wand
+Enchant 2H Weapon - Mighty Healing Power
+Enchant 2H Weapon - Mighty Spell Power
+Idol of the Dream
+Libram of Holy Alacrity
+Totem of Thunder
+Enchant 2H Weapon - Spellblasting
+Enchant Bracer - Greater Spellpower
+Enchant Bracer - Superior Intellect
+Enchant Bracer - Superior Deflection
+Enchant Gloves - Superior Strength
+Enchant Gloves - Arcane Power
+Enchant Gloves - Holy Power
+Enchant Gloves - Natural Power
+Enchant Cloak - Agility
+Enchant Off-Hand - Wisdom
+Elixir of the Phalanx
+Caustic Smog Potion
+Potion of Venomous Blood
+Elixir of the Whale
+Elixir of Sages
+Elixir of Ferocity
+Elixir of Cunning
+Major Mender's Potion
+Potion of Elemental Purging
+Elixir of the Owl
+Major Spellblasting Potion
+Elixir of Wicked Regeneration
+Elixir of Nature Power
+Major Frenzy Potion
+Elixir of the Grizzly
+Justicar's Wristguards
+Officer's Wristguards
+Prefect's Wristguards
+Warder's Wristguards
+Sentinel's Wristguards
+Justicar's Sabatons
+Officer's Sabatons
+Prefect's Sabatons
+Warder's Sabatons
+Sentinel's Sabatons
+Justicar's Waistguard
+Officer's Waistguard
+Warder's Waistguard
+Sentinel's Waistguard
+Prefect's Waistguard
+Thorium Greatmace
+Thorium Cestus
+Enriched Thorium Breastplate
+Legionite Glaive
+Enriched Thorium Leggings
+Enriched Thorium Helm
+Skycaller's Leather Bracers
+Warden's Leather Bracers
+Skulker's Leather Bracers
+Prowler's Leather Bracers
+Mender's Leather Bracers
+Skirmisher's Mail Bracers
+Stalker's Mail Bracers
+Skycaller's Mail Bracers
+Mender's Mail Bracers
+Skycaller's Leather Boots
+Warden's Leather Boots
+Skulker's Leather Boots
+Prowler's Leather Boots
+Mender's Leather Boots
+Skirmisher's Mail Sabatons
+Stalker's Mail Sabatons
+Skycaller's Mail Sabatons
+Mender's Mail Sabatons
+Mystic Rugged Armor Kit
+Skycaller's Leather Waistguard
+Warden's Leather Waistguard
+Skulker's Leather Waistguard
+Prowler's Leather Waistguard
+Mender's Leather Waistguard
+Skirmisher's Mail Belt
+Stalker's Mail Belt
+Skycaller's Mail Belt
+Mender's Mail Belt
+Golden Sandals
+Gilded Sandals
+Fiery Sandals
+Frothing Sandals
+Radiant Sandals
+Black Sandals
+Compact Critter Carrier
+Emergency Field Cloak
+Satchel of Iron Bombs
+Gnomish Army Knife
+SAF-T Disposable Parachute
+Loot-A-Rang
+Satchel of Dark Iron Bombs
+Gnomish Poultryizer
+Stealthman 52
+Ultrasafe Rechargeable Battery
+Ultralight Goblin Glider
+Wicked Smoothie

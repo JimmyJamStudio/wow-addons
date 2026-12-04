@@ -163,6 +163,8 @@ local HELP = {
     "/fp craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/fp goals - craft goals: shopping list, vendor and auction house buying",
     "/fp tracker - show or hide the on-screen goal tracker",
+    "/fp writs - your Craftsman's Writs (where to deliver) and every order",
+    "/fp favor - Merchant's Favor recipes: price, skill, Honored; your standing",
     "/fp attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/fp minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/fp macros - class macros and the weapon swap builder",
@@ -189,6 +191,10 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.CraftUI.ShowGoals()
     elseif cmd == "tracker" then
         FP.Goals.ToggleTracker()
+    elseif cmd == "writs" or cmd == "writ" then
+        FP.CraftUI.ShowWrits()
+    elseif cmd == "favor" or cmd == "favour" or cmd == "trade" then
+        FP.CraftUI.ShowFavor()
     elseif cmd == "attune" or cmd == "attunement" or cmd == "attunements" or cmd == "ony" then
         FP.Attune.Toggle()
     elseif cmd == "menu" then

@@ -1,4 +1,4 @@
-# Rebuild docs/WRITS.md and docs/data/writs.json from the installed QuestieDB
+# Rebuild docs/WRITS.md, docs/data/writs.json and addon/ForeverPlanner/TradeData.lua from the installed QuestieDB
 # (Forever data) and the embedded LibProfessionDB.
 #   pwsh ForeverPlanner/tools/writs/build-writs.ps1 [-QuestieDB <folder>]
 param(
@@ -17,4 +17,6 @@ python (Join-Path $here "qdb.py") (Join-Path $QuestieDB "QuestieDB_Forever.toc")
 & $luajit (Join-Path $here "crafted.lua") | Out-File -Encoding utf8NoBOM "$tmp\crafted.tsv"
 python (Join-Path $here "writs.py") "$tmp\qdb.json" (Join-Path $QuestieDB "src\corrections\enum\zones.lua") "$tmp\crafted.tsv" (Join-Path $docs "data\writs.json")
 python (Join-Path $here "writs_md.py") (Join-Path $docs "data\writs.json") | Out-File -Encoding utf8NoBOM (Join-Path $docs "WRITS.md")
-Write-Host "Wrote docs/WRITS.md and docs/data/writs.json"
+& $luajit (Join-Path $here "trade-recipes.lua") | Out-File -Encoding utf8NoBOM "$tmp\trade.tsv"
+python (Join-Path $here "gen-trade.py") "$tmp\qdb.json" (Join-Path $docs "data\writs.json") "$tmp\trade.tsv" (Join-Path $here "honored.txt") (Join-Path $here "..\..\addon\ForeverPlanner\TradeData.lua")
+Write-Host "Wrote docs/WRITS.md, docs/data/writs.json and addon/ForeverPlanner/TradeData.lua"

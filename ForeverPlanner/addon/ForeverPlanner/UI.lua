@@ -147,6 +147,8 @@ function UI.ShowMenu(anchor)
     local entries = {
         { text = "Crafting planner",  value = function() FP.CraftUI.Toggle() end },
         { text = "Craft goals",       value = function() FP.CraftUI.ShowGoals() end },
+        { text = "Craftsman's Writs", value = function() FP.CraftUI.ShowWrits() end },
+        { text = "Merchant's Favor",  value = function() FP.CraftUI.ShowFavor() end },
         { text = "Attunements",       value = function() FP.Attune.Toggle() end },
         { text = "Restock options",   value = function() UI.ToggleOptions() end },
         { text = "Class macros",      value = function() FP.Macros.Toggle() end },
