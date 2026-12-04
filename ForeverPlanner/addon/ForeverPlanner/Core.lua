@@ -93,6 +93,9 @@ local DEFAULTS = {
     sound = true,
     topUp = 80,        -- vendors offer a top-up below this % of "restock to"
     minimap = { shown = false, angle = 200 },
+    -- Items not to sell: quest turn-ins and writ orders (on), craft-goal materials,
+    -- a mark in the bags, and a warning with buyback if one is sold anyway.
+    keep = { on = true, goals = true, bags = true, warn = true },
     craftView = "plan",   -- crafting planner: "plan" (skill-ups) or "known" (every known recipe)
     cats = {},
     tracked = {},         -- [itemID] = { enabled, min, target }
@@ -182,6 +185,7 @@ local HELP = {
     "/fp writs - your Craftsman's Writs (where to deliver) and every order",
     "/fp favor - Merchant's Favor recipes: price, skill, Honored; your standing",
     "/fp attune - attunement steps for your faction (Onyxia), with progress and tracking",
+    "/fp keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/fp minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/fp macros - class macros and the weapon swap builder",
     "/fp version - add-on and recipe data versions",
@@ -214,6 +218,8 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.CraftUI.ShowFavor()
     elseif cmd == "attune" or cmd == "attunement" or cmd == "attunements" or cmd == "ony" then
         FP.Attune.Toggle()
+    elseif cmd == "keep" or cmd == "dontsell" or cmd == "questitems" then
+        FP.Keep.PrintList()
     elseif cmd == "menu" then
         FP.UI.ShowMenu(UIParent)
     elseif cmd == "minimap" then

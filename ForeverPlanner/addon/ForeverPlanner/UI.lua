@@ -486,6 +486,10 @@ local function buildOptions()
         { "Warn when my pet gets unhappy",    function() return db.triggers.pet end,     function(v) db.triggers.pet = v end },
         { "Big on-screen alerts",             function() return db.screenAlert end,      function(v) db.screenAlert = v end },
         { "Sound on warnings",                function() return db.sound end,            function(v) db.sound = v end },
+        { "Mark quest and writ items: don't sell", function() return db.keep.on end,     function(v) db.keep.on = v; FP.Keep.Changed() end },
+        { "...and craft-goal materials",      function() return db.keep.goals end,       function(v) db.keep.goals = v; FP.Keep.Changed() end },
+        { "...with a mark in my bags",        function() return db.keep.bags end,        function(v) db.keep.bags = v; FP.Keep.Changed() end },
+        { "Warn and offer buyback if I sell one", function() return db.keep.warn end,    function(v) db.keep.warn = v end },
     }
     for i, t in ipairs(list) do
         local cb = checkbox(options, t[1], t[2], t[3])
