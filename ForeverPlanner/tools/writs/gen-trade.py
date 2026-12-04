@@ -1,11 +1,11 @@
 """Write addon/ForeverPlanner/TradeData.lua: Craftsman's Writs, trade-company vendors and
 the Merchant's Favor recipe catalog.
 
-Usage: python gen-trade.py <qdb.json> <writs.json> <trade.tsv> <honored.txt> <out.lua>
+Usage: python gen-trade.py <qdb.json> <writs.json> <trade.tsv> <honored.txt> <out.lua> <areaIdToUiMapId.lua>
 """
-import json, sys
+import json, re, sys
 
-qdb_p, writs_p, trade_p, honored_p, out_p = sys.argv[1:6]
+qdb_p, writs_p, trade_p, honored_p, out_p, zones_p = sys.argv[1:7]
 d = json.load(open(qdb_p, encoding="utf-8"))
 w = json.load(open(writs_p, encoding="utf-8"))
 
@@ -91,6 +91,35 @@ for x in w["writs"]:
              f'tier = {TIER[x["tier"]]}, need = {need["item"]}, needName = {lua_str(need["name"])}, n = {n}, '
              f'prof = {cb.get("prof", "nil")}, recipe = {cb.get("recipe", "nil")}, customers = {{ {", ".join(custs)} }} }},')
 L.append("    },")
+L.append("}")
+
+# Zones the add-on points at (writ customers, trade vendors, attunement steps), so map
+# arrows and zone names work without QuestieDB. AreaID -> { uiMapID, English name }.
+ATTUNE_AREAS = [3, 1637, 405, 28, 15, 618, 8, 440, 11, 46, 44, 1519]
+used = set(ATTUNE_AREAS)
+for x in w["writs"]:
+    for c in x["customers"]:
+        for s in c["spawns"][:1]:
+            used.add(s["area"])
+for ids in VENDORS.values():
+    for nid in ids:
+        used.add(npc_loc(nid)[1])
+for t in (CLERKS, SCRIBES):
+    for nid in t.values():
+        used.add(npc_loc(nid)[1])
+used.discard(None)
+src = open(zones_p, encoding="utf-8").read()
+main = src[src.index("ZoneDB.private.areaIdToUiMapId = "):]
+zones = {}
+for m in re.finditer(r"^\s*\[(\d+)\]\s*=\s*(\d+),\s*--\s*(.+?)\s*$", main, re.M):
+    zones.setdefault(int(m.group(1)), (int(m.group(2)), m.group(3)))
+L.append("-- [AreaID] = { uiMapID, name }: zones the add-on points at, so arrows and names work without QuestieDB.")
+L.append("FP.ZONES = {")
+for a in sorted(used):
+    if a in zones:
+        L.append(f"    [{a}] = {{ {zones[a][0]}, {lua_str(zones[a][1])} }},")
+    else:
+        print("no map for area", a)
 L.append("}")
 open(out_p, "w", encoding="utf-8", newline="\n").write("\n".join(L) + "\n")
 print("recipes", len(recipes), "honored", sum(1 for r in recipes if r[2] in honored), "writs", len(w["writs"]))

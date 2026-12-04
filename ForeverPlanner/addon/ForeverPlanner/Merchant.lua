@@ -75,12 +75,16 @@ local function areaForMap(map)
     return mapToArea and mapToArea[map]
 end
 
--- QuestieDB AreaID -> uiMapID (the zone or city map, for TomTom).
+-- AreaID -> uiMapID (the zone or city map, for arrows). Uses QuestieDB when installed,
+-- otherwise the zones shipped in TradeData.lua (FP.ZONES: every place the add-on points at).
 local areaToMap
 function M.MapForArea(area)
     if not areaToMap then
         areaForMap(0)   -- loads the table
-        if not mapToArea then return nil end
+        if not mapToArea then
+            local z = FP.ZONES and FP.ZONES[area]
+            return z and z[1]
+        end
         areaToMap = {}
         local zoneTypes = Enum and Enum.UIMapType and { [Enum.UIMapType.Zone] = true, [Enum.UIMapType.City] = true }
         for map, a in pairs(mapToArea) do
@@ -89,7 +93,8 @@ function M.MapForArea(area)
             if good and (not areaToMap[a] or map < areaToMap[a]) then areaToMap[a] = map end
         end
     end
-    return areaToMap[area]
+    local z = FP.ZONES and FP.ZONES[area]
+    return areaToMap[area] or (z and z[1])
 end
 
 ---------------------------------------------------------------------------

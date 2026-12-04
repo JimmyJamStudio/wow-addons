@@ -73,7 +73,8 @@ end
 local function zoneName(area)
     local map = FP.Merchant.MapForArea and FP.Merchant.MapForArea(area)
     local info = map and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
-    return info and info.name or ("zone " .. tostring(area)), map
+    local z = FP.ZONES and FP.ZONES[area]
+    return info and info.name or (z and z[2]) or ("zone " .. tostring(area)), map
 end
 T.ZoneName = function(area) return (zoneName(area)) end
 
@@ -120,15 +121,31 @@ function T.DistanceText(yards)
     return string.format("%.1fk yd", yards / 1000)
 end
 
-function T.Waypoint(title, who, area, x, y)
+-- The game's own map pin (and its tracked arrow, where the client has one).
+local function gamePin(map, x, y)
+    if not (map and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
+    if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(map) then return false end
+    local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, x, y))
+    if ok and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+    end
+    return ok
+end
+
+-- Arrow to a spot: TomTom if installed, else the game's map pin, else the coordinates in chat.
+-- area is an AreaID, x and y are 0-100.
+function T.Waypoint(title, who, area, x, y, zone)
     if not (area and x and y) then
         FP:Print(title .. ": no known location.")
         return
     end
-    local zone, map = zoneName(area)
+    local name, map = zoneName(area)
+    zone = zone or name
     if TomTom and TomTom.AddWaypoint and map then
         TomTom:AddWaypoint(map, x / 100, y / 100, { title = title .. ": " .. who, from = "Forever Planner" })
         FP:Print(string.format("TomTom arrow set: %s, %s %.1f, %.1f.", who, zone, x, y))
+    elseif gamePin(map, x / 100, y / 100) then
+        FP:Print(string.format("Map pin set: %s, %s %.1f, %.1f.", who, zone, x, y))
     else
         FP:Print(string.format("%s: %s, %s %.1f, %.1f.", title, who, zone, x, y))
     end

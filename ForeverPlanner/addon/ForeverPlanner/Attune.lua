@@ -266,21 +266,14 @@ function A.SetTracked(key, on)
     if A.Update then A.Update() end
 end
 
--- TomTom arrow to a step's NPC, if TomTom is installed.
+-- Arrow to a step's NPC: TomTom, the game's map pin, or coordinates in chat (Trade.Waypoint).
 function A.Waypoint(e)
     local w = e.where
     if not (w and w[1]) then
         FP:Print(e.title .. (e.dungeon and (": inside " .. e.dungeon .. ".") or ": no fixed location."))
         return
     end
-    local area, zoneName = w[1][1], w[1][2]
-    local map = FP.Merchant.MapForArea and FP.Merchant.MapForArea(area)
-    if TomTom and TomTom.AddWaypoint and map then
-        TomTom:AddWaypoint(map, w[2] / 100, w[3] / 100, { title = e.title .. ": " .. w[4], from = "Forever Planner" })
-        FP:Print(string.format("TomTom arrow set: %s, %s %.1f, %.1f.", w[4], zoneName, w[2], w[3]))
-    else
-        FP:Print(string.format("%s: %s, %s %.1f, %.1f.", e.title, w[4], zoneName, w[2], w[3]))
-    end
+    FP.Trade.Waypoint(e.title, w[4], w[1][1], w[2], w[3], w[1][2])
 end
 
 -- Runtime check against QuestieDB: same names and levels as when this was written?

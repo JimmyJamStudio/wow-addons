@@ -3,7 +3,7 @@
 ## Notes: Restock reminders, a crafting planner, craft goals with shopping lists, Craftsman's Writs and Merchant's Favor recipes. Recipe data from LibProfessionDB (embedded).
 ## Author: Jimmy Jam Studio
 ## Version: 0.1.0
-## OptionalDeps: QuestieDB, ProfessionDB
+## OptionalDeps: QuestieDB, ProfessionDB, Auctionator, TomTom
 ## SavedVariablesPerCharacter: ForeverPlannerCharDB
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## AddonCompartmentFunc: ForeverPlanner_OnAddonCompartmentClick

@@ -101,4 +101,29 @@ fails(T.DistanceText(d):find("yd"), "distance text")
 FP.Merchant.MapForArea = function(area) return area == 10 and 1010 or 2000 + area end
 fails(T.Distance(here, 15, 50, 50) == nil, "other continent gives nil")
 fails(T.DistanceText(nil):find("other continent"), "other continent text")
+
+-- No other add-ons: no TomTom, no QuestieDB. Zones come from FP.ZONES, arrows from the game's pin.
+TomTom = nil
+fails(FP.ZONES[10][1] == 1431 and FP.ZONES[17][2] == "The Barrens", "shipped zones")
+local M = {}
+local mfile = assert(loadfile(dir .. "Merchant.lua"))
+FP.Merchant = nil
+pcall(mfile, "ForeverPlanner", FP)   -- may stop at frame code; MapForArea is defined first
+if FP.Merchant and FP.Merchant.MapForArea then
+    M = FP.Merchant
+    fails(M.MapForArea(10) == 1431, "MapForArea without QuestieDB: " .. tostring(M.MapForArea(10)))
+else
+    FP.Merchant = { MapForArea = function(a) return FP.ZONES[a] and FP.ZONES[a][1] end }
+end
+C_Map.GetMapInfo = function() return nil end
+fails(T.ZoneName(10) == "Duskwood", "zone name without QuestieDB: " .. T.ZoneName(10))
+local printed = {}
+FP.Print = function(_, m) printed[#printed + 1] = m end
+T.WaypointWrit(tunic)
+fails(printed[#printed]:find("Kzixx") and printed[#printed]:find("Duskwood"), "chat fallback: " .. printed[#printed])
+local pin
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map, x, y } end }
+C_Map.SetUserWaypoint = function(p) pin = p end
+T.WaypointWrit(tunic)
+fails(pin and pin[1] == 1431 and printed[#printed]:find("Map pin set"), "game map pin: " .. printed[#printed])
 print("OK", n, "writs", r, "recipes", #list, "LW")

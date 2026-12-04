@@ -157,6 +157,22 @@ local function itemIDFrom(text)
     return tonumber(text:match("item:(%d+)")) or tonumber(text:match("^%s*(%d+)"))
 end
 
+-- Optional add-ons: each one adds something; nothing needs them.
+FP.OPTIONAL = {
+    { name = "Auctionator", check = function() return Auctionator and Auctionator.API and true end,
+      with = "auction house prices on shopping lists, one-click AH searches for goal materials and writs",
+      without = "items to buy are listed by name" },
+    { name = "TomTom", check = function() return TomTom and TomTom.AddWaypoint and true end,
+      with = "on-screen arrows to writ customers, trade vendors and attunement NPCs",
+      without = "the game's own map pin, or coordinates in chat" },
+    { name = "QuestieDB", check = function() return _G.LibQuestieDB and true end,
+      with = "where items come from (vendor, drop, craft), the full pet food list, inn detection outside cities, attunement checks",
+      without = "items marked farm, pet food checked while your pet is out, capitals only" },
+    { name = "a data broker display (Titan Panel, ChocolateBar...)", check = function() return LibStub and LibStub("LibDataBroker-1.1", true) and true end,
+      with = "a Forever Planner launcher on your display bar",
+      without = "use the minimap button, counter or tracker" },
+}
+
 local HELP = {
     "/fp - open the restock options",
     "/fp status - list every category and what you carry",
@@ -169,6 +185,7 @@ local HELP = {
     "/fp minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/fp macros - class macros and the weapon swap builder",
     "/fp version - add-on and recipe data versions",
+    "/fp addons - optional add-ons Forever Planner works with, and which you have",
     "/fp counter - show or hide the on-screen counter",
     "/fp lock - lock or unlock the counter",
     "/fp track [item] [min] [target] - restock a specific item (shift-click it into chat)",
@@ -231,6 +248,13 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.db.tracked[id] = { enabled = true, min = min, target = math.max(target, min) }
         FP:Refresh()
         FP:Print(string.format("Tracking %s: keep at least %d, restock to %d.", FP.Items.Name(id), min, math.max(target, min)))
+    elseif cmd == "addons" or cmd == "addon" or cmd == "optional" then
+        FP:Print("Works on its own. These optional add-ons add to it:")
+        for _, o in ipairs(FP.OPTIONAL) do
+            local have = o.check()
+            FP:Print(string.format("  %s%s|r: %s%s", have and "|cff40ff40" or "|cff808080", o.name,
+                o.with, have and "" or (" |cff808080(without it: " .. o.without .. ")|r")))
+        end
     elseif cmd == "version" then
         local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         local mine = meta and meta(ADDON, "Version") or "?"

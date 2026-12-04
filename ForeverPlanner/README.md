@@ -64,6 +64,7 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
      - **Attunement facts to confirm** while doing the questline: see "Still unknown" in [docs/FOREVER-NOTES.md](docs/FOREVER-NOTES.md).
      - **UI pass:** one look across every window (planner, goals, attunements, restock options, macros, counter, tracker) for consistent layout, sizes, fonts and wording.
      - **Quality-of-life changes:** to be listed as they turn up in play.
+     - **Public release (some day):** final name, a release page listing the optional add-ons above ("Works with"), packaging that ships `addon/ForeverPlanner` only, and a test pass with no other add-ons installed.
    - **Later, all classes and professions:** built-in restock categories for every class's reagents (Rogue poisons and Flash Powder, Mage runes, Priest candles, Shaman Ankhs, Warlock soul shards, Druid seeds), class macros beyond Hunter, and verifying every crafting profession against the game (only Leatherworking, Cooking and First Aid are verified so far). Then the farm guide (map markers and TomTom) and faction recipes. Forever only for now; other WoW versions come later.
 3. **Optional web companion** fed by an export string.
 
@@ -71,7 +72,19 @@ Existing addons each cover one piece: profession guides (Mastercraft Forever), b
 
 - **LibProfessionDB-1.0** by Pimptasty, from ProfessionDB, MIT licence. It provides the recipe data and skill-up colours. It's **embedded** in `addon/ForeverPlanner/libs/LibProfessionDB`, so players don't need to install ProfessionDB, Ace3 or VersionCheck. Only the library and its WoW Forever data are included; ProfessionDB's VersionCheck hook is left out. Refresh it from the installed ProfessionDB with `tools/update-libs.ps1`. If the standalone ProfessionDB is installed too, LibStub keeps the newer version and the data merges harmlessly.
 - **LibStub**, public domain.
-- **QuestieDB** (optional, loaded if installed) supplies pet food, vendor and item sources, and inn locations. Without it, those features fall back or stay quiet.
+## Works with (all optional)
+
+Forever Planner needs no other add-ons. It checks for each of these before using it, and every feature still works without them. `/fp addons` shows in game which ones you have.
+
+| Add-on | What it adds | Without it |
+| --- | --- | --- |
+| **Auctionator** | Auction house prices on shopping lists. The Goals tab's AH button and the Writs tab's **Search AH** hand items to Auctionator (a "Forever Planner" shopping list, or a search when the AH is open). | Items to buy are listed by name in chat; search the AH yourself. |
+| **TomTom** | An on-screen arrow to writ customers, trade vendors and attunement NPCs. | The game's own map pin if the client supports it, otherwise the coordinates in chat. |
+| **QuestieDB** | Where items come from (vendor, drop, crafted), the full pet food list, inn detection outside capitals, and a check of the attunement steps against its data. | Missing materials are tagged "farm"; pet food is checked only while your pet is out; rested-area reminders fire in capitals only; zone names and map positions still work (they ship with the add-on). |
+| **A data broker display** (Titan Panel, ChocolateBar, Bazooka) | A Forever Planner launcher on your bar. | The minimap button (`/fp minimap`), the counter or the tracker open the same menu. |
+| **ProfessionDB** | Nothing extra: its recipe library is already embedded. If you have a newer copy installed, its data is used. | Uses the embedded copy. |
+
+For a release page, these are the "recommended" add-ons, Auctionator and TomTom first.
 
 ## Using the addon
 
