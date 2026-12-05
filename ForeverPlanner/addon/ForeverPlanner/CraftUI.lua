@@ -4,21 +4,27 @@ local UI = {}
 FP.CraftUI = UI
 
 local C = FP.Crafting
-local ROW_H = 18
+local T = FP.Theme
+local ROW_H = 21
 local SECTION_LIMIT = 40
 local SEARCH_LIMIT = 40
-local WIDTH = 640
+local WIDTH = 700
 local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
 
-local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn
+local win, scroll, content, search, knownBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
 local tabs, rows = {}, {}
 
 local SOURCE_LABEL = {
     trainer = "Trainer", vendor = "Vendor", drop = "Drop", quest = "Quest", container = "Container",
 }
-local REAGENT_LABEL = { vendor = "buy", drop = "farm", gather = "gather", craft = "craft" }
+local REAGENT_TAG = {
+    vendor = "|cff4db8ffbuy|r",
+    drop   = "|cff52e088farm|r",
+    gather = "|cff8ce650gather|r",
+    craft  = "|cffffb84dcraft|r",
+}
 
 local function itemName(id)
     local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or GetItemInfo(id)
@@ -169,34 +175,40 @@ local function getRow(i)
     local r = rows[i]
     if r then return r end
     r = CreateFrame("Button", nil, content)
-    r:SetSize(WIDTH - 50, ROW_H)
+    r:SetSize(WIDTH - 52, ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.zebra = r:CreateTexture(nil, "BACKGROUND")
+    r.zebra:SetAllPoints()
+    r.zebra:SetColorTexture(1, 1, 1, 0.025)
+    r.zebra:Hide()
+    r.div = T.Divider(r)
+    r.div:SetPoint("BOTTOMLEFT", 2, 1)
+    r.div:SetPoint("BOTTOMRIGHT", -2, 1)
+    r.div:Hide()
     r.left = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.left:SetPoint("LEFT", 4, 0)
-    r.left:SetWidth(210)
+    r.left:SetPoint("LEFT", 6, 0)
+    r.left:SetWidth(216)
     r.left:SetJustifyH("LEFT")
     r.left:SetWordWrap(false)
     r.mid = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.mid:SetPoint("LEFT", 218, 0)
-    r.mid:SetWidth(240)
+    r.mid:SetPoint("LEFT", 226, 0)
+    r.mid:SetWidth(316)
     r.mid:SetJustifyH("LEFT")
     r.mid:SetWordWrap(false)
     r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.right:SetPoint("RIGHT", -28, 0)
-    r.right:SetWidth(56)
+    r.right:SetPoint("RIGHT", -32, 0)
+    r.right:SetWidth(60)
     r.right:SetJustifyH("RIGHT")
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
-    r.hl:SetColorTexture(0.2, 1, 0.6, 0.12)
-    r.action = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-    r.action:SetSize(22, ROW_H)
-    r.action:SetPoint("RIGHT", -2, 0)
+    r.hl:SetColorTexture(T.C.ROW_HOVER[1], T.C.ROW_HOVER[2], T.C.ROW_HOVER[3], T.C.ROW_HOVER[4])
+    r.action = T.Button(r, 22, ROW_H - 3, "+", { small = true })
+    r.action:SetPoint("RIGHT", -4, 0)
     r.action:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     -- Second button (Craft on goal rows), left of the first.
-    r.craft = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-    r.craft:SetSize(60, ROW_H)
-    r.craft:SetPoint("RIGHT", r.action, "LEFT", -2, 0)
+    r.craft = T.Button(r, 64, ROW_H - 3, "Craft", { small = true, primary = true })
+    r.craft:SetPoint("RIGHT", r.action, "LEFT", -4, 0)
     r.craft:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     r.craft:SetScript("OnEnter", function(self)
         if not self.tip then return end
@@ -251,15 +263,16 @@ end
 
 -- "+" on a recipe row: set a craft goal.
 local function plus(e)
-    return { text = FP.Goals.Find(e.id) and "*" or "+", fn = function() FP.Goals.Prompt(e.prof, e.id, e.name) end }
+    local has = FP.Goals.Find(e.id) ~= nil
+    return { text = has and "*" or "+", active = has, fn = function() FP.Goals.Prompt(e.prof, e.id, e.name) end }
 end
 
 local function addSection(title, list, render, empty, limit)
     limit = limit or SECTION_LIMIT
-    addLine("header", string.format("|cffffd200%s|r |cff808080(%d)|r", title, #list))
-    if #list == 0 then addLine("note", "|cff808080" .. empty .. "|r") end
+    addLine("header", string.format("|cff33f29e%s|r  |cff8a909e(%d)|r", title, #list))
+    if #list == 0 then addLine("note", "|cff8a909e" .. empty .. "|r") end
     for i = 1, math.min(#list, limit) do render(list[i]) end
-    if #list > limit then addLine("note", string.format("|cff808080...and %d more|r", #list - limit)) end
+    if #list > limit then addLine("note", string.format("|cff8a909e...and %d more|r", #list - limit)) end
     addLine("gap")
 end
 
@@ -370,10 +383,10 @@ local function buildProfession(plan)
     addSection("Skill-ups missing materials", plan.missing, function(e)
         local parts = {}
         for _, m in ipairs(e.missing) do
-            local tag = m.source and (" |cff9d9d9d" .. (REAGENT_LABEL[m.source] or m.source) .. "|r") or ""
+            local tag = m.source and (" " .. (REAGENT_TAG[m.source] or ("|cff8a909e" .. m.source .. "|r"))) or ""
             parts[#parts + 1] = string.format("%d %s%s", m.need - m.have, itemName(m.id), tag)
         end
-        addLine("missing", colored(e), "need " .. table.concat(parts, ", "), pct(e.chance), e, plus(e))
+        addLine("missing", colored(e), "|cff8a909eneed|r " .. table.concat(parts, ", "), pct(e.chance), e, plus(e))
     end, "No orange or yellow recipes are waiting on materials.")
 
     addSection("Learn next", plan.learn, function(e)
@@ -460,10 +473,10 @@ local function buildGoals()
             mid = string.format("|cff33ff99have %d / %d|r", l.need, l.need)
             right = "|cff33ff99done|r"
         else
-            local src = REAGENT_LABEL[l.source] or "farm"
+            local src = REAGENT_TAG[l.source] or REAGENT_TAG.drop
             local price = G.AHPrice(l.id)
-            local ah = price and ("  |cff9d9d9dAH " .. FP.Money(price) .. "|r") or ""
-            mid = string.format("have %d / %d  |cff9d9d9d%s|r%s", l.have, l.need, src, ah)
+            local ah = price and ("  |cff8a909eAH " .. FP.Money(price) .. "|r") or ""
+            mid = string.format("have %d / %d  %s%s", l.have, l.need, src, ah)
             right = "|cffff8040need " .. l.short .. "|r"
         end
         if l.craft == 0 and l.fromBank > 0 then
@@ -697,22 +710,29 @@ local function buildFavor(text)
 end
 
 local function render()
+    local dataIdx = 0
     for i, line in ipairs(lines) do
         local r = getRow(i)
         r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
         r.click, r.tip, r.itemTip = line.click, line.tip, line.itemTip
-        if line.kind == "header" or line.kind == "note" then
-            r.left:SetWidth(WIDTH - 60)
+        local isHeader = line.kind == "header"
+        local isData = not isHeader and line.kind ~= "note" and line.kind ~= "gap"
+        if isData then dataIdx = dataIdx + 1 else dataIdx = 0 end
+        r.zebra:SetShown(isData and (dataIdx % 2 == 0))
+        r.div:SetShown(isHeader)
+        if isHeader or line.kind == "note" then
+            r.left:SetWidth(WIDTH - 64)
         elseif line.kind == "conv" or line.kind == "other" then
-            r.left:SetWidth(WIDTH - 130)
+            r.left:SetWidth(WIDTH - 134)
         else
-            r.left:SetWidth(210)
+            r.left:SetWidth(216)
         end
         r.left:SetText(line.left)
         r.mid:SetText(line.mid)
         r.right:SetText(line.right)
         if line.action then
             r.action:SetText(line.action.text)
+            r.action:SetActive(line.action.active)
             r.action.fn = line.action.fn
             r.action:Show()
         else
@@ -726,9 +746,9 @@ local function render()
             r.craft:SetEnabled(c.enabled ~= false)
             r.craft:ClearAllPoints()
             if line.action then
-                r.craft:SetPoint("RIGHT", r.action, "LEFT", -2, 0)
+                r.craft:SetPoint("RIGHT", r.action, "LEFT", -4, 0)
             else
-                r.craft:SetPoint("RIGHT", -2, 0)
+                r.craft:SetPoint("RIGHT", -4, 0)
             end
             r.craft:Show()
         else
@@ -748,10 +768,10 @@ end
 ---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
-local function smallButton(text, width, onClick, tip)
-    local b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-    b:SetSize(width, 22)
-    b:SetText(text)
+local function smallButton(text, width, onClick, tip, opts)
+    local o = opts or {}
+    o.small = true
+    local b = T.Button(win.header, width, 22, text, o)
     b:SetScript("OnClick", onClick)
     if tip then
         b:SetScript("OnEnter", function(self)
@@ -765,40 +785,13 @@ local function smallButton(text, width, onClick, tip)
 end
 
 local function build()
-    win = CreateFrame("Frame", "ForeverPlannerCrafting", UIParent)
-    win:SetSize(WIDTH, 520)
-    win:SetPoint("CENTER")
-    win:SetFrameStrata("DIALOG")
-    win:SetMovable(true)
-    win:EnableMouse(true)
-    win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
-    win:SetClampedToScreen(true)
-    tinsert(UISpecialFrames, "ForeverPlannerCrafting")
+    win = T.Window("ForeverPlannerCrafting", WIDTH, 540, "Forever Planner")
 
-    local bg = win:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.08, 0.95)
-    local edge = win:CreateTexture(nil, "BORDER")
-    edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-    edge:SetColorTexture(0.2, 1, 0.6, 0.8)
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -12)
-    title:SetText("Forever Planner")
-    local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
-
-    -- Recipe search (profession tabs)
-    search = CreateFrame("EditBox", "ForeverPlannerCraftSearch", win, "InputBoxTemplate")
-    search:SetSize(170, 20)
-    search:SetPoint("TOPRIGHT", -40, -12)
-    search:SetAutoFocus(false)
-    search.hint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    search.hint:SetPoint("LEFT", 4, 0)
-    search.hint:SetText("Search recipes")
-    search:SetScript("OnTextChanged", function(self)
-        self.hint:SetShown(self:GetText() == "")
+    -- Recipe search (profession & trade tabs)
+    search = T.Input(win.header, 174, 22, { placeholder = "Search recipes", small = true })
+    search:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+    search.hint = search._ph
+    search:HookScript("OnTextChanged", function()
         FP:Schedule("craftsearch", 0.3, function() UI.Update(); scroll:SetVerticalScroll(0) end)
     end)
     search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
@@ -810,66 +803,75 @@ local function build()
         UI.Update()
         scroll:SetVerticalScroll(0)
     end, "Switch between the skill-up plan and a list of every recipe you know (gray ones too).")
-    knownBtn:SetPoint("RIGHT", search, "LEFT", -12, 0)
+    knownBtn:SetPoint("RIGHT", search, "LEFT", -8, 0)
 
     -- Goals tab buttons
-    ahBtn = smallButton("Search AH", 90, function() FP.Goals.SearchAH() end,
-        "Search the auction house for what your goals still need (vendor items left out). Uses Auctionator's shopping list \"Forever Planner\".")
-    ahBtn:SetPoint("TOPRIGHT", -40, -10)
-    trackBtn = smallButton("Tracker", 70, function() FP.Goals.ToggleTracker(); UI.Update() end,
+    ahBtn = smallButton("Search AH", 88, function() FP.Goals.SearchAH() end,
+        "Search the auction house for what your goals still need (vendor items left out). Uses Auctionator's shopping list \"Forever Planner\".", { primary = true })
+    ahBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+    trackBtn = smallButton("Tracker", 68, function() FP.Goals.ToggleTracker(); UI.Update() end,
         "Show or hide the on-screen goal tracker.")
-    trackBtn:SetPoint("RIGHT", ahBtn, "LEFT", -4, 0)
-    clearBtn = smallButton("Clear all", 76, function() FP.Goals.Clear() end, "Remove every craft goal.")
-    clearBtn:SetPoint("RIGHT", trackBtn, "LEFT", -4, 0)
+    trackBtn:SetPoint("RIGHT", ahBtn, "LEFT", -6, 0)
+    clearBtn = smallButton("Clear all", 72, function() FP.Goals.Clear() end, "Remove every craft goal.")
+    clearBtn:SetPoint("RIGHT", trackBtn, "LEFT", -6, 0)
 
-    -- Writs tab: arrows to every writ customer
+    -- Writs tab buttons
     arrowsBtn = smallButton("Arrows", 62, function() FP.Trade.WaypointAll() end,
         "TomTom arrows to the customers of every writ in your bags (not delivered today).")
-    arrowsBtn:SetPoint("RIGHT", search, "LEFT", -12, 0)
-    nearBtn = smallButton("Nearest", 70, function()
+    arrowsBtn:SetPoint("RIGHT", search, "LEFT", -8, 0)
+    nearBtn = smallButton("Nearest", 68, function()
         FP.db.writSort = FP.db.writSort == "near" and "zone" or "near"
         UI.Update()
         scroll:SetVerticalScroll(0)
     end, "Sort orders by distance from you (same continent first), or back to by zone. Type a zone, profession or tier in the search box to narrow it down.")
-    nearBtn:SetPoint("RIGHT", arrowsBtn, "LEFT", -4, 0)
-    writAHBtn = smallButton("Search AH", 80, function()
+    nearBtn:SetPoint("RIGHT", arrowsBtn, "LEFT", -6, 0)
+    writAHBtn = smallButton("Search AH", 84, function()
         local ids = {}
         for _, o in ipairs(shownOrders) do ids[#ids + 1] = o.id end
         FP.Trade.SearchAH(ids)
-    end, "Search the auction house for the first 10 orders listed (the nearest, when sorted by distance) that you don't hold and haven't delivered today. Uses Auctionator.")
-    writAHBtn:SetPoint("RIGHT", nearBtn, "LEFT", -4, 0)
+    end, "Search the auction house for the first 10 orders listed (the nearest, when sorted by distance) that you don't hold and haven't delivered today. Uses Auctionator.", { primary = true })
+    writAHBtn:SetPoint("RIGHT", nearBtn, "LEFT", -6, 0)
+
+    local tabDiv = T.Divider(win)
+    tabDiv:SetPoint("TOPLEFT", 14, -69)
+    tabDiv:SetPoint("TOPRIGHT", -14, -69)
+
+    -- Slim skill progress bar for profession tabs
+    skillBar = T.ProgressBar(win, WIDTH - 28, 6)
+    skillBar:SetPoint("TOPLEFT", 14, -76)
+    skillBar:Hide()
 
     scroll = CreateFrame("ScrollFrame", "ForeverPlannerCraftingScroll", win, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 12, -72)
-    scroll:SetPoint("BOTTOMRIGHT", -32, 12)
+    scroll:SetPoint("TOPLEFT", 14, -76)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 14)
+    T.StyleScrollBar(scroll)
     content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(WIDTH - 50, 1)
+    content:SetSize(WIDTH - 52, 1)
     scroll:SetScrollChild(content)
 end
 
 local function updateTabs(profs)
     local list = {}
     for _, p in ipairs(profs) do list[#list + 1] = { id = p.id, text = string.format("%s %d", p.name, p.skill) } end
-    list[#list + 1] = { id = GOALS_TAB, text = string.format("Goals (%d)", #FP.Goals.List()), w = 76 }
-    list[#list + 1] = { id = WRITS_TAB, text = "Writs", w = 58 }
-    list[#list + 1] = { id = FAVOR_TAB, text = "Favor", w = 58 }
-    -- Fixed-width tabs first, the professions share the rest.
+    list[#list + 1] = { id = GOALS_TAB, text = string.format("Goals (%d)", #FP.Goals.List()), w = 82 }
+    list[#list + 1] = { id = WRITS_TAB, text = "Writs", w = 62 }
+    list[#list + 1] = { id = FAVOR_TAB, text = "Favor", w = 62 }
     local fixed, nProf = 0, 0
     for _, t in ipairs(list) do
         if t.w then fixed = fixed + t.w + 4 else nProf = nProf + 1 end
     end
-    local pw = nProf > 0 and math.min(130, math.floor((WIDTH - 32 - fixed) / nProf) - 4) or 0
-    local x = 16
+    local pw = nProf > 0 and math.min(142, math.floor((WIDTH - 28 - fixed) / nProf) - 4) or 0
+    local x = 14
     for i, t in ipairs(list) do
         local b = tabs[i]
         if not b then
-            b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+            b = T.Tab(win, 90, 24, "")
             tabs[i] = b
         end
         local w = t.w or pw
-        b:SetSize(w, 22)
+        b:SetSize(w, 24)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", x, -40)
+        b:SetPoint("TOPLEFT", x, -43)
         x = x + w + 4
         b:SetText(t.text)
         b:SetScript("OnClick", function()
@@ -878,7 +880,7 @@ local function updateTabs(profs)
             UI.Update()
             scroll:SetVerticalScroll(0)
         end)
-        if t.id == UI.selected then b:LockHighlight() else b:UnlockHighlight() end
+        b:SetActive(t.id == UI.selected)
         b:Show()
     end
     for i = #list + 1, #tabs do tabs[i]:Hide() end
@@ -903,6 +905,7 @@ function UI.Update()
     search:SetShown(not onGoals)
     knownBtn:SetShown(not onGoals and not onTrade)
     knownBtn:SetText(FP.db.craftView == "known" and "Skill-up plan" or "All known")
+    knownBtn:SetActive(FP.db.craftView == "known")
     if UI.selected == WRITS_TAB then
         search.hint:SetText("Find an order")
     elseif UI.selected == FAVOR_TAB then
@@ -912,11 +915,27 @@ function UI.Update()
     end
     ahBtn:SetShown(onGoals)
     trackBtn:SetShown(onGoals)
+    trackBtn:SetActive(not (FP.db.tracker and FP.db.tracker.hidden))
     clearBtn:SetShown(onGoals and #FP.Goals.List() > 0)
     arrowsBtn:SetShown(UI.selected == WRITS_TAB)
     nearBtn:SetShown(UI.selected == WRITS_TAB)
     nearBtn:SetText(FP.db.writSort == "near" and "By zone" or "Nearest")
+    nearBtn:SetActive(FP.db.writSort == "near")
     writAHBtn:SetShown(UI.selected == WRITS_TAB)
+
+    if current and not onGoals and not onTrade then
+        skillBar:SetProgress(current.skill or 0, current.maxSkill or 300)
+        skillBar:Show()
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", 14, -88)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 14)
+    else
+        skillBar:Hide()
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", 14, -76)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 14)
+    end
+
     if onGoals then
         buildGoals()
     elseif UI.selected == WRITS_TAB then

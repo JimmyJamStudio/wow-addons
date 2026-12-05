@@ -438,9 +438,13 @@ local function showAHButton()
         return
     end
     if not ahButton then
-        ahButton = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        ahButton:SetSize(170, 22)
-        ahButton:SetText("Forever Planner: goal mats")
+        local T = FP.Theme
+        ahButton = T and T.Button(parent, 178, 22, "Forever Planner: goal mats", { small = true, primary = true })
+            or CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        if not T then
+            ahButton:SetSize(170, 22)
+            ahButton:SetText("Forever Planner: goal mats")
+        end
         ahButton:SetScript("OnClick", G.SearchAH)
         ahButton:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -475,6 +479,7 @@ local function placeTracker()
 end
 
 local function buildTracker()
+    local T = FP.Theme
     tracker = CreateFrame("Frame", "ForeverPlannerGoalTracker", UIParent)
     tracker:SetSize(220, 40)
     tracker:SetFrameStrata("MEDIUM")
@@ -482,9 +487,13 @@ local function buildTracker()
     tracker:SetMovable(true)
     tracker:EnableMouse(true)
     tracker:RegisterForDrag("LeftButton")
-    local bg = tracker:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.55)
+    if T then
+        T.Backdrop(tracker, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
+    else
+        local bg = tracker:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0, 0, 0, 0.55)
+    end
     tracker.rows = {}
     tracker:SetScript("OnDragStart", function(self)
         if not (FP.db.counter and FP.db.counter.locked) then self:StartMoving() end
@@ -512,13 +521,18 @@ end
 local function trackerRow(i)
     local r = tracker.rows[i]
     if r then return r end
+    local T = FP.Theme
     r = {}
     r.text = tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.text:SetJustifyH("LEFT")
-    r.btn = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
-    r.btn:SetSize(58, 16)
-    r.btn:SetNormalFontObject("GameFontNormalSmall")
-    r.btn:SetHighlightFontObject("GameFontHighlightSmall")
+    if T then
+        r.btn = T.Button(tracker, 58, 16, "", { small = true, primary = true })
+    else
+        r.btn = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
+        r.btn:SetSize(58, 16)
+        r.btn:SetNormalFontObject("GameFontNormalSmall")
+        r.btn:SetHighlightFontObject("GameFontHighlightSmall")
+    end
     r.btn:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     r.btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -526,11 +540,15 @@ local function trackerRow(i)
         GameTooltip:Show()
     end)
     r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r.x = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
-    r.x:SetSize(16, 16)
-    r.x:SetNormalFontObject("GameFontNormalSmall")
-    r.x:SetHighlightFontObject("GameFontHighlightSmall")
-    r.x:SetText("x")
+    if T then
+        r.x = T.Button(tracker, 16, 16, "x", { small = true })
+    else
+        r.x = CreateFrame("Button", nil, tracker, "UIPanelButtonTemplate")
+        r.x:SetSize(16, 16)
+        r.x:SetNormalFontObject("GameFontNormalSmall")
+        r.x:SetHighlightFontObject("GameFontHighlightSmall")
+        r.x:SetText("x")
+    end
     r.x:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     r.x:SetScript("OnEnter", r.btn:GetScript("OnEnter"))
     r.x:SetScript("OnLeave", function() GameTooltip:Hide() end)

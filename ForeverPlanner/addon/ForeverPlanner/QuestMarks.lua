@@ -826,12 +826,16 @@ local function updateLootReminderUI()
         if lootFrame.EnableMouse then lootFrame:EnableMouse(true) end
         if lootFrame.RegisterForDrag then lootFrame:RegisterForDrag("LeftButton") end
         if lootFrame.RegisterForClicks then lootFrame:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-        local bg = lootFrame:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        if bg.SetColorTexture then bg:SetColorTexture(0.06, 0.06, 0.09, 0.92) end
-        local edge = lootFrame:CreateTexture(nil, "BORDER")
-        edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-        if edge.SetColorTexture then edge:SetColorTexture(1, 0.82, 0.2, 0.9) end
+        if FP.Theme then
+            FP.Theme.Backdrop(lootFrame, FP.Theme.C.BG, FP.Theme.C.BORDER_MED, FP.Theme.C.GOLD)
+        else
+            local bg = lootFrame:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            if bg.SetColorTexture then bg:SetColorTexture(0.06, 0.06, 0.09, 0.92) end
+            local edge = lootFrame:CreateTexture(nil, "BORDER")
+            edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
+            if edge.SetColorTexture then edge:SetColorTexture(1, 0.82, 0.2, 0.9) end
+        end
         lootFrame.text = lootFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         lootFrame.text:SetPoint("CENTER", 0, 0)
         if lootFrame.SetScript then

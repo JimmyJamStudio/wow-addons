@@ -163,62 +163,42 @@ local win, scroll, content
 local rowFrames = {}
 
 local function buildWindow()
-    win = CreateFrame("Frame", "ForeverPlannerTweaks", UIParent)
-    win:SetSize(640, 520)
-    win:SetPoint("CENTER")
-    win:SetFrameStrata("DIALOG")
-    win:SetMovable(true)
-    win:EnableMouse(true)
-    win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
-    win:SetClampedToScreen(true)
-    tinsert(UISpecialFrames, "ForeverPlannerTweaks")
-
-    local bg = win:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.08, 0.96)
-    local edge = win:CreateTexture(nil, "BORDER")
-    edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-    edge:SetColorTexture(0.2, 1, 0.6, 0.8)
-
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -12)
-    title:SetText("Forever Planner: visual & QoL tweaks")
-
-    local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
+    local T = FP.Theme
+    win = T.Window("ForeverPlannerTweaks", 660, 530, "Forever Planner: visual & QoL tweaks")
 
     local sub = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    sub:SetPoint("TOPLEFT", 16, -34)
-    sub:SetWidth(604)
+    sub:SetPoint("TOPLEFT", 16, -44)
+    sub:SetWidth(624)
     sub:SetJustifyH("LEFT")
     sub:SetText("Recommended WoW console commands (/console ...) to sharpen visuals and help quest spotting. Nothing changes until you click Apply; Reset restores Blizzard's default.")
 
     scroll = CreateFrame("ScrollFrame", "ForeverPlannerTweaksScroll", win, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 14, -64)
-    scroll:SetPoint("BOTTOMRIGHT", -32, 14)
+    scroll:SetPoint("TOPLEFT", 14, -74)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 14)
+    T.StyleScrollBar(scroll)
 
     content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(580, 100)
+    content:SetSize(604, 100)
     scroll:SetScrollChild(content)
 
     local y = 0
     for i, item in ipairs(TW.LIST) do
         if item.header then
             if i > 1 then y = y - 10 end
-            local h = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            local h = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             h:SetPoint("TOPLEFT", 4, y)
-            h:SetText("|cff33ff99" .. item.header .. "|r")
+            h:SetText("|cff33f29e" .. item.header:upper() .. "|r")
+            local div = T.Divider(content, 596)
+            div:SetPoint("TOPLEFT", 4, y - 15)
             y = y - 22
         else
             local row = CreateFrame("Frame", nil, content)
-            row:SetSize(576, 46)
+            row:SetSize(598, 48)
             row:SetPoint("TOPLEFT", 0, y)
 
             local rbg = row:CreateTexture(nil, "BACKGROUND")
             rbg:SetAllPoints()
-            rbg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0.05)
+            rbg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.025 or 0.045)
 
             row.item = item
             row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -230,25 +210,21 @@ local function buildWindow()
 
             row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             row.desc:SetPoint("TOPLEFT", 8, -21)
-            row.desc:SetWidth(432)
+            row.desc:SetWidth(446)
             row.desc:SetJustifyH("LEFT")
             row.desc:SetWordWrap(false)
             row.desc:SetText(item.desc)
 
             row.cmd = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-            row.cmd:SetPoint("TOPLEFT", 8, -33)
-            row.cmd:SetText("|cff70a8ff/console " .. item.cvar .. " " .. item.value .. "|r")
+            row.cmd:SetPoint("TOPLEFT", 8, -34)
+            row.cmd:SetText("|cff6bb0ff/console " .. item.cvar .. " " .. item.value .. "|r")
 
-            row.reset = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-            row.reset:SetSize(58, 22)
+            row.reset = T.Button(row, 58, 22, "Reset", { small = true })
             row.reset:SetPoint("RIGHT", -6, 0)
-            row.reset:SetText("Reset")
             row.reset:SetScript("OnClick", function() TW.Reset(item) end)
 
-            row.apply = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-            row.apply:SetSize(64, 22)
+            row.apply = T.Button(row, 64, 22, "Apply", { small = true, primary = true })
             row.apply:SetPoint("RIGHT", row.reset, "LEFT", -6, 0)
-            row.apply:SetText("Apply")
             row.apply:SetScript("OnClick", function() TW.Apply(item) end)
 
             row:EnableMouse(true)
@@ -270,7 +246,7 @@ local function buildWindow()
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
             rowFrames[#rowFrames + 1] = row
-            y = y - 50
+            y = y - 52
         end
     end
     content:SetHeight(math.max(100, -y + 8))

@@ -334,35 +334,29 @@ end
 -- Panel
 ---------------------------------------------------------------------------
 local function build()
+    local T = FP.Theme
     panel = CreateFrame("Frame", "ForeverPlannerMerchantPanel", UIParent)
-    panel:SetSize(300, 60)
+    panel:SetSize(310, 60)
     panel:SetFrameStrata("HIGH")
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.08, 0.92)
-    local edge = panel:CreateTexture(nil, "BORDER")
-    edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-    edge:SetColorTexture(0.2, 1, 0.6, 0.8)
+    T.Backdrop(panel, T.C.BG, T.C.BORDER_MED, T.C.ACCENT)
 
     panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     panel.title:SetPoint("TOPLEFT", 10, -8)
-    panel.title:SetText("Forever Planner: restock")
+    panel.title:SetText("|cff33f29eForever Planner|r  |cff8a909erestock|r")
 
     rows = {}
     for i = 1, MAX_ROWS do
         local r = CreateFrame("Frame", nil, panel)
-        r:SetSize(280, 24)
-        r:SetPoint("TOPLEFT", 10, -26 - (i - 1) * 26)
+        r:SetSize(290, 24)
+        r:SetPoint("TOPLEFT", 10, -28 - (i - 1) * 26)
         r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.text:SetPoint("LEFT")
-        r.text:SetWidth(166)
+        r.text:SetWidth(174)
         r.text:SetJustifyH("LEFT")
         r.text:SetWordWrap(false)
         -- Choose which of this vendor's items to buy for this category.
-        r.choose = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-        r.choose:SetSize(22, 22)
-        r.choose:SetPoint("LEFT", 170, 0)
-        r.choose:SetText("v")
+        r.choose = T.Button(r, 22, 20, "v", { small = true })
+        r.choose:SetPoint("LEFT", 178, 0)
         r.choose:SetScript("OnClick", function(self)
             local o = r.button.offer
             if not o then return end
@@ -387,8 +381,7 @@ local function build()
             GameTooltip:Show()
         end)
         r.choose:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        r.button = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-        r.button:SetSize(86, 22)
+        r.button = T.Button(r, 84, 20, "", { small = true, primary = true })
         r.button:SetPoint("RIGHT")
         r.button:SetScript("OnEnter", function(self)
             if self.offer then

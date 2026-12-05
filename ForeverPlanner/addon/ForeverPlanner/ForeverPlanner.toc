@@ -12,6 +12,7 @@ libs\LibStub\LibStub.lua
 libs\LibProfessionDB\LibProfessionDB.xml
 
 Core.lua
+Theme.lua
 RecipeFixes.lua
 Items.lua
 Restock.lua

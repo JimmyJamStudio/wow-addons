@@ -210,9 +210,7 @@ local function showPopup(anchor, kind)
     if not popup then
         popup = CreateFrame("Frame", nil, win)
         popup:SetFrameStrata("FULLSCREEN_DIALOG")
-        local bg = popup:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.1, 0.1, 0.12, 0.98)
+        FP.Theme.Backdrop(popup, FP.Theme.C.POPUP_BG, FP.Theme.C.BORDER_MED, FP.Theme.C.ACCENT)
         popup.buttons = {}
     end
     if popup:IsShown() and popup.kind == kind then hidePopup(); return end
@@ -261,36 +259,17 @@ local function showPopup(anchor, kind)
 end
 
 local function build()
-    win = CreateFrame("Frame", "ForeverPlannerMacros", UIParent)
-    win:SetSize(440, 420)
-    win:SetPoint("CENTER")
-    win:SetFrameStrata("DIALOG")
-    win:SetMovable(true)
-    win:EnableMouse(true)
-    win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
-    win:SetClampedToScreen(true)
+    local T = FP.Theme
+    win = T.Window("ForeverPlannerMacros", 460, 420, "Forever Planner: macros")
     win:SetScript("OnHide", hidePopup)
-    tinsert(UISpecialFrames, "ForeverPlannerMacros")
-
-    local bg = win:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.08, 0.95)
-    local edge = win:CreateTexture(nil, "BORDER")
-    edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-    edge:SetColorTexture(0.2, 1, 0.6, 0.8)
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -12)
-    title:SetText("Forever Planner: macros")
-    local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
 
     -- Class macros
-    local y = -44
-    local h1 = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local y = -48
+    local h1 = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     h1:SetPoint("TOPLEFT", 16, y)
-    h1:SetText("Class macros")
+    h1:SetText("|cff33f29eCLASS MACROS|r")
+    local d1 = T.Divider(win, 428)
+    d1:SetPoint("TOPLEFT", 16, y - 14)
     y = y - 22
     local _, class = UnitClass("player")
     local entries = LIBRARY[class] or {}
@@ -300,21 +279,24 @@ local function build()
         none:SetText("None for your class yet.")
         y = y - 20
     end
-    for _, e in ipairs(entries) do
+    for idx, e in ipairs(entries) do
         local row = CreateFrame("Frame", nil, win)
-        row:SetSize(408, 34)
+        row:SetSize(428, 36)
         row:SetPoint("TOPLEFT", 16, y)
+        if idx % 2 == 0 then
+            local rbg = row:CreateTexture(nil, "BACKGROUND")
+            rbg:SetAllPoints()
+            rbg:SetColorTexture(1, 1, 1, 0.025)
+        end
         row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        row.title:SetPoint("TOPLEFT")
+        row.title:SetPoint("TOPLEFT", 4, -2)
         row.title:SetText(e.title)
         row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        row.desc:SetPoint("TOPLEFT", 0, -15)
-        row.desc:SetWidth(310)
+        row.desc:SetPoint("TOPLEFT", 4, -17)
+        row.desc:SetWidth(330)
         row.desc:SetJustifyH("LEFT")
-        local btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        btn:SetSize(80, 22)
-        btn:SetPoint("RIGHT")
-        btn:SetText("Install")
+        local btn = T.Button(row, 78, 22, "Install", { small = true, primary = true })
+        btn:SetPoint("RIGHT", -4, 0)
         btn:SetScript("OnClick", function() Macros.Install(e.name, e.body) end)
         btn:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -325,41 +307,28 @@ local function build()
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row.entry = e
         libRows[#libRows + 1] = row
-        y = y - 38
+        y = y - 40
     end
 
     -- Weapon swap
-    y = y - 6
-    local h2 = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    y = y - 8
+    local h2 = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     h2:SetPoint("TOPLEFT", 16, y)
-    h2:SetText("Weapon swap: two-hander <-> main hand + off hand")
+    h2:SetText("|cff33f29eWEAPON SWAP (2H <-> MH + OH)|r")
+    local d2 = T.Divider(win, 428)
+    d2:SetPoint("TOPLEFT", 16, y - 14)
     y = y - 24
     for _, def in ipairs({ { "twoH", "Two-hander" }, { "mh", "Main hand" }, { "oh", "Off hand" } }) do
         local kind, label = def[1], def[2]
-        local l = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        l:SetPoint("TOPLEFT", 16, y - 4)
+        local l = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        l:SetPoint("TOPLEFT", 16, y - 5)
         l:SetText(label)
-        local b = CreateFrame("Button", nil, win)
-        b:SetSize(270, 22)
-        b:SetPoint("TOPLEFT", 110, y)
-        local bbg = b:CreateTexture(nil, "BACKGROUND")
-        bbg:SetAllPoints()
-        bbg:SetColorTexture(1, 1, 1, 0.08)
-        local hl = b:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints()
-        hl:SetColorTexture(0.2, 1, 0.6, 0.15)
-        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.text:SetPoint("LEFT", 6, 0)
-        b.text:SetWidth(240)
-        b.text:SetJustifyH("LEFT")
-        local arrow = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        arrow:SetPoint("RIGHT", -6, 0)
-        arrow:SetText("v")
+        local b = T.Button(win, 286, 22, "", { small = true, align = "LEFT" })
+        b:SetPoint("TOPLEFT", 112, y)
+        b.text = b:GetFontString()
         b:SetScript("OnClick", function(self) showPopup(self, kind) end)
-        local clear = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-        clear:SetSize(24, 22)
+        local clear = T.Button(win, 24, 22, "x", { small = true })
         clear:SetPoint("LEFT", b, "RIGHT", 4, 0)
-        clear:SetText("x")
         clear:SetScript("OnClick", function() swapPicks()[kind] = nil; hidePopup(); Macros.Update() end)
         pickers[kind] = b
         y = y - 28
@@ -367,14 +336,12 @@ local function build()
 
     win.status = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     win.status:SetPoint("TOPLEFT", 16, y - 4)
-    win.status:SetWidth(408)
+    win.status:SetWidth(428)
     win.status:SetJustifyH("LEFT")
     win.preview = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    win.preview:SetWidth(408)
+    win.preview:SetWidth(428)
     win.preview:SetJustifyH("LEFT")
-    win.create = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-    win.create:SetSize(170, 24)
-    win.create:SetText("Create swap macro")
+    win.create = T.Button(win, 174, 24, "Create swap macro", { primary = true })
     win.create:SetScript("OnClick", function()
         local body = Macros.SwapStatus()
         if body then Macros.Install(SWAP_NAME, body) end
