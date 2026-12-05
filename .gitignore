@@ -1,7 +1,9 @@
-# Local captures and conversions (they contain character data)
+# Local captures, build outputs and conversions
 *.json
 dumps/
 SavedVariables/
+dist/
+*.zip
 
 # Python
 __pycache__/
