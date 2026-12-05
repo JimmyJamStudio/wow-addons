@@ -152,6 +152,7 @@ function UI.ShowMenu(anchor)
         { text = "Attunements",       value = function() FP.Attune.Toggle() end },
         { text = "Restock options",   value = function() UI.ToggleOptions() end },
         { text = "Class macros",      value = function() FP.Macros.Toggle() end },
+        { text = "Visual & QoL tweaks", value = function() if FP.Tweaks then FP.Tweaks.Toggle() end end },
         { text = (trackerShown and "Hide" or "Show") .. " the goal tracker",
           value = function() FP.Goals.ToggleTracker() end },
         { text = (db.counter.shown and "Hide" or "Show") .. " the restock counter",
@@ -451,14 +452,20 @@ local function buildOptions()
     close:SetPoint("TOPRIGHT", 2, 2)
 
     local macros = CreateFrame("Button", nil, options, "UIPanelButtonTemplate")
-    macros:SetSize(80, 22)
+    macros:SetSize(74, 22)
     macros:SetPoint("RIGHT", close, "LEFT", -4, 0)
     macros:SetText("Macros")
     macros:SetScript("OnClick", function() FP.Macros.Toggle() end)
 
+    local tweaks = CreateFrame("Button", nil, options, "UIPanelButtonTemplate")
+    tweaks:SetSize(74, 22)
+    tweaks:SetPoint("RIGHT", macros, "LEFT", -4, 0)
+    tweaks:SetText("Tweaks")
+    tweaks:SetScript("OnClick", function() if FP.Tweaks then FP.Tweaks.Toggle() end end)
+
     local crafting = CreateFrame("Button", nil, options, "UIPanelButtonTemplate")
-    crafting:SetSize(80, 22)
-    crafting:SetPoint("RIGHT", macros, "LEFT", -4, 0)
+    crafting:SetSize(74, 22)
+    crafting:SetPoint("RIGHT", tweaks, "LEFT", -4, 0)
     crafting:SetText("Crafting")
     crafting:SetScript("OnClick", function() FP.CraftUI.Toggle() end)
 
@@ -490,6 +497,12 @@ local function buildOptions()
         { "...and craft-goal materials",      function() return db.keep.goals end,       function(v) db.keep.goals = v; FP.Keep.Changed() end },
         { "...with a mark in my bags",        function() return db.keep.bags end,        function(v) db.keep.bags = v; FP.Keep.Changed() end },
         { "Warn and offer buyback if I sell one", function() return db.keep.warn end,    function(v) db.keep.warn = v end },
+        { "Mark quest-kill enemies",          function() return db.questMarks.on end,       function(v) db.questMarks.on = v; FP.QuestMarks.Changed() end },
+        { "...with raid icons",               function() return db.questMarks.raidIcon end, function(v) db.questMarks.raidIcon = v; FP.QuestMarks.Changed() end },
+        { "...and on-screen alerts",          function() return db.questMarks.alert end,    function(v) db.questMarks.alert = v end },
+        { "...also quest-item drops & pickups", function() return db.questMarks.drops end,  function(v) db.questMarks.drops = v; FP.QuestMarks.Changed() end },
+        { "Boss & dungeon loot reminders",    function() return db.questMarks.lootReminder ~= false end, function(v) db.questMarks.lootReminder = v; if not v then FP.QuestMarks.ClearLootReminders() end; FP.QuestMarks.Changed() end },
+        { "Ding when marking a new mob",      function() return db.questMarks.markSound ~= false end, function(v) db.questMarks.markSound = v end },
     }
     for i, t in ipairs(list) do
         local cb = checkbox(options, t[1], t[2], t[3])
@@ -509,6 +522,55 @@ local function buildOptions()
     topUp.after:SetPoint("LEFT", topUp.box, "RIGHT", 4, 0)
     topUp.after:SetText("% of \"Restock to\"  |cff9d9d9d(warnings still wait for \"Keep at least\")|r")
     options.topUp = topUp
+
+    -- "Quest mob raid icon: [Cycle]  [x] Max range  Ding every [15]s"
+    local qIcon = CreateFrame("Frame", nil, options)
+    qIcon:SetSize(596, 24)
+    qIcon.label = qIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    qIcon.label:SetPoint("LEFT", 4, 0)
+    qIcon.label:SetText("Quest icon:")
+    qIcon.btn = CreateFrame("Button", nil, qIcon, "UIPanelButtonTemplate")
+    qIcon.btn:SetSize(166, 22)
+    qIcon.btn:SetPoint("LEFT", qIcon.label, "RIGHT", 8, 0)
+    qIcon.btn:SetScript("OnClick", function(self)
+        UI.PickList(self, FP.QuestMarks.IconChoices(), function(value)
+            db.questMarks.icon = value
+            FP:Refresh()
+        end)
+    end)
+    qIcon.btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Quest mob raid icon")
+        GameTooltip:AddLine("Cycle marks several quest mobs at once (Skull, Cross, Star...) closest-first without stealing icons. Turn on enemy nameplates (V) to spot mobs automatically.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    qIcon.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    qIcon.maxRange = checkbox(qIcon, "Max range",
+        function() return db.questMarks.maxRange ~= false end,
+        function(v)
+            db.questMarks.maxRange = v
+            if v and FP.QuestMarks then FP.QuestMarks.ApplyMaxRange(true) end
+        end)
+    qIcon.maxRange:SetPoint("LEFT", qIcon.btn, "RIGHT", 10, 0)
+    qIcon.maxRange:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Max nameplate range")
+        GameTooltip:AddLine("Raises WoW's nameplateMaxDistance CVar (out of combat) so quest mobs get marked from as far away as Forever allows. See Tweaks for more console commands.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    qIcon.maxRange:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    qIcon.cdLabel = qIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    qIcon.cdLabel:SetPoint("LEFT", qIcon.maxRange.label, "RIGHT", 16, 0)
+    qIcon.cdLabel:SetText("Ding CD:")
+    qIcon.cdBox = numberBox(qIcon, 36, function(n)
+        db.questMarks.markSoundCooldown = math.max(0, math.min(n, 300))
+    end)
+    qIcon.cdBox:SetMaxLetters(3)
+    qIcon.cdBox:SetPoint("LEFT", qIcon.cdLabel, "RIGHT", 8, 0)
+    qIcon.cdUnit = qIcon:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    qIcon.cdUnit:SetPoint("LEFT", qIcon.cdBox, "RIGHT", 4, 0)
+    qIcon.cdUnit:SetText("s")
+    options.questIcon = qIcon
 
     options.hint = options:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     options.hint:SetJustifyH("LEFT")
@@ -553,7 +615,17 @@ local function updateOptions()
         cb.refresh()
     end
     local lines = math.ceil(#options.toggles / 2)
-    options:SetHeight(-(y - lines * 26) + 14)
+    local qy = y - lines * 26 - 4
+    options.questIcon:ClearAllPoints()
+    options.questIcon:SetPoint("TOPLEFT", 16, qy)
+    if FP.QuestMarks then
+        options.questIcon.btn:SetText(FP.QuestMarks.IconLabel(FP.db.questMarks.icon))
+    end
+    if options.questIcon.maxRange then options.questIcon.maxRange.refresh() end
+    if options.questIcon.cdBox and not options.questIcon.cdBox:HasFocus() then
+        options.questIcon.cdBox:SetText(tostring(FP.db.questMarks.markSoundCooldown or 15))
+    end
+    options:SetHeight(-(qy - 28) + 14)
 end
 
 function UI.ToggleOptions()

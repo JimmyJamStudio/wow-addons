@@ -119,6 +119,7 @@ Counts are client rows from wowforeverguides.com, comparing Forever 1.60.1.70862
 - Fishing zone skill requirements on Forever, and the names and locations of new fish.
 - Which reputation factions sell recipes, and at what standing. `C_TradeSkillUI` lists unlearned recipes, but not their sources.
 - Whether `IsPlayerSpell(recipeID)` reports known recipes without opening the profession window.
+- Whether `C_TooltipInfo.GetUnit(unit)` includes Blizzard's quest-objective lines on mobs in Forever 1.60.1 (if so, `QuestMarks.lua` can detect quest-drop and kill-credit mobs live without QuestieDB).
 - **Onyxia attunement, to confirm in game (noted 2026-12-02).** `Attune.lua` follows QuestieDB's Forever data, which has no Forever-specific changes for either chain. Confirm these while doing the questline (Zugzug, Horde, starts at 55):
   - **New Horde starter quest?** One search summary claimed a new level-60 Horde starter. No guide we read and nothing in QuestieDB supports it. Check what starts the chain: is Warlord's Command (4903) still from Warlord Goretooth in Kargath at 55?
   - **Seal of Ascension still the UBRS key? Probably yes.** One guide says Forever dropped it as a reward, but QuestieDB still has quests 4742/4743, and the user's reading and in-game chat (2026-12-02) say UBRS still needs the key. The add-on now treats it as needed by one player per group. Confirm at the door.

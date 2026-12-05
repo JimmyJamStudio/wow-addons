@@ -96,6 +96,13 @@ local DEFAULTS = {
     -- Items not to sell: quest turn-ins and writ orders (on), craft-goal materials,
     -- a mark in the bags, and a warning with buyback if one is sold anyway.
     keep = { on = true, goals = true, bags = true, warn = true },
+    -- Unfinished quest-kill and drop mobs: raid icons (0 = cycle Skull, Cross, Star...),
+    -- alerts, mark ding with cooldown, dungeon/boss loot reminders, and max nameplate range.
+    questMarks = {
+        on = true, raidIcon = true, alert = true, drops = true,
+        markSound = true, markSoundCooldown = 15, lootReminder = true,
+        maxRange = true, icon = 0,
+    },
     craftView = "plan",   -- crafting planner: "plan" (skill-ups) or "known" (every known recipe)
     cats = {},
     tracked = {},         -- [itemID] = { enabled, min, target }
@@ -169,8 +176,8 @@ FP.OPTIONAL = {
       with = "on-screen arrows to writ customers, trade vendors and attunement NPCs",
       without = "the game's own map pin, or coordinates in chat" },
     { name = "QuestieDB", check = function() return _G.LibQuestieDB and true end,
-      with = "where items come from (vendor, drop, craft), the full pet food list, inn detection outside cities, attunement checks",
-      without = "items marked farm, pet food checked while your pet is out, capitals only" },
+      with = "where items come from (vendor, drop, craft), the full pet food list, inn detection outside cities, attunement checks, exact quest-kill & quest-drop NPC IDs",
+      without = "items marked farm, pet food checked while your pet is out, capitals only, quest kills matched by name (no drop-mob lookup)" },
     { name = "a data broker display (Titan Panel, ChocolateBar...)", check = function() return LibStub and LibStub("LibDataBroker-1.1", true) and true end,
       with = "a Forever Planner launcher on your display bar",
       without = "use the minimap button, counter or tracker" },
@@ -186,6 +193,8 @@ local HELP = {
     "/fp favor - Merchant's Favor recipes: price, skill, Honored; your standing",
     "/fp attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/fp keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
+    "/fp marks - unfinished quest-kill enemies being marked with raid icons and alerts",
+    "/fp tweaks - recommended visual & quality-of-life console commands",
     "/fp minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/fp macros - class macros and the weapon swap builder",
     "/fp version - add-on and recipe data versions",
@@ -220,6 +229,10 @@ SlashCmdList.FOREVERPLANNER = function(msg)
         FP.Attune.Toggle()
     elseif cmd == "keep" or cmd == "dontsell" or cmd == "questitems" then
         FP.Keep.PrintList()
+    elseif cmd == "marks" or cmd == "mark" or cmd == "hunt" or cmd == "questmarks" then
+        FP.QuestMarks.Command(rest)
+    elseif cmd == "tweaks" or cmd == "tweak" or cmd == "cvars" or cmd == "console" then
+        if FP.Tweaks then FP.Tweaks.Toggle() end
     elseif cmd == "menu" then
         FP.UI.ShowMenu(UIParent)
     elseif cmd == "minimap" then
