@@ -74,7 +74,8 @@ fails(r and r[1].text:find("The Dragon's Eye") and r[1].text:find("20/20") and r
 fails(K.Reasons(2) and K.Reasons(2)[1].need == 36, "goal material kept")
 fails(K.Reasons(3) and K.Reasons(3)[1].text:find("Writ"), "writ item kept")
 fails(not K.Reasons(4), "linen not kept")
-fails(btns[1].fpKeep.shown and btns[2].fpKeep.shown and not btns[4].fpKeep, "bag marks")
+fails(K.OverlayFor(btns[1]).shown and K.OverlayFor(btns[2]).shown and not K.OverlayFor(btns[4]), "bag marks")
+fails(btns[1].fpKeep == nil and btns[2].fpKeep == nil, "never writes fields onto Blizzard bag buttons (zero taint)")
 
 -- At a vendor: sell 4 spare Thick Leather (40 left with bank >= 36): no warning.
 fire("MERCHANT_SHOW")
@@ -146,7 +147,7 @@ fails(K.Reasons(22057) and K.Reasons(22057)[1].kind == "future", "reusable Brazi
 K.Lock(11122, "Travel Gear")
 FP.db.keep.on = false
 K.Changed()
-fails(not K.Reasons(2) and not btns[2].fpKeep.shown, "off")
+fails(not K.Reasons(2) and not K.OverlayFor(btns[2]).shown, "off")
 fails(K.Reasons(11122) ~= nil, "locked item stays protected even when quest-keep is off")
 
 -- Profession tool auto-locking (Salt Shaker, Philosopher's Stone, Runed Rods, Arclight Spanner, etc.)

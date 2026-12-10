@@ -254,7 +254,7 @@ end
 ---------------------------------------------------------------------------
 -- Tooltips on writs
 ---------------------------------------------------------------------------
-local function addWritLines(tt, itemID)
+local function addWritLines(tt, itemID, doShow)
     local w = T.Writ(itemID)
     if w then
         tt:AddLine(" ")
@@ -280,7 +280,7 @@ local function addWritLines(tt, itemID)
         local rep = T.TIER_REP[w.tier]
         tt:AddLine(string.format("  %s order: %d reputation%s", T.TIER_NAME[w.tier], rep or 0,
             T.DoneToday(w) and ", |cffff6060already delivered today|r" or ""), 0.7, 0.7, 0.7)
-        tt:Show()
+        if doShow then tt:Show() end
         return
     end
     local tier = T.SealedTier(itemID)
@@ -292,7 +292,7 @@ local function addWritLines(tt, itemID)
         else
             tt:AddLine("EZGG: opens into a random Apprentice order.", 0.2, 1, 0.6, true)
         end
-        tt:Show()
+        if doShow then tt:Show() end
     end
 end
 
@@ -309,10 +309,10 @@ local function hookTooltips()
             if not (tt and tt.AddLine) then return end
             local id = d and d.id
             if not id and tt.GetItem then id = itemIDFromLink(select(2, tt:GetItem())) end
-            if id then pcall(addWritLines, tt, id) end
+            if id then pcall(addWritLines, tt, id, false) end
         end)
     elseif GameTooltip and GameTooltip.HookScript then
-        local function onSet(tt) pcall(addWritLines, tt, itemIDFromLink(select(2, tt:GetItem()))) end
+        local function onSet(tt) pcall(addWritLines, tt, itemIDFromLink(select(2, tt:GetItem())), true) end
         GameTooltip:HookScript("OnTooltipSetItem", onSet)
         if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", onSet) end
     end

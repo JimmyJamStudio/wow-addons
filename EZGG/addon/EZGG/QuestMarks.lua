@@ -1869,7 +1869,7 @@ end
 ---------------------------------------------------------------------------
 -- Unit tooltip: show which unfinished quest needs this mob
 ---------------------------------------------------------------------------
-local function addUnitLines(tt, unit, guid)
+local function addUnitLines(tt, unit, guid, doShow)
     if not cfg().on then return end
     if unit and not isValidMobUnit(unit) then return end
     guid = safeString(guid or (unit and UnitGUID and UnitGUID(unit)))
@@ -1881,7 +1881,7 @@ local function addUnitLines(tt, unit, guid)
     if hits[1] and hits[1].mechanic then
         tt:AddLine("EZGG: " .. (hits[1].title or "Dungeon Mechanic"), 1, 0.70, 0.18)
         tt:AddLine("  Kill & loot " .. (hits[1].label or "key item") .. "!", 0.2, 1, 0.6)
-        tt:Show()
+        if doShow then tt:Show() end
         return
     end
     tt:AddLine("EZGG: quest kill", 0.2, 1, 0.6)
@@ -1890,7 +1890,7 @@ local function addUnitLines(tt, unit, guid)
         local kind = h.drop and " [drop]" or ""
         tt:AddLine("  " .. h.title .. prog .. kind, 1, 0.82, 0.5)
     end
-    tt:Show()
+    if doShow then tt:Show() end
 end
 
 ---------------------------------------------------------------------------
@@ -2000,7 +2000,7 @@ FP:On("PLAYER_LOGIN", function()
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt, d)
             if not (tt and tt.AddLine) then return end
             local unit = tt.GetUnit and select(2, tt:GetUnit())
-            pcall(addUnitLines, tt, unit, d and d.guid)
+            pcall(addUnitLines, tt, unit, d and d.guid, false)
         end)
         if Enum.TooltipDataType.Object then
             TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Object, function(tt, d)
@@ -2010,7 +2010,7 @@ FP:On("PLAYER_LOGIN", function()
     elseif GameTooltip and GameTooltip.HookScript then
         GameTooltip:HookScript("OnTooltipSetUnit", function(tt)
             local unit = tt.GetUnit and select(2, tt:GetUnit())
-            if unit then pcall(addUnitLines, tt, unit) end
+            if unit then pcall(addUnitLines, tt, unit, nil, true) end
         end)
     end
     if GameTooltip and GameTooltip.HookScript then

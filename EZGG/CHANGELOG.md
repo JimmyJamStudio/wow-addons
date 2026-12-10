@@ -2,6 +2,11 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.3] - 2026-12-10
+
+### Fixed
+- **Zero-Taint Bag Overlays (`UseContainerItem` fix):** Moved bag padlock and quest-keep badges off Blizzard's secure `ContainerFrameItemButton` frames onto an external EZGG overlay host tracked in a weak table, and removed redundant `tt:Show()` calls inside `TooltipDataProcessor.AddTooltipPostCall` (`Keep.lua`, `Trade.lua`, `QuestMarks.lua`), fixing an `[ADDON_ACTION_FORBIDDEN] UseContainerItem()` taint block when right-clicking consumables in Combined Bags.
+
 ## [0.3.2] - 2026-12-10
 
 ### Added

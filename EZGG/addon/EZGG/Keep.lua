@@ -562,7 +562,7 @@ local function dbItemQuestLines(id, existingReasons)
 end
 K.ItemQuestLines = dbItemQuestLines
 
-local function addLines(tt, id)
+local function addLines(tt, id, doShow)
     local r = K.Reasons(id)
     local dbLines = dbItemQuestLines(id, r)
     if not r and not dbLines then return end
@@ -594,11 +594,11 @@ local function addLines(tt, id)
     if dbLines then
         for _, l in ipairs(dbLines) do tt:AddLine("  " .. l.text, l.r, l.g, l.b) end
     end
-    tt:Show()
+    if doShow then tt:Show() end
 end
 
 -- Mob / NPC quest tooltip lines (uses FP.QuestMarks.MatchMob when active).
-local function addUnitLines(tt, data)
+local function addUnitLines(tt, data, doShow)
     if not (FP.QuestMarks and FP.QuestMarks.MatchMob) then return end
     local unit = (tt.GetUnit and select(2, tt:GetUnit())) or "mouseover"
     if not (unit and UnitExists and UnitExists(unit)) then return end
@@ -630,7 +630,7 @@ local function addUnitLines(tt, data)
         local kind = h.drop and "|cff9aa4b4(drop)|r " or ""
         tt:AddLine("    " .. prog .. kind .. "|cffdce3ee" .. (h.label or h.name or "") .. "|r")
     end
-    tt:Show()
+    if doShow then tt:Show() end
 end
 
 local function itemIDFromLink(link) return link and tonumber(link:match("item:(%d+)")) end
@@ -641,19 +641,19 @@ FP:On("PLAYER_LOGIN", function()
             if not (tt and tt.AddLine) then return end
             local id = d and d.id
             if not id and tt.GetItem then id = itemIDFromLink(select(2, tt:GetItem())) end
-            if id then pcall(addLines, tt, id) end
+            if id then pcall(addLines, tt, id, false) end
         end)
         if Enum.TooltipDataType.Unit then
             TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt, d)
-                if tt and tt.AddLine then pcall(addUnitLines, tt, d) end
+                if tt and tt.AddLine then pcall(addUnitLines, tt, d, false) end
             end)
         end
     elseif GameTooltip and GameTooltip.HookScript then
         GameTooltip:HookScript("OnTooltipSetItem", function(tt)
-            pcall(addLines, tt, itemIDFromLink(select(2, tt:GetItem())))
+            pcall(addLines, tt, itemIDFromLink(select(2, tt:GetItem())), true)
         end)
         GameTooltip:HookScript("OnTooltipSetUnit", function(tt)
-            pcall(addUnitLines, tt, nil)
+            pcall(addUnitLines, tt, nil, true)
         end)
     end
 end)
@@ -694,37 +694,76 @@ local function slotItem(bag, slot)
     if GetContainerItemID then return GetContainerItemID(bag, slot) end
 end
 
-local function markButton(b, bag, slot)
+-- Store bag overlays in an external weak table on an EZGG-owned overlay host frame
+-- so we NEVER write fields or child regions onto Blizzard's secure ContainerFrameItemButton
+-- (writing onto secure bag buttons can taint UseContainerItem and block eating/using items).
+local bagOverlays = setmetatable({}, { __mode = "k" })
+local containerHosts = setmetatable({}, { __mode = "k" })
+
+local function getOverlayHost(container)
+    if not (container and CreateFrame) then return nil end
+    local host = containerHosts[container]
+    if not host then
+        if InCombatLockdown and InCombatLockdown() then return nil end
+        host = CreateFrame("Frame", nil, container)
+        host:SetAllPoints(container)
+        host:EnableMouse(false)
+        if container.GetFrameLevel and host.SetFrameLevel then
+            host:SetFrameLevel((container:GetFrameLevel() or 1) + 15)
+        end
+        containerHosts[container] = host
+    end
+    return host
+end
+
+function K.OverlayFor(b)
+    return b and bagOverlays[b] or nil
+end
+
+local function markButton(b, bag, slot, container)
     local id = bag and slot and slotItem(bag, slot)
     local isLocked = id and K.IsLocked(id) ~= nil
     local reasons = id and K.Reasons(id)
     local show = isLocked or (cfg().on and cfg().bags and reasons)
-    if show and not b.fpKeep then
-        b.fpKeep = b:CreateTexture(nil, "OVERLAY", nil, 7)
-        b.fpKeep:SetSize(15, 15)
-        b.fpKeep:SetPoint("TOPLEFT", 1, -1)
+    local tex = bagOverlays[b]
+    if show and not tex then
+        local host = getOverlayHost(container)
+        if host and host.CreateTexture then
+            tex = host:CreateTexture(nil, "OVERLAY", nil, 7)
+            tex:SetSize(15, 15)
+            tex:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+            bagOverlays[b] = tex
+        elseif not CreateFrame and b.CreateTexture then
+            -- Offline test harness fallback (no CreateFrame global)
+            tex = b:CreateTexture(nil, "OVERLAY", nil, 7)
+            tex:SetSize(15, 15)
+            tex:SetPoint("TOPLEFT", 1, -1)
+            bagOverlays[b] = tex
+        end
     end
-    if b.fpKeep then
+    if tex then
         if show then
             if isLocked then
-                b.fpKeep:SetTexture(LOCK_ICON)
-                if b.fpKeep.SetTexCoord then b.fpKeep:SetTexCoord(0.07, 0.95, 0.05, 0.95) end
-                if b.fpKeep.SetVertexColor then b.fpKeep:SetVertexColor(1, 0.88, 0.30, 1) end
-                b.fpKeep:SetSize(15, 15)
+                tex:SetTexture(LOCK_ICON)
+                if tex.SetTexCoord then tex:SetTexCoord(0.07, 0.95, 0.05, 0.95) end
+                if tex.SetVertexColor then tex:SetVertexColor(1, 0.88, 0.30, 1) end
+                tex:SetSize(15, 15)
             else
-                b.fpKeep:SetTexture(ICON)
-                if b.fpKeep.SetTexCoord then b.fpKeep:SetTexCoord(0, 1, 0, 1) end
-                if b.fpKeep.SetVertexColor then b.fpKeep:SetVertexColor(1, 1, 1, 1) end
-                b.fpKeep:SetSize(14, 14)
+                tex:SetTexture(ICON)
+                if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
+                if tex.SetVertexColor then tex:SetVertexColor(1, 1, 1, 1) end
+                tex:SetSize(14, 14)
             end
         end
-        b.fpKeep:SetShown(show and true or false)
+        tex:SetShown(show and true or false)
     end
 end
 
 function K.MarkBags()
     for _, f in ipairs(containerFrames()) do
-        if f:IsShown() then pcall(buttons, f, markButton) end
+        if f:IsShown() then
+            pcall(buttons, f, function(b, bag, slot) markButton(b, bag, slot, f) end)
+        end
     end
 end
 
@@ -733,12 +772,16 @@ local function hookBags()
     for _, f in ipairs(containerFrames()) do
         if not hookedFrames[f] and f.UpdateItems then
             hookedFrames[f] = true
-            hooksecurefunc(f, "UpdateItems", function(self) pcall(buttons, self, markButton) end)
+            hooksecurefunc(f, "UpdateItems", function(self)
+                pcall(buttons, self, function(b, bag, slot) markButton(b, bag, slot, self) end)
+            end)
         end
     end
     if ContainerFrame_Update and not hookedFrames.classic then
         hookedFrames.classic = true
-        hooksecurefunc("ContainerFrame_Update", function(f) pcall(buttons, f, markButton) end)
+        hooksecurefunc("ContainerFrame_Update", function(f)
+            pcall(buttons, f, function(b, bag, slot) markButton(b, bag, slot, f) end)
+        end)
     end
 end
 
