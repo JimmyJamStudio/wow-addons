@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: EZGG Website & Guide
+    url: https://jimmyjamstudio.com/ezgg/
+    about: Full feature overview, install guide, and slash command reference.
+  - name: CurseForge Page
+    url: https://www.curseforge.com/wow/addons/ezgg
+    about: Download EZGG and leave comments on CurseForge.
+  - name: Email Jimmy Jam Studio
+    url: mailto:hello@jimmyjamstudio.com
+    about: Reach out directly via email (hello@jimmyjamstudio.com).

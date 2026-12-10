@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a bug, Lua error, or UI glitch in EZGG
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: EZGG Version
+      placeholder: "e.g. 0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Character / Zone / Situation
+      placeholder: "e.g. Lv 60 Horde Hunter, Auction House / BRD / in combat"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Tell us what you clicked or did, and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Lua Error / BugSack Trace & /ezgg selftest (if any)
+      description: Paste any error from BugSack (or `/console scriptErrors 1`) and `/ezgg selftest` output here.
+      render: text

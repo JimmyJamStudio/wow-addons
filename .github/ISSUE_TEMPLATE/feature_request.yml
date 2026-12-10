@@ -1,0 +1,17 @@
+name: Feature Request / Forever Quest Addition
+description: Suggest a new feature, QoL tweak, or missing WoW: Forever quest/secret
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like EZGG to do?
+      description: Describe the feature, dungeon/quest, secret, or QoL improvement.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Extra Details (optional)
+      description: Quest IDs, NPC names, screenshots, or examples from other addons.
