@@ -437,7 +437,7 @@ local function buildWindow()
     hdr.meta:SetJustifyH("LEFT")
     hdr.meta:SetWordWrap(false)
 
-    hdr.watchBtn = T.Button(hdr, 84, 22, "★ Watch", { small = true })
+    hdr.watchBtn = T.Button(hdr, 84, 22, "Watch", { small = true })
     hdr.watchBtn:SetPoint("TOPRIGHT", -10, -10)
     hdr.watchBtn:SetScript("OnClick", function()
         if selectedID then M().ToggleWatched(selectedID) end
@@ -672,7 +672,7 @@ function UI.Update()
 
         r.icon:SetTexture(a.icon or 134400)
         local qCol = QUALITY_HEX[a.quality] or "|cffffffff"
-        local star = a.watched and "|cffffd240★ |r" or ""
+        local star = a.watched and "|cffffd240* |r" or ""
         r.title:SetText(star .. qCol .. a.name .. "|r")
 
         local subStr = string.format("Vol %d · %dd hist", a.volNow, a.days)
@@ -755,20 +755,20 @@ function UI.Update()
 
     local isW = Mk.IsWatched(sel.id)
     win.hdr.watchBtn:Show()
-    win.hdr.watchBtn:SetText(isW and "★ Watched" or "☆ Watch")
+    win.hdr.watchBtn:SetText(isW and "Watching" or "+ Watch")
     win.hdr.watchBtn:SetActive(isW)
     if win.hdr.shopBtn then win.hdr.shopBtn:Show() end
 
     if sel.signal == "BUY" then
-        win.hdr.signalBadge:SetText(string.format("|cff33f29e● BUY LOW (%d%% vs avg)|r", sel.pctVsAvg))
+        win.hdr.signalBadge:SetText(string.format("|cff33f29eBUY LOW (%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "SELL" then
-        win.hdr.signalBadge:SetText(string.format("|cffffd240▲ SELL HIGH (+%d%% vs avg)|r", sel.pctVsAvg))
+        win.hdr.signalBadge:SetText(string.format("|cffffd240SELL HIGH (+%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "LOW_SUPPLY" then
-        win.hdr.signalBadge:SetText("|cff6bb0ff◆ LOW SUPPLY|r")
+        win.hdr.signalBadge:SetText("|cff6bb0ffLOW SUPPLY|r")
     elseif sel.signal == "NEW" then
-        win.hdr.signalBadge:SetText("|cff8a909e○ BASELINE (1d)|r")
+        win.hdr.signalBadge:SetText("|cff8a909eBASELINE (1d)|r")
     else
-        win.hdr.signalBadge:SetText(string.format("|cff9aa4b4● FAIR (%s%d%%)|r", sel.pctVsAvg >= 0 and "+" or "", sel.pctVsAvg))
+        win.hdr.signalBadge:SetText(string.format("|cff9aa4b4FAIR (%s%d%%)|r", sel.pctVsAvg >= 0 and "+" or "", sel.pctVsAvg))
     end
 
     win.kpiMin.val:SetText(Mk.FormatGold(sel.curMin))
@@ -778,9 +778,9 @@ function UI.Update()
 
     renderChart(win.canvas, sel)
 
-    local trendBadge = (sel.trend == "UP" and "|cff33f29e↗ Trending UP|r")
-        or (sel.trend == "DOWN" and "|cffff6b6b↘ Trending DOWN|r")
-        or "|cff8a909e→ Steady|r"
+    local trendBadge = (sel.trend == "UP" and "|cff33f29eTrending UP|r")
+        or (sel.trend == "DOWN" and "|cffff6b6bTrending DOWN|r")
+        or "|cff8a909eSteady|r"
     win.insight.hdr:SetText("|cff33f29eMARKET INSIGHT|r  ·  " .. trendBadge)
     win.insight.body:SetText(sel.advice or "")
     win.insight.sub:SetText("Live EZGG Market prices automatically feed your Crafting Goals, Shopping List, and Item Tooltips.")
@@ -969,7 +969,7 @@ local function ensureShopDrawer()
     end)
     d.nextBtn = nextBtn
 
-    local resetBtn = T.Button(d, 78, 24, "Reset ✓", { small = true })
+    local resetBtn = T.Button(d, 78, 24, "Reset", { small = true })
     resetBtn:SetPoint("BOTTOMRIGHT", -10, 10)
     resetBtn:SetScript("OnClick", function()
         M().ResetShopBought()
@@ -1039,7 +1039,7 @@ function UI.UpdateShopping()
 
         local tag
         if item.done then
-            tag = "|cff33f29e✓ Bought (in mail)|r"
+            tag = "|cff33f29eBought (in mail)|r"
         elseif item.source == "craft" then
             tag = item.bank > 0
                 and string.format("|cff6bb0ffCraft|r · |cffffd240%d in bank|r", item.bank)
@@ -1050,7 +1050,7 @@ function UI.UpdateShopping()
         r.sub:SetText(tag)
 
         if item.done then
-            r.qty:SetText("|cff33f29e✓ " .. item.need .. "|r")
+            r.qty:SetText("|cff33f29eOK " .. item.need .. "|r")
             r.cost:SetText("")
         else
             r.qty:SetText("|cffffd240x" .. item.remain .. "|r")
@@ -1072,7 +1072,7 @@ function UI.UpdateShopping()
             r.actBtn.txt:SetText("|cff8a909ex|r")
             r.actBtn:SetScript("OnClick", function() Mk.RemoveShopItem(itemRef.key) end)
         else
-            r.actBtn.txt:SetText(item.done and "|cff33f29e✓|r" or "|cff7c8594✓|r")
+            r.actBtn.txt:SetText(item.done and "|cff33f29eOK|r" or "|cff7c8594ok|r")
             r.actBtn:SetScript("OnClick", function()
                 if itemRef.done then
                     Mk.MarkShopBought(itemRef.key, -(itemRef.bought or 0))

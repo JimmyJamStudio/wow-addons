@@ -121,6 +121,15 @@ EZGG runs **100% standalone**, and still plays nicely if you also run:
 
 ---
 
+## Bug Reports, Feedback & Links
+Found a bug, have a feature idea, or want a WoW: Forever quest/secret added?
+- **Website & Guide:** https://jimmyjamstudio.com/ezgg/
+- **GitHub Issues:** https://github.com/JimmyJamStudio/wow-addons/issues *(attach any BugSack/Lua error + `/ezgg selftest` output if you have it!)*
+- **Email:** hello@jimmyjamstudio.com
+- Or drop a comment right here on CurseForge!
+
+---
+
 ## Credits & Community Acknowledgements
 EZGG is built from scratch in Lua for **WoW: Forever**, and stands on the shoulders of an incredible Classic WoW addon community. Huge credit and thanks to the authors & projects whose ideas and open-source libraries inspired or support EZGG:
 

@@ -70,6 +70,15 @@ pwsh -NoProfile -File EZGG\tools\package.ps1
 luajit EZGG\tools\ui-sim.lua EZGG\addon\EZGG EZGG\dist\previews\dump.json
 ```
 
+## Bug Reports, Feedback & Links
+
+- **Website & Guide:** https://jimmyjamstudio.com/ezgg/
+- **CurseForge:** https://www.curseforge.com/wow/addons/ezgg
+- **GitHub Issues:** https://github.com/JimmyJamStudio/wow-addons/issues
+- **Email:** hello@jimmyjamstudio.com
+
+---
+
 ## License, Credits & Acknowledgements
 
 - **EZGG** — MIT License (see [LICENSE](LICENSE)).
