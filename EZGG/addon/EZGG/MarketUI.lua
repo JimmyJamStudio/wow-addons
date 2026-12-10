@@ -933,7 +933,7 @@ local function ensureShopDrawer()
 
     local listBox = CreateFrame("Frame", nil, d)
     listBox:SetPoint("TOPLEFT", 10, -84)
-    listBox:SetPoint("BOTTOMRIGHT", -10, 42)
+    listBox:SetPoint("BOTTOMRIGHT", -10, 74)
     T.Backdrop(listBox, { 0.04, 0.05, 0.08, 0.72 }, T.C.BORDER, nil, { noShadow = true })
 
     local scroll = CreateFrame("ScrollFrame", "EZGGShopScroll", listBox, "UIPanelScrollFrameTemplate")
@@ -941,7 +941,7 @@ local function ensureShopDrawer()
     scroll:SetPoint("BOTTOMRIGHT", -20, 4)
     T.StyleScrollBar(scroll)
     local body = CreateFrame("Frame", nil, scroll)
-    body:SetSize(SHOP_W - 44, 340)
+    body:SetSize(SHOP_W - 44, 300)
     scroll:SetScrollChild(body)
     d.scroll = scroll
     d.body = body
@@ -950,10 +950,19 @@ local function ensureShopDrawer()
     d.emptyFs:SetPoint("CENTER", scroll, "CENTER", 0, 12)
     d.emptyFs:SetWidth(SHOP_W - 44)
     d.emptyFs:SetJustifyH("CENTER")
-    d.emptyFs:SetText("No missing crafting mats or custom items yet.\n\nQueue recipes in |cff33f29eCrafting|r or add items above — click any row to jump straight to it on the AH with exact quantity pre-filled!")
+    d.emptyFs:SetText("No missing crafting mats or custom items yet.\n\nQueue recipes in |cff33f29eCrafting|r or add items above — click any row to search and buy directly!")
+
+    -- Direct 2-click Quick Buy button for the selected commodity (Start -> Confirm!)
+    local buyBtn = T.Button(d, SHOP_W - 20, 24, "Click any item to search & buy", { small = true, primary = true })
+    buyBtn:SetPoint("BOTTOMLEFT", 10, 40)
+    buyBtn:SetEnabled(false)
+    buyBtn:SetScript("OnClick", function()
+        M().ExecuteQuickBuyClick()
+    end)
+    d.buyBtn = buyBtn
 
     -- Bottom action row: Next Item -> + Reset checks
-    local nextBtn = T.Button(d, 162, 24, "Next Item ->", { small = true, primary = true })
+    local nextBtn = T.Button(d, 162, 24, "Next Item ->", { small = true })
     nextBtn:SetPoint("BOTTOMLEFT", 10, 10)
     nextBtn:SetScript("OnClick", function()
         local rows = M().ShoppingItems()
@@ -998,6 +1007,32 @@ function UI.UpdateShopping()
 
     if not (shopDrawer and shopDrawer:IsShown()) then return end
 
+    -- Sync Quick Buy button state (idle -> searching -> Buy xN -> CONFIRM xN!)
+    if shopDrawer.buyBtn and Mk.QuickBuyState then
+        local qb = Mk.QuickBuyState()
+        shopDrawer.buyBtn:SetWarning(false)
+        if qb.stage == "confirm" and qb.buyQty > 0 then
+            shopDrawer.buyBtn:SetEnabled(true)
+            shopDrawer.buyBtn:SetWarning(true)
+            shopDrawer.buyBtn:SetText(string.format("CONFIRM x%d (%s)", qb.buyQty, Mk.FormatGold(qb.totalPrice, true)))
+        elseif qb.stage == "locking" then
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("Locking live price...")
+        elseif qb.stage == "ready" and qb.buyQty > 0 then
+            shopDrawer.buyBtn:SetEnabled(true)
+            shopDrawer.buyBtn:SetText(string.format("Buy x%d (%s)", qb.buyQty, Mk.FormatGold(qb.totalPrice, true)))
+        elseif qb.stage == "ready" then
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("None listed on AH right now")
+        elseif qb.stage == "searching" then
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("Searching AH...")
+        else
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("Click an item above to Buy")
+        end
+    end
+
     if #rows == 0 then
         shopDrawer.summary:SetText("All caught up — add crafts or custom items.")
         shopDrawer.emptyFs:Show()
@@ -1007,9 +1042,14 @@ function UI.UpdateShopping()
     end
 
     shopDrawer.emptyFs:Hide()
-    local estTxt = totalCost > 0 and ("  ·  Est: " .. Mk.FormatGold(totalCost, true)) or ""
-    shopDrawer.summary:SetText(string.format("%d item%s left to buy%s",
-        remainCount, remainCount == 1 and "" or "s", estTxt))
+    local goalSum = Mk.ActiveCraftGoalSummary and Mk.ActiveCraftGoalSummary()
+    local estTxt = totalCost > 0 and ("  ·  AH Est: " .. Mk.FormatGold(totalCost, true)) or ""
+    if goalSum then
+        shopDrawer.summary:SetText("|cff6bb0ff" .. goalSum .. "|r" .. estTxt)
+    else
+        shopDrawer.summary:SetText(string.format("%d item%s left to buy%s",
+            remainCount, remainCount == 1 and "" or "s", estTxt))
+    end
     shopDrawer.nextBtn:SetEnabled(remainCount > 0)
     shopDrawer.nextBtn:SetText(remainCount > 0 and ("Next Item -> (" .. remainCount .. ")") or "All Bought!")
 
@@ -1040,6 +1080,8 @@ function UI.UpdateShopping()
         local tag
         if item.done then
             tag = "|cff33f29eBought (in mail)|r"
+        elseif item.isVendor then
+            tag = "|cff8a909eVendor item|r · or click for AH"
         elseif item.source == "craft" then
             tag = item.bank > 0
                 and string.format("|cff6bb0ffCraft|r · |cffffd240%d in bank|r", item.bank)

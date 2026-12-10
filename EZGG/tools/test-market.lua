@@ -228,8 +228,9 @@ FP.Goals = {
 }
 M.AddShopItem("Major Mana Potion", 5, 13444)
 local sRows, sRemain, sEst = M.ShoppingItems()
-fails(#sRows == 3 and sRemain == 3, "ShoppingItems merges 2 non-vendor Craft mats + 1 Custom item (skips vendor)")
-fails(sEst == (420000 * 2 + 8500 * 6), "ShoppingItems estimates total gold cost from live Market prices")
+fails(#sRows == 4 and sRemain == 4, "ShoppingItems includes all Craft mats (AH first, vendor underneath) + Custom items")
+fails(sRows[4] and sRows[4].id == 18256 and sRows[4].isVendor == true, "Vendor-tagged craft mat sorts cleanly after AH/custom items")
+fails(sEst == (420000 * 2 + 8500 * 6), "ShoppingItems estimates AH gold cost from non-vendor live Market prices")
 
 -- Open docked Shopping List drawer and click a crafting mat -> jumps AH to item & prefills exact qty!
 local selectedItemKey, prefilledQty = nil, nil
@@ -252,22 +253,39 @@ _G.hooksecurefunc = function(tbl, fnName, cb)
         cb(...)
     end
 end
-_G.C_AuctionHouse.ConfirmCommoditiesPurchase = function() end
+-- Simulate live commodity results arriving -> Quick Buy quotes exact total, Start -> Price Updated -> Confirm buys!
+local startBuyCalls, confirmBuyCalls = 0, 0
+_G.C_AuctionHouse.GetNumCommoditySearchResults = function(id) return id == 13468 and 2 or 0 end
+_G.C_AuctionHouse.GetCommoditySearchResultsQuantity = function(id) return id == 13468 and 5 or 0 end
+_G.C_AuctionHouse.GetCommoditySearchResultInfo = function(id, idx)
+    if id == 13468 and idx == 1 then return { unitPrice = 400000, quantity = 1 } end
+    if id == 13468 and idx == 2 then return { unitPrice = 420000, quantity = 4 } end
+end
+_G.C_AuctionHouse.StartCommoditiesPurchase = function() startBuyCalls = startBuyCalls + 1 end
+_G.C_AuctionHouse.ConfirmCommoditiesPurchase = function() confirmBuyCalls = confirmBuyCalls + 1 end
 
 fire("AUCTION_HOUSE_SHOW")
 fails(_G.EZGGShopDrawer and _G.EZGGShopDrawer:IsShown(), "Shopping Drawer auto-opens on AH show when items are needed")
-fails(dock.shopBtn and dock.shopBtn:GetText() == "Shop (3)", "Dock Shop pill shows live remaining count: Shop (3)")
+fails(dock.shopBtn and dock.shopBtn:GetText() == "Shop (4)", "Dock Shop pill shows live remaining count: Shop (4)")
 
--- Click "Next Item ->" -> jumps AH to Black Lotus (highest est cost) & prefills qty=2!
+-- Click "Next Item ->" -> jumps AH to Black Lotus, prefills qty=2, AND quotes 40g + 42g = 82g on Quick Buy!
 _G.EZGGShopDrawer.nextBtn._scripts.OnClick(_G.EZGGShopDrawer.nextBtn)
 fails(selectedItemKey and selectedItemKey.itemID == 13468, "1-click Next Item jumps AuctionHouseFrame straight to Black Lotus")
 fails(prefilledQty == 2, "1-click automatically prefills exact remaining quantity (2) into Blizzard's Commodity Buy box!")
+fails(M.QuickBuyState().stage == "ready" and M.QuickBuyState().totalPrice == 820000,
+    "Quick Buy quotes exact multi-lot total (40g + 42g = 82g) for 2 Black Lotus")
 
--- Simulate player clicking Blizzard's Buy button -> ConfirmCommoditiesPurchase + COMMODITY_PURCHASE_SUCCEEDED!
-_G.C_AuctionHouse.ConfirmCommoditiesPurchase(13468, 2)
+-- Click Quick Buy ("Buy x2") -> StartCommoditiesPurchase -> COMMODITY_PRICE_UPDATED -> Click CONFIRM -> Purchased!
+_G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
+fails(startBuyCalls == 1 and M.QuickBuyState().stage == "locking", "Quick Buy click 1 locks live price via StartCommoditiesPurchase")
+fire("COMMODITY_PRICE_UPDATED", 410000, 820000)
+fails(M.QuickBuyState().stage == "confirm" and _G.EZGGShopDrawer.buyBtn:GetText():find("CONFIRM x2", 1, true),
+    "Price lock flips Quick Buy button to glowing gold CONFIRM x2")
+_G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
+fails(confirmBuyCalls == 1, "Quick Buy click 2 calls ConfirmCommoditiesPurchase")
 fire("COMMODITY_PURCHASE_SUCCEEDED")
 local _, sRemainAfter = M.ShoppingItems()
-fails(sRemainAfter == 2, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 2 items remaining!")
-fails(dock.shopBtn:GetText() == "Shop (2)", "Dock Shop pill immediately updates to Shop (2)")
+fails(sRemainAfter == 3, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 3 items remaining!")
+fails(dock.shopBtn:GetText() == "Shop (3)", "Dock Shop pill immediately updates to Shop (3)")
 
 print("OK market")

@@ -1,6 +1,17 @@
-# ChangeAndlog
+# Changelog
 
 All notable changes to **EZGG** are documented in this file.
+
+## [0.3.2] - 2026-12-10
+
+### Added
+- **Profession Cooldown Pop-Up Bar & Bank Reminders:** Smart bank-aware alerts for Leatherworking (**Salt Shaker / Refined Deeprock Salt**), Tailoring (**Mooncloth**), and Alchemy (**Transmutes**, including Forever's *Transmute: Legionite* & *Alchemist's Stone*). Notifies you what's missing or sitting in your bank (including right when you open your bank!), and pops up a floating **1-click Craft button** (supporting multiple professions side-by-side) as soon as all items are in your bags — then vanishes cleanly once crafted.
+- **Auto-Locked Profession Tools & Crisp Gold Padlock Icon:** Automatically protects essential tools for your known professions (**Salt Shaker**, **Philosopher's / Alchemist's Stone**, **Arclight Spanner**, **Gyromatic Micro-Adjustor**, **Blacksmith Hammers**, **Mining Pick**, **Skinning Knives**, **Runed Enchanting Rods**, **Flint and Tinder**, and **Fishing Poles**) against accidental deletion and vendoring, with a crisp standalone gold padlock badge on bags and 1-click unlock override in **Gear & Macros → Locked Items** (or `/ezgg unlock [item]`).
+- **AH Shopping Drawer Direct 2-Click Quick Buy & Auto-Populated Craft Goals:** Your active Craft Goals (e.g. *Blue Suede Shoes x5*) now auto-populate directly into the docked AH Shopping Drawer with all missing reagents, plus a direct **`Buy xN` → `CONFIRM xN`** Quick Buy flow using `C_AuctionHouse.StartCommoditiesPurchase` / `ConfirmCommoditiesPurchase` that checks items off immediately (`Bought (in mail)`).
+- **Details-Style Tooltips, Outlined Typography & 2-Line Waypoint Arrow:** Upgraded Minimap and Quick Potion Bar tooltips to clean aligned cards, added crisp outlined titles, tab/button shadows, and warm amber-gold section pips across the Hub, and split long `"Quest: NPC"` waypoint labels into 2 clean lines (bold gold **NPC name** on line 1, **Quest name** on line 2, zero truncation).
+
+### Fixed
+- **Trade Mat Source Classification:** Fixed `Crafting.ReagentSource` misclassifying high-demand farm/AH mats (like *Rugged Leather*) as `"vendor"` when 1–2 obscure limited-stock NPCs sell a single unit; vendor-only items now sort cleanly below AH mats in the Shopping Drawer.
 
 ## [0.3.1] - 2026-12-10
 

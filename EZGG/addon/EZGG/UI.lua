@@ -1,4 +1,4 @@
--- EZGG: HUD counter, popup menu, and options window
+--Ooo awesome! and the Arrow looks good! Maybe the Text could bem ore of the actual target instead of the quest name EZGG: HUD counter, popup menu, and options window
 local _, FP = ...
 local UI = {}
 FP.UI = UI
@@ -346,6 +346,8 @@ local function buildMinimap()
     mini:SetScript("OnClick", function(self, btn)
         if btn == "RightButton" then
             UI.ShowMenu(self)
+        elseif IsShiftKeyDown and IsShiftKeyDown() and FP.Layout and FP.Layout.ToggleMove then
+            FP.Layout.ToggleMove()
         else
             UI.ToggleHub()
         end
@@ -362,8 +364,49 @@ local function buildMinimap()
     mini:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     mini:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("|cff33f29eEZGG|r  |cff8a909ev" .. tostring(FP.version or "0.3.1") .. "|r")
-        GameTooltip:AddLine("Left-click: Open EZGG Hub  ·  Right-click: Quick menu  ·  Drag: Move.", 0.78, 0.84, 0.90)
+        local logoTag = "|T" .. LOGO_TEX .. ":16:16:0:0:64:64:6:58:6:58|t "
+        GameTooltip:AddDoubleLine(
+            logoTag .. "|cff33f29eEZGG|r",
+            "|cffffd240v" .. tostring(FP.version or "0.3.1") .. "|r"
+        )
+        GameTooltip:AddLine("All-in-One WoW: Forever Companion", 0.64, 0.70, 0.80)
+        GameTooltip:AddLine(" ")
+
+        -- Live Quick Status Snapshot (Details-style scannable aligned columns)
+        if C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
+            local okQ, _, numQuests = pcall(C_QuestLog.GetNumQuestLogEntries)
+            if okQ and type(numQuests) == "number" then
+                local qCol = (numQuests >= 38 and "|cffff6b6b") or (numQuests >= 33 and "|cffffd240") or "|cff33f29e"
+                GameTooltip:AddDoubleLine("|cffffa834Quest Log:|r", qCol .. numQuests .. "|r |cff8a909e/ 40|r")
+            end
+        end
+        local trSlots = 0
+        if FP.db and FP.db.travel and FP.db.travel.slots then
+            for _, v in pairs(FP.db.travel.slots) do if v then trSlots = trSlots + 1 end end
+        end
+        if trSlots > 0 then
+            local isTrav = FP.Travel and FP.Travel.IsActive and FP.Travel.IsActive()
+            GameTooltip:AddDoubleLine("|cffffa834Travel Gear:|r",
+                isTrav and "|cffffd240Active (Mounted)|r" or ("|cff33f29eReady|r |cff8a909e(" .. trSlots .. " slots)|r"))
+        end
+        if FP.Market and FP.Market.CountItems then
+            local cnt = FP.Market.CountItems()
+            if cnt and cnt > 0 then
+                local rdb = FP.Market.DB and FP.Market.DB()
+                local age = (rdb and rdb.lastFullScan and rdb.lastFullScan > 0) and FP.Market.FormatAge(rdb.lastFullScan) or "browse"
+                GameTooltip:AddDoubleLine("|cffffa834Market DB:|r",
+                    "|cffffffff" .. cnt .. "|r |cff8a909eitems (" .. age .. ")|r")
+            end
+        end
+        if T and T.WindowSkinLabel then
+            GameTooltip:AddDoubleLine("|cffffa834Skin:|r", "|cffffffff" .. T.WindowSkinLabel() .. "|r")
+        end
+
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "Open EZGG Hub", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+        GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "Quick HUD & Widgets Menu", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+        GameTooltip:AddDoubleLine("|cffffd240Shift + Click|r", "Move / Resize HUD", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+        GameTooltip:AddDoubleLine("|cffffd240Drag|r", "Move Minimap Button", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:Show()
     end)
     mini:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1304,6 +1347,249 @@ FP:On("PLAYER_REGEN_ENABLED", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Profession Cooldown Pop-Up Bar (1-click Salt Shaker / Mooncloth / Transmute)
+-- Appears automatically when all mats + tool are in bags and off cooldown,
+-- supports multiple professions side-by-side, and disappears once crafted.
+---------------------------------------------------------------------------
+local profCDBar
+local profCDButtons = {}
+local dismissedProfCD = {}
+local pendingProfCDVis = false
+local PROF_CD_BTN = 56
+local PROF_CD_GAP = 8
+local PROF_CD_DEFAULT_ICON = "Interface\\Icons\\Trade_Engineering"
+
+local function profCDDB()
+    FP.db = FP.db or {}
+    FP.db.profCDPopup = FP.db.profCDPopup or { shown = true }
+    return FP.db.profCDPopup
+end
+
+local function profCDItemIcon(cd)
+    local id = cd.outItem or cd.toolID
+    if id then
+        if C_Item and C_Item.GetItemIconByID then
+            local ic = C_Item.GetItemIconByID(id)
+            if ic then return ic end
+        end
+        if GetItemIcon then
+            local ic = GetItemIcon(id)
+            if ic then return ic end
+        end
+    end
+    return PROF_CD_DEFAULT_ICON
+end
+
+local function buildProfCDBar()
+    if profCDBar then return profCDBar end
+    if InCombatLockdown and InCombatLockdown() then pendingProfCDVis = true; return nil end
+    local bar = CreateFrame("Frame", "EZGGProfCDBar", UIParent)
+    bar:SetSize(PROF_CD_BTN, PROF_CD_BTN)
+    bar:SetFrameStrata("MEDIUM")
+    bar:SetClampedToScreen(true)
+    bar:SetMovable(true)
+    bar:EnableMouse(false)
+
+    for i = 1, 3 do
+        local b = CreateFrame("Button", "EZGGProfCDButton" .. i, bar, "SecureActionButtonTemplate")
+        b:SetSize(PROF_CD_BTN, PROF_CD_BTN)
+        b:SetClampedToScreen(true)
+        b:EnableMouse(true)
+        b:RegisterForDrag("LeftButton")
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b:SetAttribute("useOnKeyDown", false)
+        T.Backdrop(b, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
+
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetPoint("TOPLEFT", 3, -5)
+        b.icon:SetPoint("BOTTOMRIGHT", -3, 14)
+        b.icon:SetTexCoord(0.09, 0.91, 0.09, 0.91)
+        b.icon:SetTexture(PROF_CD_DEFAULT_ICON)
+
+        local tagBg = b:CreateTexture(nil, "OVERLAY")
+        tagBg:SetPoint("BOTTOMLEFT", 1, 1)
+        tagBg:SetPoint("BOTTOMRIGHT", -1, 1)
+        tagBg:SetHeight(13)
+        tagBg:SetColorTexture(0.04, 0.05, 0.08, 0.92)
+
+        b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.tag:SetPoint("CENTER", tagBg, "CENTER", 0, 0)
+        b.tag:SetWordWrap(false)
+        pcall(b.tag.SetFont, b.tag, "Fonts\\ARIALN.TTF", 9, "OUTLINE")
+        b.tag:SetText("|cff33f29eCRAFT|r")
+
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetPoint("TOPLEFT", 1, -3)
+        hl:SetPoint("BOTTOMRIGHT", -1, 1)
+        hl:SetColorTexture(1, 1, 1, 0.16)
+
+        b:SetScript("OnDragStart", function(self)
+            if InCombatLockdown and InCombatLockdown() then return end
+            if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
+                bar._dragging = true
+                bar:StartMoving()
+            end
+        end)
+        b:SetScript("OnDragStop", function()
+            if not bar._dragging then return end
+            bar._dragging = nil
+            if InCombatLockdown and InCombatLockdown() then return end
+            bar:StopMovingOrSizing()
+            local p, _, rp, x, y = bar:GetPoint()
+            if p then
+                profCDDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+                if FP.Layout then FP.Layout.SaveHUD("profCD", bar) end
+            end
+        end)
+
+        b:SetScript("PostClick", function(self, mouseBtn)
+            local st = self._cdStatus
+            if not st then return end
+            if mouseBtn == "RightButton" then
+                dismissedProfCD[st.cd.key] = true
+                FP:Print(string.format("Hid %s pop-up for this session (still tracked in /ezgg craft).", st.cd.name))
+                UI.UpdateProfCDButton()
+                return
+            end
+            if not st.cd.useTool and FP.Crafting and FP.Crafting.CraftCooldown then
+                FP.Crafting.CraftCooldown(st)
+            end
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.6, function() UI.UpdateProfCDButton() end)
+            end
+        end)
+
+        b:SetScript("OnEnter", function(self)
+            local st = self._cdStatus
+            if not (st and GameTooltip) then return end
+            local cd = st.cd
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddDoubleLine(
+                "|cff33f29eEZGG|r  |cffffffff" .. cd.name .. "|r",
+                "|cff33f29e" .. (cd.cdLabel or "READY") .. "|r"
+            )
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("|cff9aa4b4Profession|r", "|cffffffff" .. (cd.profName or "") .. "|r")
+            for _, m in ipairs(st.mats or {}) do
+                GameTooltip:AddDoubleLine("|cff9aa4b4" .. m.name .. "|r", string.format("|cff33f29e%d / %d in bags|r", m.bags or 0, m.need or 1))
+            end
+            if cd.needsMoonwell then
+                GameTooltip:AddLine("|cffffd240Requires standing near a Moonwell.|r", 1, 0.85, 0.35, true)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "|cffffffffCraft now|r")
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeDismiss for this session|r")
+            GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "|cffdce3eeMove button|r")
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+        b:Hide()
+        profCDButtons[i] = b
+    end
+
+    bar:Hide()
+    profCDBar = bar
+    if FP.Layout then
+        FP.Layout.ApplyHUD("profCD", bar)
+    else
+        bar:SetPoint("CENTER", UIParent, "CENTER", 0, -142)
+    end
+    return bar
+end
+
+function UI.UpdateProfCDButton(previewMode)
+    local cfg = profCDDB()
+    local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+    local ready = {}
+    if cfg.shown ~= false and not previewMode and FP.Crafting and FP.Crafting.ReadyCooldownActions then
+        for _, st in ipairs(FP.Crafting.ReadyCooldownActions()) do
+            if not dismissedProfCD[st.cd.key] then
+                ready[#ready + 1] = st
+            end
+        end
+    end
+
+    local count = previewMode and 1 or math.min(#ready, #profCDButtons > 0 and #profCDButtons or 3)
+    if count == 0 and not profCDBar then return end
+    if inCombat then
+        pendingProfCDVis = true
+        return
+    end
+    if count > 0 and not profCDBar then
+        if not buildProfCDBar() then return end
+    end
+    if not profCDBar then return end
+    pendingProfCDVis = false
+
+    if count == 0 then
+        for _, b in ipairs(profCDButtons) do
+            b._cdStatus = nil
+            b:Hide()
+        end
+        profCDBar:Hide()
+        return
+    end
+
+    local totalW = count * PROF_CD_BTN + (count - 1) * PROF_CD_GAP
+    profCDBar:SetSize(totalW, PROF_CD_BTN)
+    for i = 1, #profCDButtons do
+        local b = profCDButtons[i]
+        if i <= count then
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", profCDBar, "LEFT", (i - 1) * (PROF_CD_BTN + PROF_CD_GAP), 0)
+            if b._fpAccent then b._fpAccent:SetColorTexture(T.C.ACCENT[1], T.C.ACCENT[2], T.C.ACCENT[3], 1) end
+            T.SetBorderColor(b, T.C.ACCENT_BORDER)
+            if previewMode then
+                b._cdStatus = nil
+                b:SetAttribute("type1", nil)
+                b:SetAttribute("item1", nil)
+                b.icon:SetTexture(PROF_CD_DEFAULT_ICON)
+                b.tag:SetText("|cff33f29eCRAFT|r")
+            else
+                local st = ready[i]
+                local cd = st.cd
+                b._cdStatus = st
+                b.icon:SetTexture(profCDItemIcon(cd))
+                b.tag:SetText("|cff33f29e" .. (cd.shortLabel or "CRAFT") .. "|r")
+                if cd.useTool and (st.activeToolID or cd.toolID) then
+                    b:SetAttribute("type1", "item")
+                    b:SetAttribute("item1", "item:" .. (st.activeToolID or cd.toolID))
+                else
+                    b:SetAttribute("type1", nil)
+                    b:SetAttribute("item1", nil)
+                end
+            end
+            b:Show()
+        else
+            b._cdStatus = nil
+            b:SetAttribute("type1", nil)
+            b:SetAttribute("item1", nil)
+            b:Hide()
+        end
+    end
+    profCDBar:Show()
+end
+
+if FP.Layout then
+    FP.Layout.RegisterHUD({
+        key = "profCD",
+        label = "EZGG: Profession CD Pop-Up",
+        defaultPoint = { "CENTER", "CENTER", 0, -142 },
+        legacyPoint = function() return FP.db and FP.db.profCDPopup and FP.db.profCDPopup.point end,
+        getFrame = function() return buildProfCDBar() end,
+        onSave = function(pt) if FP.db and pt then profCDDB().point = pt end end,
+        onReset = function() if FP.db then profCDDB().point = nil end end,
+        preview = function() UI.UpdateProfCDButton(true) end,
+        endPreview = function() UI.UpdateProfCDButton(false) end,
+    })
+end
+
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if pendingProfCDVis then UI.UpdateProfCDButton() end
+end)
+
+---------------------------------------------------------------------------
 -- Quick Potion & Consumable Bar (2 or 4 compact combat-safe buttons)
 ---------------------------------------------------------------------------
 local POT_BTN = 40
@@ -1977,18 +2263,20 @@ local function buildPotionBar()
     bar:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         local mode = potDB().useClick or "right"
-        GameTooltip:AddLine("EZGG: Quick Potion Bar", 0.2, 0.95, 0.62)
+        GameTooltip:AddDoubleLine("|cff33f29eEZGG|r |cffffffffQuick Potion Bar|r", "|cffffa834Combat-Safe|r")
+        GameTooltip:AddLine(" ")
         if mode == "left" then
-            GameTooltip:AddLine("Left-click a button: drink / use (works in combat!)", 0.90, 0.93, 0.96)
-            GameTooltip:AddLine("Right-click a button: pick Auto-Best, any bag consumable, slots, or layout", 0.80, 0.84, 0.90, true)
+            GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "Drink / Use (works in combat!)", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "Pick item, Auto-Best, slots or layout", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         elseif mode == "both" then
-            GameTooltip:AddLine("Left or Right-click a button: drink / use (works in combat!)", 0.90, 0.93, 0.96)
-            GameTooltip:AddLine("Shift+Right-click a button: customize slot, Auto-Best, slots, or layout", 0.80, 0.84, 0.90, true)
+            GameTooltip:AddDoubleLine("|cffffd240Left / Right-Click|r", "Drink / Use (works in combat!)", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+            GameTooltip:AddDoubleLine("|cffffd240Shift + Right-Click|r", "Customize slot, Auto-Best or layout", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         else
-            GameTooltip:AddLine("Right-click a button: drink / use (works in combat — just like bags!)", 0.90, 0.93, 0.96)
-            GameTooltip:AddLine("Left-click a button: pick Auto-Best, any bag consumable, slots, or layout", 0.80, 0.84, 0.90, true)
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "Drink / Use (bag style, works in combat!)", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
+            GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "Pick item, Auto-Best, slots or layout", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         end
-        GameTooltip:AddLine("Drag bar edge (or Shift+Drag button): move  ·  Ctrl+Wheel: resize", 0.62, 0.68, 0.76)
+        GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "Move bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
+        GameTooltip:AddDoubleLine("|cffffd240Ctrl + Wheel|r", "Resize bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:Show()
     end)
     bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2477,12 +2765,20 @@ end
 
 local function makeSectionHeader(parent, text)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(616, 18)
+    f:SetSize(616, 20)
     local div = T.Divider(f)
     div:SetPoint("TOPLEFT"); div:SetPoint("TOPRIGHT")
+    local pip = f:CreateTexture(nil, "ARTWORK")
+    pip:SetSize(3, 11)
+    pip:SetPoint("TOPLEFT", 1, -6)
+    pip:SetColorTexture(1.00, 0.72, 0.22, 0.95)
     local fs = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetPoint("TOPLEFT", 2, -5)
-    fs:SetText("|cff33f29e" .. text .. "|r")
+    fs:SetPoint("LEFT", pip, "RIGHT", 6, 0)
+    if fs.SetShadowOffset and fs.SetShadowColor then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.92)
+    end
+    fs:SetText("|cffffd240" .. text .. "|r")
     return f
 end
 
@@ -3636,6 +3932,9 @@ local function registerBlizzOptions()
         { "Show Mount / Dismount button",
           function() return mbDB().shown ~= false end,
           function(v) mbDB().shown = v; UI.UpdateMountButton() end },
+        { "Show Profession CD pop-up",
+          function() return profCDDB().shown ~= false end,
+          function(v) profCDDB().shown = v; UI.UpdateProfCDButton() end },
         { "Show Minimap button",
           function() return FP.db.minimap and FP.db.minimap.shown end,
           function(v) UI.SetMinimapShown(v) end },

@@ -148,4 +148,50 @@ FP.db.keep.on = false
 K.Changed()
 fails(not K.Reasons(2) and not btns[2].fpKeep.shown, "off")
 fails(K.Reasons(11122) ~= nil, "locked item stays protected even when quest-keep is off")
+
+-- Profession tool auto-locking (Salt Shaker, Philosopher's Stone, Runed Rods, Arclight Spanner, etc.)
+local activeProfs = { { "Leatherworking", 165 }, { "Skinning", 393 } }
+function GetProfessions()
+    local a, b = activeProfs[1] and 1 or nil, activeProfs[2] and 2 or nil
+    return a, b, nil, nil, nil, nil
+end
+function GetProfessionInfo(i)
+    local p = activeProfs[i]
+    if not p then return nil end
+    return p[1], 0, 250, 300, 0, 0, p[2], 0
+end
+NAMES[15846] = "Salt Shaker"
+bags[15846] = 1
+K.Changed()
+
+fails(K.IsLocked(15846) and K.IsLocked(15846):find("Salt Shaker", 1, true), "Leatherworker auto-locks Salt Shaker (15846)")
+fails(K.Reasons(15846) and K.Reasons(15846)[1].kind == "lock", "Salt Shaker stays protected even when quest-keep is off")
+fails(K.IsLocked(7005) and K.IsLocked(7005):find("Skinning", 1, true), "Skinner auto-locks Skinning Knife (7005)")
+fails(not K.IsLocked(9149), "Non-Alchemist does NOT auto-lock Philosopher's Stone (9149)")
+
+clearedCursor, hiddenPopup = false, nil
+local shakerBlocked = K.CheckDelete("DELETE_GOOD_ITEM", 15846, "|Hitem:15846:|h[Salt Shaker]|h")
+fails(shakerBlocked and clearedCursor and hiddenPopup == "DELETE_GOOD_ITEM", "Salt Shaker deletion is hard-blocked")
+
+local foundShakerInList = false
+for _, it in ipairs(K.LockedList()) do
+    if it.id == 15846 and it.auto and it.unlockable then foundShakerInList = true end
+end
+fails(foundShakerInList, "Carried Salt Shaker appears in LockedList as auto + unlockable")
+
+-- 1-click unlock override works on auto-locked profession tools
+fails(K.Unlock(15846) == true, "K.Unlock overrides auto-locked Salt Shaker")
+fails(not K.IsLocked(15846), "Unlocked Salt Shaker is no longer locked")
+K.Lock(15846, "Keep my Salt Shaker")
+fails(K.IsLocked(15846) == "Keep my Salt Shaker", "Re-locking clears unlockedAuto override")
+K.Unlock(15846) -- clears manual lock and sets unlockedAuto
+FP.db.keep.unlockedAuto[15846] = nil
+
+-- Switch character to Engineer + Enchanter (no Leatherworking): Salt Shaker NOT locked, Spanner & Arcanite Rod ARE locked!
+activeProfs = { { "Engineering", 202 }, { "Enchanting", 333 } }
+fire("SKILL_LINES_CHANGED")
+fails(not K.IsLocked(15846), "Engineer without Leatherworking can freely sell crafted Salt Shakers")
+fails(K.IsLocked(6219) and K.IsLocked(6219):find("Arclight Spanner", 1, true), "Engineer auto-locks Arclight Spanner (6219)")
+fails(K.IsLocked(16207) and K.IsLocked(16207):find("Runed Arcanite Rod", 1, true), "Enchanter auto-locks Runed Arcanite Rod (16207)")
+
 print("OK keep")

@@ -15,7 +15,103 @@ local function lockedDB()
     return FP.db.keep.locked
 end
 
--- Returns lock reason string if itemID is manually locked OR part of a Travel Gear set, else nil.
+local function unlockedAutoDB()
+    FP.db = FP.db or {}
+    FP.db.keep = FP.db.keep or {}
+    FP.db.keep.unlockedAuto = FP.db.keep.unlockedAuto or {}
+    return FP.db.keep.unlockedAuto
+end
+
+-- Essential profession tools & cooldown catalysts auto-locked for your known professions.
+-- Players can override any individual tool via /ezgg unlock [item] or Gear & Macros -> Locked Items.
+local PROFESSION_TOOLS = {
+    -- Leatherworking (165)
+    [15846]  = { prof = 165, name = "Leatherworking", why = "Leatherworking Tool: Salt Shaker — 3-day cooldown for Refined Deeprock Salt" },
+    -- Skinning (393)
+    [7005]   = { prof = 393, name = "Skinning",       why = "Skinning Tool: Required to skin beasts" },
+    [12709]  = { prof = 393, name = "Skinning",       why = "Skinning Tool: Finkle's Skinner (+10 Skinning)" },
+    [19901]  = { prof = 393, name = "Skinning",       why = "Skinning Tool: Zulian Slicer (+10 Skinning)" },
+    -- Alchemy (171)
+    [9149]   = { prof = 171, name = "Alchemy",        why = "Alchemy Tool: Philosopher's Stone — required for all Transmutes" },
+    [13503]  = { prof = 171, name = "Alchemy",        why = "Alchemy Tool: Alchemist's Stone — counts as Philosopher's Stone for Transmutes" },
+    -- Engineering (202)
+    [6219]   = { prof = 202, name = "Engineering",    why = "Engineering Tool: Arclight Spanner — required for Engineering crafts" },
+    [10498]  = { prof = 202, name = "Engineering",    why = "Engineering Tool: Gyromatic Micro-Adjustor — required for high-level Engineering" },
+    -- Blacksmithing (164)
+    [5956]   = { prof = 164, name = "Blacksmithing",  why = "Blacksmithing Tool: Required for Blacksmithing crafts" },
+    [285279] = { prof = 164, name = "Blacksmithing",  why = "Blacksmithing Tool: Cracked Blacksmith Hammer" },
+    [285280] = { prof = 164, name = "Blacksmithing",  why = "Blacksmithing Tool: Mithril Blacksmith Hammer" },
+    [285281] = { prof = 164, name = "Blacksmithing",  why = "Blacksmithing Tool: Arcanite Blacksmith Hammer" },
+    -- Mining (186)
+    [2901]   = { prof = 186, name = "Mining",         why = "Mining Tool: Required to mine ore veins" },
+    -- Enchanting (333)
+    [6218]   = { prof = 333, name = "Enchanting",     why = "Enchanting Tool: Runed Copper Rod" },
+    [6339]   = { prof = 333, name = "Enchanting",     why = "Enchanting Tool: Runed Silver Rod" },
+    [11130]  = { prof = 333, name = "Enchanting",     why = "Enchanting Tool: Runed Golden Rod" },
+    [11145]  = { prof = 333, name = "Enchanting",     why = "Enchanting Tool: Runed Truesilver Rod" },
+    [16207]  = { prof = 333, name = "Enchanting",     why = "Enchanting Tool: Runed Arcanite Rod — required for endgame enchants" },
+    -- Cooking (185)
+    [4470]   = { prof = 185, name = "Cooking",        why = "Cooking Tool: Flint and Tinder — needed for Basic Campfire" },
+    -- Fishing (356)
+    [6256]   = { prof = 356, name = "Fishing",        why = "Fishing Tool: Fishing Pole" },
+    [6365]   = { prof = 356, name = "Fishing",        why = "Fishing Tool: Strong Fishing Pole (+5 Fishing)" },
+    [6366]   = { prof = 356, name = "Fishing",        why = "Fishing Tool: Darkwood Fishing Pole (+15 Fishing)" },
+    [6367]   = { prof = 356, name = "Fishing",        why = "Fishing Tool: Big Iron Fishing Pole (+20 Fishing)" },
+    [12225]  = { prof = 356, name = "Fishing",        why = "Fishing Tool: Blump Family Fishing Pole (+3 Fishing)" },
+    [19022]  = { prof = 356, name = "Fishing",        why = "Fishing Tool: Nat Pagle's Extreme Angler FC-5000 (+25 Fishing)" },
+    [19970]  = { prof = 356, name = "Fishing",        why = "Fishing Tool: Arcanite Fishing Pole (+35 Fishing)" },
+}
+K.PROFESSION_TOOLS = PROFESSION_TOOLS
+
+local profCache, profApiAvail, profDirty = nil, false, true
+local function knownProfessions()
+    if not profDirty then return profCache, profApiAvail end
+    profDirty = false
+    if GetProfessions and GetProfessionInfo then
+        local set = {}
+        local idx = { GetProfessions() }
+        for i = 1, 6 do
+            if idx[i] then
+                local ok, name, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, idx[i])
+                if ok then
+                    if type(skillLine) == "number" and skillLine > 0 then set[skillLine] = true end
+                    if type(name) == "string" and name ~= "" then set[name:lower()] = true end
+                end
+            end
+        end
+        profCache, profApiAvail = set, true
+        return profCache, profApiAvail
+    elseif GetNumSkillLines and GetSkillLineInfo then
+        local set = {}
+        local n = GetNumSkillLines() or 0
+        for i = 1, n do
+            local ok, name, isHeader = pcall(GetSkillLineInfo, i)
+            if ok and not isHeader and type(name) == "string" and name ~= "" then
+                set[name:lower()] = true
+            end
+        end
+        profCache, profApiAvail = set, true
+        return profCache, profApiAvail
+    end
+    profCache, profApiAvail = nil, false
+    return nil, false
+end
+
+local function profToolLockReason(id)
+    local tool = PROFESSION_TOOLS[id]
+    if not tool then return nil end
+    local udb = FP.db and FP.db.keep and FP.db.keep.unlockedAuto
+    if udb and udb[id] then return nil end
+    local profs, apiAvail = knownProfessions()
+    if apiAvail then
+        if not (profs and (profs[tool.prof] or (tool.name and profs[tool.name:lower()]))) then
+            return nil
+        end
+    end
+    return tool.why
+end
+
+-- Returns lock reason string if itemID is manually locked, Travel Gear, OR a tool for your profession, else nil.
 function K.IsLocked(id)
     if not id then return nil end
     local ldb = FP.db and FP.db.keep and FP.db.keep.locked
@@ -26,11 +122,15 @@ function K.IsLocked(id)
         local tr = FP.Travel.LockedReason(id)
         if tr then return tr end
     end
+    local pr = profToolLockReason(id)
+    if pr then return pr end
     return nil
 end
 
 function K.Lock(id, reason)
     if not id then return false end
+    local udb = FP.db and FP.db.keep and FP.db.keep.unlockedAuto
+    if udb then udb[id] = nil end
     lockedDB()[id] = (type(reason) == "string" and reason ~= "") and reason or "Locked by you"
     K.Changed()
     if FP.Refresh then FP:Refresh() end
@@ -40,8 +140,16 @@ end
 function K.Unlock(id)
     if not id then return false end
     local ldb = lockedDB()
+    local changed = false
     if ldb[id] then
         ldb[id] = nil
+        changed = true
+    end
+    if PROFESSION_TOOLS[id] and profToolLockReason(id) then
+        unlockedAutoDB()[id] = true
+        changed = true
+    end
+    if changed then
         K.Changed()
         if FP.Refresh then FP:Refresh() end
         return true
@@ -72,6 +180,27 @@ function K.LockedList()
                     name = (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("Item " .. id),
                     reason = why or "Travel Gear",
                     auto = true,
+                }
+            end
+        end
+    end
+    -- Include carried/banked profession tools that are currently auto-locked.
+    local bags, bank = {}, {}
+    if FP.Crafting and FP.Crafting.Inventory then
+        local ok, b, bk = pcall(FP.Crafting.Inventory)
+        if ok then bags, bank = b or {}, bk or {} end
+    end
+    for id in pairs(PROFESSION_TOOLS) do
+        if not seen[id] and ((bags[id] or 0) > 0 or (bank[id] or 0) > 0) then
+            local why = profToolLockReason(id)
+            if why then
+                seen[id] = true
+                out[#out + 1] = {
+                    id = id,
+                    name = (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("Item " .. id),
+                    reason = why,
+                    auto = true,
+                    unlockable = true,
                 }
             end
         end
@@ -216,6 +345,12 @@ local function lockedItems(out)
             if type(id) == "number" then
                 add(out, id, "lock", why or "Travel Gear (auto-locked)")
             end
+        end
+    end
+    for id in pairs(PROFESSION_TOOLS) do
+        local why = profToolLockReason(id)
+        if why then
+            add(out, id, "lock", why)
         end
     end
 end
@@ -527,7 +662,7 @@ end)
 -- Marks in the default bags (other bag add-ons still get the tooltip line)
 ---------------------------------------------------------------------------
 local ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
-local LOCK_ICON = "Interface\\Buttons\\LockButton-Locked-Up"
+local LOCK_ICON = "Interface\\PetBattles\\PetBattle-LockIcon"
 
 local function containerFrames()
     local frames = {}
@@ -571,8 +706,17 @@ local function markButton(b, bag, slot)
     end
     if b.fpKeep then
         if show then
-            b.fpKeep:SetTexture(isLocked and LOCK_ICON or ICON)
-            b.fpKeep:SetSize(isLocked and 16 or 14, isLocked and 16 or 14)
+            if isLocked then
+                b.fpKeep:SetTexture(LOCK_ICON)
+                if b.fpKeep.SetTexCoord then b.fpKeep:SetTexCoord(0.07, 0.95, 0.05, 0.95) end
+                if b.fpKeep.SetVertexColor then b.fpKeep:SetVertexColor(1, 0.88, 0.30, 1) end
+                b.fpKeep:SetSize(15, 15)
+            else
+                b.fpKeep:SetTexture(ICON)
+                if b.fpKeep.SetTexCoord then b.fpKeep:SetTexCoord(0, 1, 0, 1) end
+                if b.fpKeep.SetVertexColor then b.fpKeep:SetVertexColor(1, 1, 1, 1) end
+                b.fpKeep:SetSize(14, 14)
+            end
         end
         b.fpKeep:SetShown(show and true or false)
     end
@@ -734,6 +878,7 @@ end
 ---------------------------------------------------------------------------
 function K.Changed()
     dirty = true
+    profDirty = true
     FP:Schedule("keep", 0.3, function()
         K.MarkBags()
         if atMerchant then checkSold() end
@@ -766,8 +911,8 @@ FP:On("MERCHANT_SHOW", function()
     snapshot()
 end)
 FP:On("MERCHANT_CLOSED", function() atMerchant = false end)
--- Bags change on a sale; quests change on accept, progress and turn-in.
-for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }) do
+-- Bags change on a sale; quests change on accept, progress and turn-in; skills change when training professions.
+for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "SKILL_LINES_CHANGED" }) do
     FP:On(ev, K.Changed)
 end
 FP:On("BAG_OPEN", function() hookBags(); K.Changed() end)

@@ -124,7 +124,7 @@ fails(not cds[1].unlocked and cds[1].pointsLeft == 15, "At LW 235, Salt Shaker i
 fails(not cds[1].hasTool and #cds[1].missingMats == 1 and #cds[1].prepMissing == 2,
     "Missing Salt Shaker and Deeprock Salt flagged in prep checklist")
 
--- Add Salt Shaker in bags and Deeprock Salt in bank, hit LW 250 -> ready!
+-- Add Salt Shaker in bags and Deeprock Salt in bank, hit LW 250 -> ready (in bank)!
 bagItems[1] = { itemID = 15846, stackCount = 1 }
 bankItems[8150] = 3
 lw.skill = 250
@@ -132,18 +132,56 @@ skillLines[2][3] = 250
 cds = C.ProfessionCooldowns(lw)
 fails(cds[1].unlocked and cds[1].ready and cds[1].canCraftNow and cds[1].hasTool and cds[1].mats[1].have == 3,
     "At LW 250 with Salt Shaker (bags) + Deeprock Salt (bank), cooldown is ready and craftable")
+fails(not cds[1].readyInBags and #cds[1].inBank == 1 and cds[1].inBank[1]:find("Deeprock Salt", 1, true),
+    "Deeprock Salt in bank sets readyInBags=false and flags '1 Deeprock Salt' in inBank")
+fails(#C.ReadyCooldownActions() == 0, "Pop-up button does NOT appear while mats are still in the bank")
 
--- Pin Salt Shaker to HUD tracker -> exposes clickable usable item 15846!
+-- Pin Salt Shaker to HUD tracker -> exposes clickable usable item 15846 & notes bank!
 C.SetTrackedCooldown("lw_salt", true)
 local cdLines, cdKeys, cdMeta = C.TrackerCooldownLines()
 fails(#cdLines >= 1 and cdKeys[1] == "lw_salt" and cdLines[1]:find("Refined Deeprock Salt") and cdLines[1]:find("READY"),
     "Pinned Salt Shaker cooldown renders READY header on HUD tracker")
-fails(cdMeta[1] and cdMeta[1].useItem == 15846, "Pinned ready Salt Shaker attaches clickable Salt Shaker (15846) button")
+fails(cdMeta[1] and cdMeta[1].useItem == 15846 and cdMeta[1].sub:find("Grab from bank", 1, true),
+    "Pinned Salt Shaker points out Deeprock Salt in bank")
 
--- Active 2-day cooldown on Salt Shaker -> ready == false with live remaining time!
+-- Move 1 Deeprock Salt from bank to bags -> readyInBags flips TRUE & pop-up button appears!
+bagItems[5] = { itemID = 8150, stackCount = 1 }
+local readyActs = C.ReadyCooldownActions()
+fails(#readyActs == 1 and readyActs[1].cd.key == "lw_salt" and readyActs[1].readyInBags,
+    "Moving Deeprock Salt to bags makes lw_salt appear in ReadyCooldownActions()")
+
+-- Multi-profession test: add Tailoring (250) + learned Mooncloth (18560) + 2 Felcloth in bags -> BOTH pop up!
+local origGetProf, origGetProfInfo = GetProfessions, GetProfessionInfo
+function GetProfessions() return 1, 2 end
+function GetProfessionInfo(i)
+    if i == 1 then return "Leatherworking", 133611, skillLines[2][3], 300, 0, 0, 165 end
+    if i == 2 then return "Tailoring", 136249, 250, 300, 0, 0, 197 end
+end
+playerSpells[18560] = true
+bagItems[6] = { itemID = 14256, stackCount = 2 }
+readyActs = C.ReadyCooldownActions()
+fails(#readyActs == 2, "Dual-profession (LW + Tailoring) exposes BOTH ready cooldowns simultaneously")
+
+-- Active 2-day cooldown on Salt Shaker -> Salt Shaker disappears, Mooncloth stays ready!
 itemCD[15846] = { nowGetTime - 3600, 259200 } -- 71h remaining
 cds = C.ProfessionCooldowns(lw)
 fails(not cds[1].ready and cds[1].remaining > 250000, "Active Salt Shaker cooldown reports not ready and remaining seconds")
+readyActs = C.ReadyCooldownActions()
+fails(#readyActs == 1 and readyActs[1].cd.key == "tailor_mooncloth",
+    "After Salt Shaker goes on CD, only Mooncloth remains in ReadyCooldownActions()")
+
+-- Alchemy with Alchemist's Stone (13503) counts as Philosopher's Stone for Transmute!
+local alchStatus = C.CooldownStatus(C.COOLDOWNS[3], { id = 171, name = "Alchemy", skill = 275 },
+    { [13503] = 1, [12359] = 1, [12363] = 1 }, {})
+playerSpells[17187] = true
+alchStatus = C.CooldownStatus(C.COOLDOWNS[3], { id = 171, name = "Alchemy", skill = 275 },
+    { [13503] = 1, [12359] = 1, [12363] = 1 }, {})
+fails(alchStatus.hasTool and alchStatus.readyInBags,
+    "Alchemist's Stone (13503) counts as Philosopher's Stone for readyInBags Alchemy Transmute")
+
+-- Restore single-profession mocks for downstream tests
+GetProfessions, GetProfessionInfo = origGetProf, origGetProfInfo
+bagItems[5], bagItems[6] = nil, nil
 
 -- 3. Specializations: Leatherworking (Horde vs Alliance), active detection, live bag+bank item counts
 bagItems[2] = { itemID = 8193, stackCount = 1 } -- 1x Nightscape Tunic (for Elemental)

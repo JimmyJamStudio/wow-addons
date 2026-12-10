@@ -531,8 +531,15 @@ function T.Window(name, w, h, titleText, opts)
 
     local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("LEFT", 14, 0)
+    if title.SetFont then
+        pcall(title.SetFont, title, "Fonts\\FRIZQT__.TTF", 16, "OUTLINE")
+    end
+    if title.SetShadowOffset and title.SetShadowColor then
+        title:SetShadowOffset(1, -2)
+        title:SetShadowColor(0, 0, 0, 0.92)
+    end
     title:SetText(titleText or "")
-    title:SetTextColor(0.95, 0.96, 0.98)
+    title:SetTextColor(0.98, 0.96, 0.90)
     f.title = title
 
     f.close = T.CloseButton(f)
@@ -624,6 +631,10 @@ function T.Button(parent, w, h, text, opts)
     fs:SetPoint("RIGHT", -5, 0)
     fs:SetJustifyH(opts.align or "CENTER")
     fs:SetWordWrap(false)
+    if fs.SetShadowOffset and fs.SetShadowColor then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.90)
+    end
     b:SetFontString(fs)
     if text then fs:SetText(text) end
 
@@ -1501,6 +1512,10 @@ function T.AttachHub(win, activeKey)
         local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         fs:SetPoint("CENTER", 0, 0)
         fs:SetWordWrap(false)
+        if fs.SetShadowOffset and fs.SetShadowColor then
+            fs:SetShadowOffset(1, -1)
+            fs:SetShadowColor(0, 0, 0, 0.92)
+        end
         local ic = T.IconTag(def.icon, 12)
         fs:SetText(ic .. " " .. def.label)
         local textW = math.ceil((fs.GetStringWidth and fs:GetStringWidth() or 54))
@@ -1510,7 +1525,7 @@ function T.AttachHub(win, activeKey)
         bg:SetAllPoints()
         local hl = btn:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
-        hl:SetColorTexture(1, 1, 1, 0.07)
+        hl:SetColorTexture(1, 1, 1, 0.08)
 
         if isCur then
             bg:SetColorTexture(0.11, 0.16, 0.22, 0.88)
@@ -1518,7 +1533,7 @@ function T.AttachHub(win, activeKey)
             tGlow:SetAllPoints()
             tGlow:SetTexture(T.MEDIA.TAB_GLOW)
             tGlow:SetTexCoord(0, 1, 0, 1)
-            fs:SetTextColor(1, 1, 1)
+            fs:SetTextColor(0.35, 1.00, 0.74)
             local ul = btn:CreateTexture(nil, "OVERLAY")
             ul:SetPoint("BOTTOMLEFT", 2, 0)
             ul:SetPoint("BOTTOMRIGHT", -2, 0)
@@ -1530,7 +1545,7 @@ function T.AttachHub(win, activeKey)
             bar._fpActiveFs = fs
         else
             bg:SetColorTexture(0, 0, 0, 0)
-            fs:SetTextColor(0.68, 0.74, 0.82)
+            fs:SetTextColor(0.78, 0.83, 0.90)
             local k = def.key
             btn:SetScript("OnClick", function() T.OpenHub(k) end)
         end
@@ -1612,7 +1627,7 @@ function T.ApplyWindowSkin(win)
         if isWow then
             win.title:SetTextColor(1.00, 0.82, 0.00)
         else
-            win.title:SetTextColor(0.95, 0.96, 0.98)
+            win.title:SetTextColor(0.98, 0.96, 0.90)
         end
     end
 
@@ -1694,7 +1709,7 @@ function T.ApplyWindowSkin(win)
         if bar._fpActiveGlow then bar._fpActiveGlow:SetShown(not isWow) end
         if bar._fpActiveUL then setColor(bar._fpActiveUL, isWow and T.C.WOW_ACCENT or T.C.ACCENT) end
         if bar._fpActiveFs and bar._fpActiveFs.SetTextColor then
-            if isWow then bar._fpActiveFs:SetTextColor(1.00, 0.85, 0.20) else bar._fpActiveFs:SetTextColor(1, 1, 1) end
+            if isWow then bar._fpActiveFs:SetTextColor(1.00, 0.85, 0.20) else bar._fpActiveFs:SetTextColor(0.35, 1.00, 0.74) end
         end
         if win.title then
             win.title:ClearAllPoints()

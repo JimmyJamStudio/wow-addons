@@ -1837,7 +1837,7 @@ local function updateLocksList()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, y)
         r.text:SetText(ic .. "|cffffffff" .. it.name .. "|r" .. tag)
-        if it.manual then
+        if it.manual or it.unlockable then
             local lockID = it.id
             r.btn:SetText("Unlock")
             r.btn:SetScript("OnClick", function()

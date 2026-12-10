@@ -264,7 +264,80 @@ end
 ---------------------------------------------------------------------------
 local boughtSession = {}    -- [key] = qty bought at AH this session (items sit in mailbox until collected)
 local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
-local pendingPrefill = nil  -- { id = itemID, qty = quantity, tries = 0 } for auto-filling AH qty box
+local pendingPrefill = nil  -- { id = itemID, qty = quantity } for auto-filling AH qty box
+local quickBuy = {          -- live 2-click commodity buy helper inside the EZGG Shopping Drawer
+    stage      = "idle",    -- "idle" | "searching" | "ready" | "locking" | "confirm"
+    id         = nil,
+    name       = nil,
+    wantQty    = 0,
+    buyQty     = 0,
+    avail      = 0,
+    unitPrice  = 0,
+    totalPrice = 0,
+}
+
+function M.QuickBuyState()
+    return quickBuy
+end
+
+function M.CancelQuickBuy()
+    if (quickBuy.stage == "locking" or quickBuy.stage == "confirm")
+        and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
+        pcall(C_AuctionHouse.CancelCommoditiesPurchase)
+    end
+    quickBuy.stage = "idle"
+    quickBuy.id, quickBuy.name = nil, nil
+    quickBuy.wantQty, quickBuy.buyQty, quickBuy.avail = 0, 0, 0
+    quickBuy.unitPrice, quickBuy.totalPrice = 0, 0
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+local function computeLiveCommodityQuote(itemID, wantQty)
+    if not (C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and C_AuctionHouse.GetCommoditySearchResultInfo) then
+        return 0, 0, 0, 0
+    end
+    local okN, num = pcall(C_AuctionHouse.GetNumCommoditySearchResults, itemID)
+    num = (okN and type(num) == "number") and num or 0
+    local okA, avail = pcall(C_AuctionHouse.GetCommoditySearchResultsQuantity or function() return 0 end, itemID)
+    avail = (okA and type(avail) == "number") and avail or 0
+    if num <= 0 then return 0, avail, 0, 0 end
+
+    local need = math.max(1, wantQty or 1)
+    local left = need
+    local total = 0
+    local taken = 0
+    for i = 1, num do
+        local okI, info = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, i)
+        if okI and type(info) == "table" and info.unitPrice and info.quantity and info.quantity > 0 then
+            local use = math.min(left, info.quantity)
+            total = total + use * info.unitPrice
+            taken = taken + use
+            left = left - use
+            if left <= 0 then break end
+        end
+    end
+    local avgUnit = (taken > 0) and math.ceil(total / taken) or 0
+    if avail < taken then avail = taken end
+    return taken, avail, avgUnit, total
+end
+
+function M.ExecuteQuickBuyClick()
+    if not (M.IsAHOpen() and C_AuctionHouse) then return false end
+    if quickBuy.stage == "ready" and quickBuy.id and quickBuy.buyQty > 0 then
+        if not C_AuctionHouse.StartCommoditiesPurchase then return false end
+        quickBuy.stage = "locking"
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+        pcall(C_AuctionHouse.StartCommoditiesPurchase, quickBuy.id, quickBuy.buyQty)
+        return true
+    elseif quickBuy.stage == "confirm" and quickBuy.id and quickBuy.buyQty > 0 then
+        if not C_AuctionHouse.ConfirmCommoditiesPurchase then return false end
+        local id, qty = quickBuy.id, quickBuy.buyQty
+        pendingPurchase = { id = id, qty = qty, name = quickBuy.name, total = quickBuy.totalPrice }
+        pcall(C_AuctionHouse.ConfirmCommoditiesPurchase, id, qty)
+        return true
+    end
+    return false
+end
 
 local function shopKey(itemID, name)
     if itemID and itemID > 0 then return "id:" .. itemID end
@@ -311,27 +384,29 @@ local function lookupItemMeta(itemID, fallbackName)
 end
 
 -- Returns combined AH shopping entries:
---   1) Active Crafting Queue missing non-vendor materials (auto-synced with FP.Goals.Shopping())
+--   1) Active Crafting Queue missing materials (auto-synced with FP.Goals.Shopping();
+--      AH/farm mats sort first, vendor-buyable mats stay visible underneath tagged isVendor!)
 --   2) User's custom Shopping List items (persisted in EZGGMarketDB.shop)
--- Each row: { key, id, name, icon, quality, need, bought, remain, bank, unitPrice, estCost, source, done }
+-- Each row: { key, id, name, icon, quality, need, bought, remain, bank, unitPrice, estCost, source, isVendor, done }
 function M.ShoppingItems()
     local _, root = M.DB()
     local rows = {}
     local byKey = {}
 
-    -- 1. Crafting Queue missing non-vendor materials
+    -- 1. Crafting Queue missing materials
     local shopFn = FP.Goals and (FP.Goals.Shopping or FP.Goals.ShoppingList)
     if shopFn then
         local ok, list = pcall(shopFn)
         if ok and type(list) == "table" then
             for _, l in ipairs(list) do
                 local short = l.short or math.max(0, (l.need or 0) - (l.have or 0))
-                if l.id and short > 0 and l.source ~= "vendor" and l.source ~= "craft" then
+                if l.id and short > 0 and l.source ~= "craft" then
                     local k = shopKey(l.id)
                     local name, icon, q = lookupItemMeta(l.id, l.name)
                     local bought = boughtSession[k] or 0
                     local remain = math.max(0, short - bought)
                     local unitP = M.Price(l.id) or 0
+                    local isVend = (l.source == "vendor")
                     local row = {
                         key       = k,
                         id        = l.id,
@@ -345,6 +420,7 @@ function M.ShoppingItems()
                         unitPrice = unitP,
                         estCost   = unitP * remain,
                         source    = "craft",
+                        isVendor  = isVend,
                         done      = (remain <= 0),
                     }
                     byKey[k] = row
@@ -397,6 +473,7 @@ function M.ShoppingItems()
                     unitPrice = unitP,
                     estCost   = unitP * remain,
                     source    = "custom",
+                    isVendor  = false,
                     hasCustom = true,
                     done      = (remain <= 0),
                 }
@@ -406,9 +483,12 @@ function M.ShoppingItems()
         end
     end
 
-    -- Sort unfinished items first, then craft before custom, then highest est cost / name
+    -- Sort: unfinished AH/craft & custom items first, then unfinished vendor-buyable mats, then done!
     table.sort(rows, function(a, b)
         if a.done ~= b.done then return not a.done end
+        if (a.isVendor and true or false) ~= (b.isVendor and true or false) then
+            return not a.isVendor
+        end
         if a.source ~= b.source then return a.source == "craft" end
         if a.estCost ~= b.estCost then return a.estCost > b.estCost end
         return tostring(a.name) < tostring(b.name)
@@ -418,10 +498,32 @@ function M.ShoppingItems()
     for _, r in ipairs(rows) do
         if not r.done then
             remainingItems = remainingItems + 1
-            totalCost = totalCost + (r.estCost or 0)
+            if not r.isVendor then
+                totalCost = totalCost + (r.estCost or 0)
+            end
         end
     end
     return rows, remainingItems, totalCost
+end
+
+-- Compact summary of active Craft Goals (e.g. "Blue Suede Shoes x5") for the AH Shopping List header.
+function M.ActiveCraftGoalSummary()
+    local list = FP.db and FP.db.goals
+    if type(list) ~= "table" or #list == 0 then return nil end
+    local parts = {}
+    for i = 1, math.min(#list, 2) do
+        local g = list[i]
+        local name = (FP.Goals and FP.Goals.GoalName and FP.Goals.GoalName(g))
+            or (g.item and lookupItemMeta(g.item))
+            or g.name
+            or "Craft"
+        local qty = tonumber(g.qty) or 1
+        parts[#parts + 1] = (qty > 1) and (name .. " x" .. qty) or name
+    end
+    if #list > 2 then
+        parts[#parts + 1] = "+" .. (#list - 2) .. " more"
+    end
+    return table.concat(parts, ", ")
 end
 
 function M.AddShopItem(nameOrLink, qty, explicitID)
@@ -526,12 +628,30 @@ function M.SearchOnAH(entry)
                 if okK and k then itemKey = k end
             end
             itemKey = itemKey or { itemID = entry.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+            if quickBuy.stage == "locking" or quickBuy.stage == "confirm" then
+                M.CancelQuickBuy()
+            end
+            quickBuy.stage = "searching"
+            quickBuy.id = entry.id
+            quickBuy.name = entry.name or lookupItemMeta(entry.id)
+            quickBuy.wantQty = qty
+            quickBuy.buyQty, quickBuy.avail, quickBuy.unitPrice, quickBuy.totalPrice = 0, 0, 0, 0
             pendingPrefill = { id = entry.id, qty = qty }
             pcall(ahf.SelectBrowseResult, ahf, { itemKey = itemKey })
             -- Try immediate prefill AND follow up after COMMODITY_SEARCH_RESULTS_UPDATED / 0.25s
             if not applyCommodityQuantityPrefill(entry.id) and C_Timer and C_Timer.After then
                 C_Timer.After(0.25, function() applyCommodityQuantityPrefill(entry.id) end)
             end
+            -- If commodity results are already cached, quote immediately!
+            local taken, avail, avgUnit, total = computeLiveCommodityQuote(entry.id, qty)
+            if taken > 0 then
+                quickBuy.stage = "ready"
+                quickBuy.buyQty = taken
+                quickBuy.avail = avail
+                quickBuy.unitPrice = avgUnit
+                quickBuy.totalPrice = total
+            end
+            if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
             return true
         end
         -- Fallback for custom text entries without an itemID yet: run Browse search!
@@ -1147,6 +1267,7 @@ end
 local function onAHClosed()
     ahOpen = false
     M.CancelScan()
+    M.CancelQuickBuy()
     if FP.MarketUI and FP.MarketUI.OnAHClosed then FP.MarketUI.OnAHClosed() end
 end
 
@@ -1168,19 +1289,57 @@ FP:On("PLAYER_LOGIN", ensurePurchaseHook)
 
 FP:On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
     applyCommodityQuantityPrefill(itemID)
+    if quickBuy.id and itemID == quickBuy.id and (quickBuy.stage == "searching" or quickBuy.stage == "ready") then
+        local taken, avail, avgUnit, total = computeLiveCommodityQuote(itemID, quickBuy.wantQty)
+        quickBuy.buyQty = taken
+        quickBuy.avail = avail
+        quickBuy.unitPrice = avgUnit
+        quickBuy.totalPrice = total
+        quickBuy.stage = "ready"
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
+end)
+
+FP:On("COMMODITY_PRICE_UPDATED", function(_, updatedUnitPrice, updatedTotalPrice)
+    if quickBuy.stage == "locking" or quickBuy.stage == "confirm" then
+        if updatedUnitPrice and updatedUnitPrice > 0 then quickBuy.unitPrice = updatedUnitPrice end
+        if updatedTotalPrice and updatedTotalPrice > 0 then quickBuy.totalPrice = updatedTotalPrice end
+        quickBuy.stage = "confirm"
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
+end)
+
+FP:On("COMMODITY_PRICE_UNAVAILABLE", function()
+    if quickBuy.stage == "locking" or quickBuy.stage == "confirm" then
+        FP:Print("|cffffd240EZGG Shop:|r That listing just sold — click the item again to refresh the price.")
+        quickBuy.stage = "ready"
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
 end)
 
 FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
     if pendingPurchase and pendingPurchase.id then
         local k = shopKey(pendingPurchase.id)
-        boughtSession[k] = (boughtSession[k] or 0) + (pendingPurchase.qty or 1)
+        local qty = pendingPurchase.qty or 1
+        boughtSession[k] = (boughtSession[k] or 0) + qty
+        if pendingPurchase.name then
+            local costTxt = (pendingPurchase.total and pendingPurchase.total > 0)
+                and (" for " .. M.FormatGold(pendingPurchase.total)) or ""
+            FP:Print(string.format("|cff33f29eBought %dx %s|r%s (check your mailbox!).", qty, pendingPurchase.name, costTxt))
+        end
         pendingPurchase = nil
+        quickBuy.stage = "idle"
+        quickBuy.id, quickBuy.name = nil, nil
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
     end
 end)
 
 FP:On("COMMODITY_PURCHASE_FAILED", function()
     pendingPurchase = nil
+    if quickBuy.stage == "confirm" or quickBuy.stage == "locking" then
+        quickBuy.stage = "ready"
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
 end)
 
 FP:On("BAG_UPDATE_DELAYED", function()

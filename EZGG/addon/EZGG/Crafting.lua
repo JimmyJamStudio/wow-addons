@@ -333,13 +333,26 @@ function C.ReagentSource(itemID, craftedBy)
     local kind = false
     local Q = _G.LibQuestieDB and _G.LibQuestieDB.Item
     if Q then
-        local function has(field)
+        local function count(field)
+            if not Q[field] then return 0 end
             local ok, v = pcall(Q[field], itemID)
-            return ok and type(v) == "table" and #v > 0
+            return (ok and type(v) == "table") and #v or 0
         end
-        if Q.vendors and has("vendors") then kind = "vendor"
-        elseif Q.objectDrops and has("objectDrops") then kind = "gather"
-        elseif Q.npcDrops and has("npcDrops") then kind = "drop" end
+        local nVend = count("vendors")
+        local nObj  = count("objectDrops")
+        local nNpc  = count("npcDrops")
+        -- Only tag as "vendor" when it's a real vendor supply (no gather/drop source,
+        -- or widely stocked at 5+ vendors — never misclassify Rugged Leather/bars/cloth
+        -- just because 1-2 obscure limited-stock NPCs sell a single unit!).
+        if nVend > 0 and ((nObj == 0 and nNpc == 0) or nVend >= 5) then
+            kind = "vendor"
+        elseif nObj > 0 then
+            kind = "gather"
+        elseif nNpc > 0 then
+            kind = "drop"
+        elseif nVend > 0 then
+            kind = "vendor"
+        end
     end
     sourceCache[itemID] = kind
     return kind or nil
@@ -438,10 +451,12 @@ C.COOLDOWNS = {
         profID = 165,
         profName = "Leatherworking",
         name = "Refined Deeprock Salt",
+        shortLabel = "SALT",
         cdLabel = "3d CD",
         cdSec = 72 * 3600,
         req = 250,
         toolID = 15846,
+        useTool = true,
         toolName = "Salt Shaker",
         toolWhere = "Crafted by Engineers (250) — buy on AH or from an Engineer; stays in your bags forever",
         outItem = 15409,
@@ -455,10 +470,12 @@ C.COOLDOWNS = {
         profID = 197,
         profName = "Tailoring",
         name = "Mooncloth",
+        shortLabel = "CLOTH",
         cdLabel = "4d CD",
         cdSec = 96 * 3600,
         req = 250,
         spellID = 18560,
+        needsMoonwell = true,
         recipeItem = 14526,
         recipeName = "Pattern: Mooncloth",
         recipeWhere = "Sold by Qia in Everlook, Winterspring (61.2, 37.2)",
@@ -473,12 +490,14 @@ C.COOLDOWNS = {
         profID = 171,
         profName = "Alchemy",
         name = "Transmute: Arcanite / Essences",
+        shortLabel = "XMUTE",
         cdLabel = "2d / 24h CD",
         cdSec = 48 * 3600,
         req = 275,
         spellID = 17187,
-        sharedSpells = { 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 },
+        sharedSpells = { 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146, 1317279 },
         toolID = 9149,
+        altToolIDs = { 13503 }, -- Alchemist's Stone also counts as a Philosopher's Stone
         toolName = "Philosopher's Stone",
         toolWhere = "Crafted by Alchemy (225) — keep it in your bags forever",
         recipeItem = 12958,
@@ -573,15 +592,28 @@ function C.CooldownStatus(cd, prof, bags, bank)
 
     local toolBags = cd.toolID and (bags[cd.toolID] or 0) or 0
     local toolBank = cd.toolID and (bank[cd.toolID] or 0) or 0
+    local activeToolID = (toolBags > 0) and cd.toolID or nil
+    for _, altID in ipairs(cd.altToolIDs or {}) do
+        local ab, ak = bags[altID] or 0, bank[altID] or 0
+        toolBags = toolBags + ab
+        toolBank = toolBank + ak
+        if not activeToolID and ab > 0 then activeToolID = altID end
+    end
     local hasTool = (not cd.toolID) or (toolBags + toolBank > 0)
+    local toolInBags = (not cd.toolID) or (toolBags > 0)
 
     local hasRecipe = true
     local recipeInInv = false
+    local activeSpellID = cd.spellID
     if cd.spellID then
         hasRecipe = C.IsLearned(cd.profID, cd.spellID)
         if not hasRecipe and cd.sharedSpells then
             for _, sid in ipairs(cd.sharedSpells) do
-                if C.IsLearned(cd.profID, sid) then hasRecipe = true; break end
+                if C.IsLearned(cd.profID, sid) then
+                    hasRecipe = true
+                    activeSpellID = sid
+                    break
+                end
             end
         end
         if not hasRecipe and cd.recipeItem then
@@ -589,16 +621,28 @@ function C.CooldownStatus(cd, prof, bags, bank)
         end
     end
 
-    local mats, missingMats = {}, {}
+    local mats, missingMats, inBank = {}, {}, {}
+    local allMatsInBags = true
+    if cd.toolID and toolBags == 0 and toolBank > 0 then
+        inBank[#inBank + 1] = cd.toolName or "tool"
+    end
     for _, m in ipairs(cd.mats or {}) do
         local bCnt, kCnt = bags[m.id] or 0, bank[m.id] or 0
         local have = bCnt + kCnt
         local entry = {
             id = m.id, name = m.name, need = m.need, have = have,
             bags = bCnt, bank = kCnt, where = m.where, ok = have >= m.need,
+            inBagsOk = bCnt >= m.need,
         }
         mats[#mats + 1] = entry
         if have < m.need then missingMats[#missingMats + 1] = entry end
+        if bCnt < m.need then
+            allMatsInBags = false
+            if kCnt > 0 then
+                local pull = math.min(m.need - bCnt, kCnt)
+                inBank[#inBank + 1] = string.format("%d %s", pull, m.name)
+            end
+        end
     end
 
     local prepMissing = {}
@@ -613,14 +657,65 @@ function C.CooldownStatus(cd, prof, bags, bank)
     local rem, readyAt = resolveCooldownRemaining(cd)
     local ready = unlocked and rem <= 0
     local canCraftNow = ready and hasTool and hasRecipe and #missingMats == 0
+    local readyInBags = canCraftNow and toolInBags and allMatsInBags
 
     return {
         cd = cd, prof = prof, skill = skill, unlocked = unlocked, pointsLeft = pointsLeft,
-        hasTool = hasTool, toolBags = toolBags, toolBank = toolBank,
+        hasTool = hasTool, toolBags = toolBags, toolBank = toolBank, toolInBags = toolInBags,
+        activeToolID = activeToolID, activeSpellID = activeSpellID,
         hasRecipe = hasRecipe, recipeInInv = recipeInInv,
-        mats = mats, missingMats = missingMats, prepMissing = prepMissing,
-        remaining = rem, readyAt = readyAt, ready = ready, canCraftNow = canCraftNow,
+        mats = mats, missingMats = missingMats, prepMissing = prepMissing, inBank = inBank,
+        remaining = rem, readyAt = readyAt, ready = ready,
+        canCraftNow = canCraftNow, readyInBags = readyInBags,
     }
+end
+
+-- All unlocked profession cooldowns that are off CD AND have every required item in bags right now.
+function C.ReadyCooldownActions()
+    local out = {}
+    for _, st in ipairs(C.ProfessionCooldowns()) do
+        if st.readyInBags then out[#out + 1] = st end
+    end
+    return out
+end
+
+-- Trigger a spell-based cooldown craft (Mooncloth, Alchemy Transmute) out of combat.
+function C.CraftCooldown(st)
+    if not (st and st.cd) then return false end
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Can't craft while in combat.")
+        return false
+    end
+    local cd = st.cd
+    local spellID = st.activeSpellID or cd.spellID
+    if not spellID then return false end
+    local T = C_TradeSkillUI
+    if not T then
+        FP:Print("Open " .. (cd.profName or "your profession") .. " to craft " .. (cd.name or "this item") .. ".")
+        return false
+    end
+    local curInfo = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+    local curProf = curInfo and curInfo.professionID
+    if curProf ~= cd.profID then
+        local opened = false
+        if T.OpenRecipe then opened = pcall(T.OpenRecipe, spellID) end
+        if not opened and T.OpenTradeSkill then opened = pcall(T.OpenTradeSkill, cd.profID) end
+        curInfo = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+        curProf = curInfo and curInfo.professionID
+        if curProf ~= cd.profID then
+            FP:Print(string.format("Opened %s — click the button once more to craft %s!", cd.profName or "profession", cd.name or "it"))
+            return false
+        end
+    end
+    if T.CraftRecipe then
+        local ok, err = pcall(T.CraftRecipe, spellID, 1)
+        if not ok then
+            FP:Print("Couldn't craft " .. (cd.name or "item") .. ": " .. tostring(err))
+            return false
+        end
+        return true
+    end
+    return false
 end
 
 function C.ProfessionCooldowns(prof)
@@ -712,16 +807,22 @@ function C.TrackerCooldownLines()
                     and ("|cff9aa4b4Prep for next: " .. table.concat(st.prepMissing, ", ") .. "|r")
                     or ("|cff7c8594" .. cd.cdLabel .. " · mats ready|r")
                 rail = "ready"
-            elseif st.canCraftNow then
+            elseif st.readyInBags then
                 statusTag = "|cff33f29eREADY!|r"
-                subText = cd.toolID and st.toolBags > 0
+                subText = cd.useTool and st.toolBags > 0
                     and "|cff33f29eClick Salt Shaker button to craft!|r"
-                    or "|cff33f29eReady to craft (" .. cd.cdLabel .. ")|r"
+                    or "|cff33f29eAll mats in bags — ready to craft!|r"
                 rail = "done"
-                if cd.toolID and st.toolBags > 0 then useItem = cd.toolID end
+                if cd.useTool and st.toolBags > 0 then useItem = cd.toolID end
+            elseif st.canCraftNow and #st.inBank > 0 then
+                statusTag = "|cff6bb0ffREADY (in bank)|r"
+                subText = "|cff6bb0ffGrab from bank: " .. table.concat(st.inBank, ", ") .. "|r"
+                rail = "active"
+                if cd.useTool and st.toolBags > 0 then useItem = cd.toolID end
             else
                 statusTag = "|cffffd240READY (prep)|r"
-                subText = "|cffffa94dNeed: " .. table.concat(st.prepMissing, ", ") .. "|r"
+                local bankNote = #st.inBank > 0 and (" · |cff6bb0ffIn bank: " .. table.concat(st.inBank, ", ") .. "|r") or ""
+                subText = "|cffffa94dNeed: " .. table.concat(st.prepMissing, ", ") .. "|r" .. bankNote
                 rail = "active"
             end
             out[idx] = string.format("|cff33f29e%s|r  %s", cd.name, statusTag)
@@ -749,29 +850,79 @@ local function checkReadyCooldowns()
     for _, st in ipairs(C.ProfessionCooldowns()) do
         if st.unlocked and st.ready and not announcedCD[st.cd.key] then
             announcedCD[st.cd.key] = true
-            if st.canCraftNow then
-                FP:Print(string.format("|cff33f29e%s cooldown READY:|r %s (%s)!",
+            if st.readyInBags then
+                FP:Print(string.format("|cff33f29e%s CD READY:|r %s (%s) — click the EZGG pop-up button to craft!",
                     st.cd.profName, st.cd.name, st.cd.cdLabel))
+                if FP.ScreenAlert then
+                    FP.ScreenAlert("|cff33f29eCD Ready:|r " .. st.cd.name)
+                end
+            elseif st.canCraftNow and #st.inBank > 0 then
+                local bankList = table.concat(st.inBank, ", ")
+                FP:Print(string.format("|cff6bb0ff%s CD READY:|r %s — grab from your bank: %s!",
+                    st.cd.profName, st.cd.name, bankList))
+                if FP.ScreenAlert then
+                    FP.ScreenAlert("|cff6bb0ffCD Ready (in bank):|r " .. st.cd.name .. " — " .. bankList)
+                end
             elseif #st.prepMissing > 0 then
-                FP:Print(string.format("|cffffd240%s cooldown unlocked (%d+):|r %s — still need: %s. Check /ezgg craft!",
-                    st.cd.profName, st.cd.req, st.cd.name, table.concat(st.prepMissing, ", ")))
+                local bankNote = #st.inBank > 0 and (" (in bank: " .. table.concat(st.inBank, ", ") .. ")") or ""
+                FP:Print(string.format("|cffffd240%s CD READY:|r %s — missing: %s%s. Check /ezgg craft!",
+                    st.cd.profName, st.cd.name, table.concat(st.prepMissing, ", "), bankNote))
+                if FP.ScreenAlert then
+                    FP.ScreenAlert("|cffffd240CD Ready:|r " .. st.cd.name .. " (need " .. table.concat(st.prepMissing, ", ") .. ")")
+                end
             end
+        elseif not st.ready then
+            announcedCD[st.cd.key] = nil
         end
     end
 end
+C.CheckReadyCooldowns = checkReadyCooldowns
 
-for _, ev in ipairs({ "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_COOLDOWN", "SKILL_LINES_CHANGED" }) do
+-- When opening the bank, remind the player if a ready cooldown is waiting on items in their bank.
+local function checkBankCooldownReminder()
+    if not FP.db then return end
+    local reminders = {}
+    for _, st in ipairs(C.ProfessionCooldowns()) do
+        if st.unlocked and st.ready and not st.readyInBags and #st.inBank > 0 then
+            reminders[#reminders + 1] = st.cd.name .. " (" .. table.concat(st.inBank, ", ") .. ")"
+        end
+    end
+    if #reminders > 0 then
+        local msg = table.concat(reminders, "; ")
+        FP:Print("|cff6bb0ffBank reminder for ready profession CD:|r grab " .. msg)
+        if FP.ScreenAlert then
+            FP.ScreenAlert("|cff6bb0ffGrab from bank:|r " .. msg)
+        end
+    end
+end
+C.CheckBankCooldownReminder = checkBankCooldownReminder
+
+local function refreshCooldowns()
+    for _, _ in ipairs(C.ProfessionCooldowns()) do end -- syncs persisted readyAt timestamps
+    checkReadyCooldowns()
+    if FP.Goals then FP.Goals.Update() end
+    if FP.CraftUI then FP.CraftUI.Update() end
+    if FP.UI and FP.UI.UpdateProfCDButton then FP.UI.UpdateProfCDButton() end
+end
+
+for _, ev in ipairs({ "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_COOLDOWN", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED" }) do
     FP:On(ev, function()
-        FP:Schedule("profcd", 0.5, function()
-            for _, st in ipairs(C.ProfessionCooldowns()) do end -- syncs persisted readyAt timestamps
-            checkReadyCooldowns()
-            if FP.Goals then FP.Goals.Update() end
-            if FP.CraftUI then FP.CraftUI.Update() end
-        end)
+        FP:Schedule("profcd", 0.4, refreshCooldowns)
     end)
 end
+FP:On("BANKFRAME_OPENED", function()
+    FP:Schedule("profcd_bank", 0.35, function()
+        checkBankCooldownReminder()
+        if FP.UI and FP.UI.UpdateProfCDButton then FP.UI.UpdateProfCDButton() end
+    end)
+end)
 FP:On("PLAYER_LOGIN", function()
-    if C_Timer and C_Timer.After then C_Timer.After(6, checkReadyCooldowns) end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(6, function()
+            checkReadyCooldowns()
+            if FP.UI and FP.UI.UpdateProfCDButton then FP.UI.UpdateProfCDButton() end
+        end)
+    end
 end)
 
 ---------------------------------------------------------------------------

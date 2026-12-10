@@ -393,7 +393,7 @@ local function ensureHUD()
     local T = FP.Theme
 
     local f = CreateFrame("Button", "EZGGWaypointArrow", UIParent)
-    f:SetSize(224, 98)
+    f:SetSize(288, 114)
     f:SetPoint("TOP", UIParent, "TOP", 0, -155)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
@@ -443,15 +443,24 @@ local function ensureHUD()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     title:SetPoint("TOP", arrow, "BOTTOM", 0, -2)
-    title:SetWidth(220)
+    title:SetWidth(280)
     title:SetJustifyH("CENTER")
     title:SetWordWrap(false)
     styleFloatingFont(title, "row")
     f.title = title
 
+    local sub = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    sub:SetPoint("TOP", title, "BOTTOM", 0, -1)
+    sub:SetWidth(280)
+    sub:SetJustifyH("CENTER")
+    sub:SetWordWrap(false)
+    styleFloatingFont(sub, "sub")
+    sub:Hide()
+    f.sub = sub
+
     local dist = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     dist:SetPoint("TOP", title, "BOTTOM", 0, -2)
-    dist:SetWidth(220)
+    dist:SetWidth(240)
     dist:SetJustifyH("CENTER")
     dist:SetWordWrap(false)
     styleFloatingFont(dist, "sub")
@@ -514,14 +523,49 @@ function W.ApplyStyle()
     if not hud then return end
     applyWaypointChrome(hud, false)
     styleFloatingFont(hud.title, "row")
+    if hud.sub then styleFloatingFont(hud.sub, "sub") end
     styleFloatingFont(hud.dist, "sub")
     styleFloatingFont(hud.qBadge, "sub")
+end
+
+-- Split "Quest Name: NPC Name" (or "Quest — NPC") so the NPC/destination pops on
+-- Line 1 in bright gold/white and the quest title sits neatly on Line 2 without cutoff!
+local function formatWaypointLabels(raw)
+    if type(raw) ~= "string" or raw == "" then return "Waypoint", nil end
+    local left, right = raw:match("^(.-)%s*—%s*(.+)$")
+    if not left then
+        left, right = raw:match("^(.-):%s+(.+)$")
+    end
+    if left and right and left ~= "" and right ~= "" then
+        -- Avoid flipping prefixes like "Step 4: ..." or "Note: ..." where left is short metadata
+        if not left:match("^[Ss]tep%s*%d") and not left:match("^[Bb]oss") and #left >= 5 then
+            return "|cffffe066" .. right .. "|r", "|cffb8c4d8" .. left .. "|r"
+        end
+    end
+    return "|cffffffff" .. raw .. "|r", nil
+end
+
+local function setWaypointText(primary, secondary)
+    hud.title:SetText(primary or "")
+    if hud.sub then
+        if secondary and secondary ~= "" then
+            hud.sub:SetText(secondary)
+            hud.sub:Show()
+            hud.dist:ClearAllPoints()
+            hud.dist:SetPoint("TOP", hud.sub, "BOTTOM", 0, -2)
+        else
+            hud.sub:SetText("")
+            hud.sub:Hide()
+            hud.dist:ClearAllPoints()
+            hud.dist:SetPoint("TOP", hud.title, "BOTTOM", 0, -2)
+        end
+    end
 end
 
 function W.Tick()
     if not hud then return end
     if hudPreviewing and #queue == 0 then
-        hud.title:SetText("|cff33f29eEZGG Waypoint|r")
+        setWaypointText("|cffffe066Myranda the Hag|r", "|cffb8c4d8The Testament of Rexxar|r")
         hud.dist:SetText("|cffffffff142 yd|r |cff8a909e· 14s|r")
         hud.qBadge:SetText("|cff8a909e1/3|r")
         hud.arrow:SetVertexColor(0.20, 0.95, 0.62, 1)
@@ -535,7 +579,8 @@ function W.Tick()
         return
     end
 
-    hud.title:SetText(wp.title or mapName(wp.mapID))
+    local mainLbl, subLbl = formatWaypointLabels(wp.title or mapName(wp.mapID))
+    setWaypointText(mainLbl, subLbl)
     hud.qBadge:SetText(#queue > 1 and string.format("|cff33f29e%d|r|cff7c8594/%d|r", activeIdx, #queue) or "")
 
     local dist, bearing, same = W.ComputeVector(wp)
