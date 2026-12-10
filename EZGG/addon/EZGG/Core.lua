@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.0"
+FP.version = "0.3.1"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -181,7 +181,7 @@ end
 
 local function getAddonVersion()
     local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-    return (meta and meta(ADDON, "Version")) or "0.3.0"
+    return (meta and meta(ADDON, "Version")) or "0.3.1"
 end
 
 local function compareVer(a, b)
@@ -642,3 +642,79 @@ SlashCmdList.EZGG = function(msg)
         for _, line in ipairs(HELP) do FP:Print(line) end
     end
 end
+
+---------------------------------------------------------------------------
+-- Peer-to-peer Version Check (notifies once per session if a guildmate or
+-- party/raid member is running a newer release of EZGG, just like DBM!)
+---------------------------------------------------------------------------
+local VER_PREFIX = "EZGGVer"
+local verNotified = false
+local verLastSent = {}
+
+local function parseSemver(v)
+    if type(v) ~= "string" then return nil end
+    local a, b, c = v:match("^(%d+)%.(%d+)%.(%d+)$")
+    if not a then return nil end
+    a, b, c = tonumber(a), tonumber(b), tonumber(c)
+    if not (a and b and c) or a > 99 or b > 999 or c > 999 then return nil end
+    return a, b, c
+end
+
+local function isNewerVersion(remote, localVer)
+    local ra, rb, rc = parseSemver(remote)
+    local la, lb, lc = parseSemver(localVer)
+    if not (ra and la) then return false end
+    if ra ~= la then return ra > la end
+    if rb ~= lb then return rb > lb end
+    return rc > lc
+end
+FP._IsNewerVersion = isNewerVersion
+
+local function sendVersionPing(channel)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    local nowT = (GetTime and GetTime()) or 0
+    if verLastSent[channel] and (nowT - verLastSent[channel]) < 300 then return end
+    verLastSent[channel] = nowT
+    pcall(C_ChatInfo.SendAddonMessage, VER_PREFIX, "V:" .. tostring(FP.version or "0.3.1"), channel)
+end
+
+local function broadcastVersion()
+    if IsInGuild and IsInGuild() then sendVersionPing("GUILD") end
+    if IsInGroup then
+        local inInst = IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2)
+        if inInst then
+            sendVersionPing("INSTANCE_CHAT")
+        elseif IsInRaid and IsInRaid() then
+            sendVersionPing("RAID")
+        elseif IsInGroup() then
+            sendVersionPing("PARTY")
+        end
+    end
+end
+
+FP:On("PLAYER_LOGIN", function()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+        pcall(C_ChatInfo.RegisterAddonMessagePrefix, VER_PREFIX)
+    end
+    FP:Schedule("ver_ping", 6, broadcastVersion)
+end)
+
+FP:On("GROUP_ROSTER_UPDATE", function()
+    FP:Schedule("ver_ping", 4, broadcastVersion)
+end)
+
+FP:On("CHAT_MSG_ADDON", function(_, prefix, msg)
+    if verNotified then return end
+    if issecretvalue and (issecretvalue(prefix) or issecretvalue(msg)) then return end
+    if prefix ~= VER_PREFIX or type(msg) ~= "string" then return end
+    local remoteVer = msg:match("^V:([%d%.]+)$")
+    if not remoteVer then return end
+    local myVer = FP.version or "0.3.1"
+    if isNewerVersion(remoteVer, myVer) then
+        verNotified = true
+        FP:Print(string.format(
+            "|cff33f29eA newer version of EZGG (v%s) is available!|r Update via |cffffd240CurseForge|r or |cff6bb0ffjimmyjamstudio.com/ezgg|r",
+            remoteVer))
+    end
+end)

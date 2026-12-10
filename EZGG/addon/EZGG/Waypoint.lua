@@ -309,6 +309,26 @@ local function showMenu(anchor)
             if not cfg().nativePin then syncNativePin(nil) else syncNativePin(W.Active()) end
         end,
     }
+    entries[#entries + 1] = {
+        text = (cfg().boxed and "|cff33f29e* |r" or "  ") .. "Show dark box behind arrow",
+        tip = "Off by default for a clean floating TomTom-style arrow.",
+        value = function()
+            cfg().boxed = not cfg().boxed
+            W.ApplyStyle()
+        end,
+    }
+    entries[#entries + 1] = {
+        text = "Reset arrow position (top-center)",
+        value = function()
+            if FP.db and FP.db.layout and FP.db.layout.hud then
+                FP.db.layout.hud.waypoint = nil
+            end
+            if hud then
+                hud:ClearAllPoints()
+                hud:SetPoint("TOP", UIParent, "TOP", 0, -155)
+            end
+        end,
+    }
     if TomTom and TomTom.AddWaypoint then
         entries[#entries + 1] = {
             text = cfg().useTomTom and "|cff33f29e[x]|r Forward to TomTom instead" or "[ ] Forward to TomTom instead",
@@ -321,14 +341,60 @@ local function showMenu(anchor)
     FP.UI.PickList(anchor, entries, function(fn) if fn then fn() end end)
 end
 
+local function applyWaypointChrome(f, hovered)
+    if not f then return end
+    local T = FP.Theme
+    local showBox = cfg().boxed and true or false
+    if showBox and T and T.ApplyHUDStyle then
+        T.ApplyHUDStyle(f)
+    else
+        -- Clean floating TomTom-style open arrow: zero box clutter unless hovered!
+        if f._fpBg then
+            if hovered then
+                f._fpBg:SetColorTexture(0.04, 0.06, 0.09, 0.34)
+            else
+                f._fpBg:SetColorTexture(0, 0, 0, 0)
+            end
+        end
+        if f._fpBorder then
+            for _, edge in ipairs(f._fpBorder) do edge:Hide() end
+        end
+        if f._fpAccent then f._fpAccent:Hide() end
+        if f._fpSheen then f._fpSheen:Hide() end
+        if f._fpShadow then
+            for _, sh in ipairs(f._fpShadow) do sh:Hide() end
+        end
+    end
+    if f.clrBtn then
+        f.clrBtn:SetAlpha((showBox or hovered) and 1 or 0)
+    end
+end
+
+local function styleFloatingFont(fs, role)
+    if not (fs and fs.SetFont) then return end
+    local T = FP.Theme
+    if T and T.ApplyHUDFont then T.ApplyHUDFont(fs, role) end
+    -- Ensure crisp outline & strong shadow so floating text pops over bright terrain without a box!
+    if fs.GetFont then
+        local path, size, flags = fs:GetFont()
+        if path and size and (not flags or not flags:find("OUTLINE", 1, true)) then
+            pcall(fs.SetFont, fs, path, size, "OUTLINE")
+        end
+    end
+    if fs.SetShadowOffset and fs.SetShadowColor then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.98)
+    end
+end
+
 local function ensureHUD()
     if hud then return hud end
     if not (CreateFrame and UIParent) then return nil end
     local T = FP.Theme
 
     local f = CreateFrame("Button", "EZGGWaypointArrow", UIParent)
-    f:SetSize(168, 100)
-    f:SetPoint("TOP", UIParent, "TOP", 0, -118)
+    f:SetSize(224, 98)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -155)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -338,52 +404,60 @@ local function ensureHUD()
 
     if T and T.Backdrop then
         T.Backdrop(f, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
-        if T.ApplyHUDStyle then T.ApplyHUDStyle(f) end
     end
 
     -- 64-angle 3D perspective beveled arrow (Media/arrow3d.tga, 8x8 sprite sheet)
     local arrow = f:CreateTexture(nil, "OVERLAY")
-    arrow:SetSize(48, 48)
-    arrow:SetPoint("TOP", 0, -6)
+    arrow:SetSize(56, 56)
+    arrow:SetPoint("TOP", 0, -2)
     local texPath = (T and T.MEDIA and T.MEDIA.ARROW3D) or "Interface\\AddOns\\EZGG\\Media\\arrow3d.tga"
     arrow:SetTexture(texPath)
     setArrowAngle(arrow, 0)
     arrow:SetVertexColor(0.20, 0.95, 0.62, 1)
     f.arrow = arrow
 
-    -- Queue counter badge in top-right (shown when >= 2 waypoints queued)
+    -- Queue counter badge tucked beside arrow (shown when >= 2 waypoints queued)
     local qBadge = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    qBadge:SetPoint("TOPRIGHT", -6, -6)
-    qBadge:SetJustifyH("RIGHT")
+    qBadge:SetPoint("TOPLEFT", arrow, "TOPRIGHT", 2, -6)
+    qBadge:SetJustifyH("LEFT")
+    styleFloatingFont(qBadge, "sub")
     f.qBadge = qBadge
 
-    -- Close button in top-left on hover or via small 'x'
+    -- Close button (fades in cleanly on hover so open floating mode stays clutter-free!)
     local clrBtn = CreateFrame("Button", nil, f)
     clrBtn:SetSize(16, 16)
-    clrBtn:SetPoint("TOPLEFT", 4, -4)
+    clrBtn:SetPoint("TOPRIGHT", arrow, "TOPLEFT", -2, -4)
     local clrFs = clrBtn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     clrFs:SetPoint("CENTER", 0, 0)
-    clrFs:SetText("|cff7c8594x|r")
-    clrBtn:SetScript("OnEnter", function() clrFs:SetText("|cffff6b6bx|r") end)
-    clrBtn:SetScript("OnLeave", function() clrFs:SetText("|cff7c8594x|r") end)
+    clrFs:SetText("|cff9aa4b4x|r")
+    clrBtn:SetScript("OnEnter", function()
+        applyWaypointChrome(f, true)
+        clrFs:SetText("|cffff6b6bx|r")
+    end)
+    clrBtn:SetScript("OnLeave", function()
+        clrFs:SetText("|cff9aa4b4x|r")
+        applyWaypointChrome(f, false)
+    end)
     clrBtn:SetScript("OnClick", function() W.Remove(activeIdx) end)
     f.clrBtn = clrBtn
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    title:SetPoint("TOP", arrow, "BOTTOM", 0, -3)
-    title:SetWidth(152)
+    title:SetPoint("TOP", arrow, "BOTTOM", 0, -2)
+    title:SetWidth(220)
     title:SetJustifyH("CENTER")
     title:SetWordWrap(false)
-    if T and T.ApplyHUDFont then T.ApplyHUDFont(title, "row") end
+    styleFloatingFont(title, "row")
     f.title = title
 
     local dist = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     dist:SetPoint("TOP", title, "BOTTOM", 0, -2)
-    dist:SetWidth(152)
+    dist:SetWidth(220)
     dist:SetJustifyH("CENTER")
     dist:SetWordWrap(false)
-    if T and T.ApplyHUDFont then T.ApplyHUDFont(dist, "sub") end
+    styleFloatingFont(dist, "sub")
     f.dist = dist
+
+    applyWaypointChrome(f, false)
 
     f:SetScript("OnDragStart", function(self)
         if (InCombatLockdown and InCombatLockdown()) or (FP.db and FP.db.counter and FP.db.counter.locked) then return end
@@ -402,6 +476,7 @@ local function ensureHUD()
         end
     end)
     f:SetScript("OnEnter", function(self)
+        applyWaypointChrome(self, true)
         if not GameTooltip then return end
         local wp = W.Active()
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -417,7 +492,10 @@ local function ensureHUD()
         GameTooltip:AddLine("Drag to move  ·  Right-click for options / clear", 0.55, 0.60, 0.68)
         GameTooltip:Show()
     end)
-    f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    f:SetScript("OnLeave", function(self)
+        applyWaypointChrome(self, false)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
 
     f:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0.03)
@@ -434,12 +512,10 @@ end
 
 function W.ApplyStyle()
     if not hud then return end
-    local T = FP.Theme
-    if T and T.ApplyHUDStyle then T.ApplyHUDStyle(hud) end
-    if T and T.ApplyHUDFont then
-        T.ApplyHUDFont(hud.title, "row")
-        T.ApplyHUDFont(hud.dist, "sub")
-    end
+    applyWaypointChrome(hud, false)
+    styleFloatingFont(hud.title, "row")
+    styleFloatingFont(hud.dist, "sub")
+    styleFloatingFont(hud.qBadge, "sub")
 end
 
 function W.Tick()
@@ -720,7 +796,7 @@ if FP.Layout and FP.Layout.RegisterHUD then
     FP.Layout.RegisterHUD({
         key = "waypoint",
         label = "EZGG Waypoint Arrow",
-        defaultPoint = { "TOP", "TOP", 0, -118 },
+        defaultPoint = { "TOP", "TOP", 0, -155 },
         getFrame = function() return ensureHUD() end,
         preview = function()
             hudPreviewing = true

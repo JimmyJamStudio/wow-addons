@@ -1,6 +1,15 @@
-# Changelog
+# ChangeAndlog
 
 All notable changes to **EZGG** are documented in this file.
+
+## [0.3.1] - 2026-12-10
+
+### Added
+- **Peer-to-Peer Update Notifications:** Quietly checks versions with guildmates and party/raid members running EZGG (over hidden `EZGGVer` addon comms) and prints a single non-spammy chat notice per session if a newer release is available.
+- **Open Floating 3D Waypoint Arrow:** Redesigned the built-in 3D emerald waypoint arrow to float cleanly and borderlessly over the world (TomTom style) at the classic top-center position (`TOP, 0, -155`) with a larger `56×56` arrow, wider `220px` outlined title & distance text, hover-only close button, and Right-click options to reset position or re-enable a dark box backdrop.
+
+### Fixed
+- **Market UI & Shopping Drawer Font Glyphs:** Replaced non-ASCII symbols (`☆`, `★`, `○`, `→`, `✓`) with crisp Classic-safe labels so Market buttons, badges, and Shopping Drawer checkoffs never show missing-glyph boxes in WoW's Friz font.
 
 ## [0.3.0] - 2026-12-10
 
