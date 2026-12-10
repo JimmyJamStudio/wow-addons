@@ -8,9 +8,10 @@ Usage:
 from collections import deque
 from pathlib import Path
 import math
+import os
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
-BRAIN_DIR = Path(r"C:\Users\caldw\.gemini\antigravity\brain\bf408e13-bdca-48e3-8acf-116ad20a563f")
+BRAIN_DIR = Path(os.environ.get("EZGG_ART_DIR", "."))
 MEDIA_DIR = Path(__file__).resolve().parent.parent / "addon" / "EZGG" / "Media"
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
