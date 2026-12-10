@@ -2,6 +2,17 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.4] - 2026-12-10
+
+### Added
+- **1-Click Fast Skinning Button & Instant Auto-Loot (`/ezgg skin`, Tweaks tab):**
+  - Floating **`CLICK TO SKIN!`** pop-up appears automatically when a looted, skinnable corpse within your skill level is in range (only when you know **Skinning** and carry/equip a Skinning Knife, Finkle's Skinner, or Zulian Slicer).
+  - Left-Click the pop-up directly out of combat to skin in 1 click (powered by Blizzard's combat-safe Restricted Environment `SecureHandlerEnterLeaveTemplate` + combat state driver so Left-Click can never get stuck), and tap your bound Interact Key (`[F]`) to skin even mid-combat!
+  - Featured **Fast Skinning & Interact Key** card at the top of the **Tweaks** tab: click **`Set Skin Key`** and press any key or Mouse Wheel to bind `INTERACTTARGET` and enable wide Soft-Interact (`SoftTargetInteract = 3`, `SoftTargetInteractArc = 2`, `SoftTargetIconInteract = 1`) + 1-frame **Instant Fast Auto-Loot** (`LOOT_READY`).
+- **On-Use Equipped & Bagged Gear on Quick Bar (`EQ -> USE -> BACK`):**
+  - Quick Potion & Gadget Bar picker now scans all **equipped slots (1–19)** and bags for any activatable equipment (necks, trinkets, rings, helms, cloaks, boots, weapons, shields — including WoW: Forever custom gear via a tooltip `"Use:"` fallback) under a dedicated **`ON-USE EQUIPMENT (EQUIPPED & BAGS)`** section.
+  - Added a clean **3-state `EQ -> USE -> BACK` lifecycle** + per-slot **`Auto-swap back after use: ON / OFF`** toggle (defaults to Manual for wear-and-keep items like *Amulet of Draconic Subversion*, *Drakefire Amulet*, *Spectral Essence*, *Argent Dawn Commission*, and *Onyxia Scale Cloak*; Auto for quick gadgets like *Luffa*) plus instant **`Alt + Click`** swap-back anytime.
+
 ## [0.3.3] - 2026-12-10
 
 ### Fixed

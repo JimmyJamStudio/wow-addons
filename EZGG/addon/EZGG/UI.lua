@@ -1590,6 +1590,483 @@ FP:On("PLAYER_REGEN_ENABLED", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Fast Skinning Prompt (pops up when a skinnable corpse is in interact range)
+-- Works IN COMBAT & out of combat using Blizzard's Soft-Interact + Interact Key.
+---------------------------------------------------------------------------
+local skinPrompt, skinClickCatcher
+local skinHasProf, skinProfDirty = false, true
+local skinBindingMode = false
+local skinCastingUntil = 0
+local pendingSkinCatcher = false
+local SKIN_ICON = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01"
+local SKINNING_KNIFE_IDS = { 7005, 12709, 19901 } -- Skinning Knife, Finkle's Skinner, Zulian Slicer
+
+local function skinDB()
+    FP.db = FP.db or {}
+    FP.db.skinPrompt = FP.db.skinPrompt or { shown = true }
+    return FP.db.skinPrompt
+end
+
+local function playerHasSkinningKnife()
+    local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if getCount then
+        for _, id in ipairs(SKINNING_KNIFE_IDS) do
+            local ok, n = pcall(getCount, id, false)
+            if ok and type(n) == "number" and n > 0 then return true end
+        end
+        return false
+    end
+    if IsEquippedItem then
+        for _, id in ipairs(SKINNING_KNIFE_IDS) do
+            if IsEquippedItem(id) then return true end
+        end
+    end
+    if FP.Items and FP.Items.CountAll and FP.Items.BagIDs then
+        local counts = FP.Items.CountAll(FP.Items.BagIDs())
+        for _, id in ipairs(SKINNING_KNIFE_IDS) do
+            if (counts[id] or 0) > 0 then return true end
+        end
+    end
+    return false
+end
+
+local function playerHasSkinning()
+    if not skinProfDirty then return skinHasProf end
+    skinProfDirty = false
+    skinHasProf = false
+    if GetProfessions and GetProfessionInfo then
+        local idx = { GetProfessions() }
+        for i = 1, 6 do
+            if idx[i] then
+                local ok, name, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, idx[i])
+                if ok and (skillLine == 393 or (type(name) == "string" and name:lower() == "skinning")) then
+                    skinHasProf = true
+                    return true
+                end
+            end
+        end
+    elseif GetNumSkillLines and GetSkillLineInfo then
+        for i = 1, (GetNumSkillLines() or 0) do
+            local ok, name, isHeader = pcall(GetSkillLineInfo, i)
+            if ok and not isHeader and type(name) == "string" and name:lower() == "skinning" then
+                skinHasProf = true
+                return true
+            end
+        end
+    end
+    return skinHasProf
+end
+
+local function formatBindKey(k)
+    if not k or k == "" then return nil end
+    local short = k
+        :gsub("MOUSEWHEELDOWN", "MWHEELDN")
+        :gsub("MOUSEWHEELUP", "MWHEELUP")
+        :gsub("BUTTON3", "MID-BTN")
+        :gsub("BUTTON4", "MB4")
+        :gsub("BUTTON5", "MB5")
+        :gsub("SHIFT%-", "S-")
+        :gsub("CTRL%-", "C-")
+        :gsub("ALT%-", "A-")
+    return short
+end
+
+local function isUnitSkinnable(unit)
+    if not (unit and UnitExists and UnitExists(unit)) then return false, nil end
+    if UnitIsPlayer and UnitIsPlayer(unit) then return false, nil end
+    if not (UnitIsDead and UnitIsDead(unit)) then return false, nil end
+    -- For "target" (non-softinteract), check close range out of combat so distant corpses don't pop the prompt.
+    if unit ~= "softinteract" then
+        if InCombatLockdown and InCombatLockdown() then return false, nil end
+        if CheckInteractDistance and not CheckInteractDistance(unit, 3) then return false, nil end
+    end
+    local tip = C_TooltipInfo and C_TooltipInfo.GetUnit and C_TooltipInfo.GetUnit(unit)
+    if not (tip and tip.lines) then return false, nil end
+    local skinWord = (_G.UNIT_SKINNABLE_LEATHER and tostring(_G.UNIT_SKINNABLE_LEATHER):lower()) or "skinnable"
+    local matched = false
+    for _, line in ipairs(tip.lines) do
+        local txt = line and line.leftText
+        if txt and not (issecretvalue and issecretvalue(txt)) and type(txt) == "string" then
+            local low = txt:lower()
+            if low == "skinnable" or low == skinWord or low:find("skinnable", 1, true) then
+                -- Skip red "Skinnable" (skill too low to skin this mob)
+                local col = line.leftColor
+                if col and col.r and col.g and col.b and col.r > 0.8 and col.g < 0.25 and col.b < 0.25 then
+                    return false, nil
+                end
+                matched = true
+                break
+            end
+        end
+    end
+    if not matched then return false, nil end
+    local rawName = UnitName and UnitName(unit)
+    if issecretvalue and issecretvalue(rawName) then rawName = nil end
+    return true, (type(rawName) == "string" and rawName ~= "") and rawName or "Corpse"
+end
+
+local function detectSkinnableCorpse()
+    local ok, name = isUnitSkinnable("softinteract")
+    if ok then return name, "softinteract" end
+    ok, name = isUnitSkinnable("target")
+    if ok then return name, "target" end
+    return nil, nil
+end
+
+local function buildSkinPrompt()
+    if skinPrompt then return skinPrompt end
+    local f = CreateFrame("Button", "EZGGSkinPrompt", UIParent)
+    f:SetSize(196, 46)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:RegisterForDrag("LeftButton")
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    T.Backdrop(f, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
+
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(30, 30)
+    f.icon:SetPoint("LEFT", 8, -1)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.icon:SetTexture(SKIN_ICON)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, -1)
+    f.title:SetPoint("RIGHT", -8, 0)
+    f.title:SetJustifyH("LEFT")
+    f.title:SetWordWrap(false)
+    pcall(f.title.SetFont, f.title, "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+
+    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.sub:SetPoint("BOTTOMLEFT", f.icon, "BOTTOMRIGHT", 8, 1)
+    f.sub:SetPoint("RIGHT", -8, 0)
+    f.sub:SetJustifyH("LEFT")
+    f.sub:SetWordWrap(false)
+
+    local hl = f:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -3)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    hl:SetColorTexture(1, 1, 1, 0.10)
+
+    local function stopBinding()
+        skinBindingMode = false
+        if f.EnableKeyboard then f:EnableKeyboard(false) end
+        UI.UpdateSkinPrompt()
+    end
+
+    local function captureKey(key)
+        if not skinBindingMode then return end
+        if key == "ESCAPE" then
+            stopBinding()
+            FP:Print("Cancelled skinning keybind.")
+            return
+        end
+        if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" then
+            return
+        end
+        local mods = ""
+        if IsShiftKeyDown and IsShiftKeyDown() then mods = mods .. "SHIFT-" end
+        if IsControlKeyDown and IsControlKeyDown() then mods = mods .. "CTRL-" end
+        if IsAltKeyDown and IsAltKeyDown() then mods = mods .. "ALT-" end
+        local fullKey = mods .. key
+        skinBindingMode = false
+        if f.EnableKeyboard then f:EnableKeyboard(false) end
+        if FP.Tweaks and FP.Tweaks.EnableFastSkinning then
+            FP.Tweaks.EnableFastSkinning(fullKey)
+        end
+        UI.UpdateSkinPrompt()
+    end
+
+    f:SetScript("OnKeyDown", function(_, key) captureKey(key) end)
+    f:SetScript("OnMouseWheel", function(_, delta)
+        if skinBindingMode then
+            captureKey(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
+        end
+    end)
+    f:SetScript("OnClick", function(_, mouseBtn)
+        if skinBindingMode then
+            if mouseBtn == "MiddleButton" then captureKey("BUTTON3") end
+            return
+        end
+        if InCombatLockdown and InCombatLockdown() then
+            local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
+            FP:Print(k and ("Tap |cffffd240[" .. k .. "]|r to skin immediately!") or "Bind an Interact Key right after combat (/ezgg skin F).")
+            return
+        end
+        local curKey = GetBindingKey and GetBindingKey("INTERACTTARGET")
+        if mouseBtn == "RightButton" or not curKey then
+            skinBindingMode = true
+            if f.EnableKeyboard then f:EnableKeyboard(true) end
+            f.title:SetText("|cffffd240PRESS SKIN KEY...|r")
+            f.sub:SetText("|cff9aa4b4Key or Mouse Wheel (Esc cancels)|r")
+            return
+        end
+        -- Left-click when already bound: ensure wide Soft-Interact + Fast Auto-Loot are enabled and remind key!
+        if FP.Tweaks and FP.Tweaks.EnableFastSkinning then
+            FP.Tweaks.EnableFastSkinning(nil)
+        end
+    end)
+
+    f:SetScript("OnDragStart", function(self)
+        if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
+            self._dragging = true
+            self:StartMoving()
+        end
+    end)
+    f:SetScript("OnDragStop", function(self)
+        if not self._dragging then return end
+        self._dragging = nil
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        if p then
+            skinDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+            if FP.Layout then FP.Layout.SaveHUD("skinPrompt", self) end
+        end
+    end)
+
+    f:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddDoubleLine("|cff33f29eEZGG|r  |cffffffffFast Skinning|r", k and ("|cffffd240[" .. k .. "]|r") or "|cff33f29e1-Click|r")
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "|cff33f29eSkin corpse now (out of combat)|r")
+        if k then
+            GameTooltip:AddDoubleLine("|cffffd240Tap [" .. k .. "]|r", "|cff33f29eSkin instantly (works in combat too!)|r")
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeChange Fast-Skin keybind|r")
+        else
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeBind a combat skin key + wide Soft-Interact|r")
+        end
+        GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "|cffdce3eeMove button|r")
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+    -- Secure 1-click skinning overlay (out of combat): hovering binds Left-Click to
+    -- Blizzard's INTERACTTARGET inside the Restricted Environment, and OnLeave / OnHide /
+    -- entering combat immediately ClearBindings() inside the secure environment so
+    -- Left-Click can NEVER get stuck.
+    f._attachCatcher = function()
+        if skinClickCatcher then return end
+        if InCombatLockdown and InCombatLockdown() then pendingSkinCatcher = true; return end
+        local okC, catcher = pcall(CreateFrame, "Button", "EZGGSkinClickCatcher", f,
+            "SecureHandlerEnterLeaveTemplate,SecureHandlerShowHideTemplate,SecureHandlerStateTemplate")
+        if okC and catcher then
+            catcher:SetAllPoints(f)
+            catcher:SetFrameLevel((f:GetFrameLevel() or 1) + 5)
+            catcher:EnableMouse(true)
+            catcher:RegisterForDrag("LeftButton")
+            catcher:RegisterForClicks("RightButtonUp")
+            local cHl = catcher:CreateTexture(nil, "HIGHLIGHT")
+            cHl:SetPoint("TOPLEFT", 1, -3)
+            cHl:SetPoint("BOTTOMRIGHT", -1, 1)
+            cHl:SetColorTexture(0.20, 0.95, 0.62, 0.14)
+
+            catcher:SetAttribute("_onenter", [[
+                if not IsShiftKeyDown() and self:GetAttribute("skinActive") then
+                    self:SetBinding(true, "BUTTON1", "INTERACTTARGET")
+                end
+            ]])
+            catcher:SetAttribute("_onleave", [[
+                self:ClearBindings()
+            ]])
+            catcher:SetAttribute("_onhide", [[
+                self:ClearBindings()
+            ]])
+            catcher:SetAttribute("_onstate-combat", [[
+                if newstate == "1" then
+                    self:ClearBindings()
+                    self:Hide()
+                end
+            ]])
+            if RegisterStateDriver then
+                pcall(RegisterStateDriver, catcher, "combat", "[combat] 1; 0")
+            end
+            catcher:HookScript("OnEnter", function()
+                local fn = f:GetScript("OnEnter")
+                if fn then fn(f) end
+            end)
+            catcher:HookScript("OnLeave", function()
+                local fn = f:GetScript("OnLeave")
+                if fn then fn(f) end
+            end)
+            catcher:SetScript("OnClick", function(_, mouseBtn)
+                if mouseBtn == "RightButton" then
+                    local fn = f:GetScript("OnClick")
+                    if fn then fn(f, mouseBtn) end
+                end
+            end)
+            catcher:SetScript("OnDragStart", function()
+                local fn = f:GetScript("OnDragStart")
+                if fn then fn(f) end
+            end)
+            catcher:SetScript("OnDragStop", function()
+                local fn = f:GetScript("OnDragStop")
+                if fn then fn(f) end
+            end)
+            catcher:Hide()
+            skinClickCatcher = catcher
+        end
+    end
+    f._attachCatcher()
+
+    f:Hide()
+    skinPrompt = f
+    if FP.Layout then
+        FP.Layout.ApplyHUD("skinPrompt", f)
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, -96)
+    end
+    return f
+end
+
+local function syncSkinCatcher(wantClickActive)
+    if not skinClickCatcher then
+        if wantClickActive then pendingSkinCatcher = true end
+        return
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        pendingSkinCatcher = true
+        return
+    end
+    pendingSkinCatcher = false
+    skinClickCatcher:SetAttribute("skinActive", wantClickActive and true or false)
+    skinClickCatcher:SetShown(wantClickActive and true or false)
+end
+
+function UI.UpdateSkinPrompt(previewMode)
+    local cfg = skinDB()
+    if skinBindingMode and skinPrompt then
+        syncSkinCatcher(false)
+        skinPrompt:Show()
+        return
+    end
+    local nowT = GetTime and GetTime() or 0
+    local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+    local mobName
+    if previewMode then
+        mobName = "Timber Wolf"
+    elseif cfg.shown ~= false and playerHasSkinning() and playerHasSkinningKnife() and nowT >= skinCastingUntil then
+        mobName = detectSkinnableCorpse()
+    end
+    if not mobName then
+        syncSkinCatcher(false)
+        if skinPrompt then skinPrompt:Hide() end
+        return
+    end
+    local f = buildSkinPrompt()
+    if f._fpAccent then f._fpAccent:SetColorTexture(T.C.ACCENT[1], T.C.ACCENT[2], T.C.ACCENT[3], 1) end
+    T.SetBorderColor(f, T.C.ACCENT_BORDER)
+    local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
+    if inCombat then
+        if k then
+            f.title:SetText("|cffffd240[" .. k .. "]|r |cff33f29eSKIN!|r")
+        else
+            f.title:SetText("|cffffd240SKIN (bind key)|r")
+        end
+    else
+        if k then
+            f.title:SetText("|cff33f29eCLICK TO SKIN|r |cffffd240[" .. k .. "]|r")
+        else
+            f.title:SetText("|cff33f29eCLICK TO SKIN!|r")
+        end
+    end
+    f.sub:SetText("|cffffffff" .. mobName .. "|r")
+    f:Show()
+    syncSkinCatcher(not previewMode and not inCombat)
+end
+UI._IsUnitSkinnable = isUnitSkinnable
+UI._HasSkinningKnife = playerHasSkinningKnife
+
+-- Reusable 1-click keybind capture for INTERACTTARGET (used in Tweaks & Settings).
+function UI.FormatBindKey(k) return formatBindKey(k) end
+function UI.AttachInteractKeyCapture(btn, onChanged)
+    if not btn then return end
+    local capturing = false
+    btn:EnableMouseWheel(true)
+    local function finish(key)
+        capturing = false
+        if btn.EnableKeyboard then btn:EnableKeyboard(false) end
+        if key and key ~= "ESCAPE" and FP.Tweaks and FP.Tweaks.EnableFastSkinning then
+            FP.Tweaks.EnableFastSkinning(key)
+        elseif key == "ESCAPE" then
+            FP:Print("Cancelled skinning keybind.")
+        end
+        if onChanged then onChanged() end
+    end
+    local function capture(key)
+        if not capturing then return end
+        if key == "ESCAPE" then finish("ESCAPE"); return end
+        if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" then return end
+        local mods = ""
+        if IsShiftKeyDown and IsShiftKeyDown() then mods = mods .. "SHIFT-" end
+        if IsControlKeyDown and IsControlKeyDown() then mods = mods .. "CTRL-" end
+        if IsAltKeyDown and IsAltKeyDown() then mods = mods .. "ALT-" end
+        finish(mods .. key)
+    end
+    btn:SetScript("OnKeyDown", function(_, key) capture(key) end)
+    btn:SetScript("OnMouseWheel", function(_, delta)
+        if capturing then capture(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN") end
+    end)
+    btn:SetScript("OnClick", function(_, mouseBtn)
+        if InCombatLockdown and InCombatLockdown() then
+            FP:Print("Can't change keybinds during combat. Try right after combat!")
+            return
+        end
+        if capturing then
+            if mouseBtn == "MiddleButton" then capture("BUTTON3") else finish("ESCAPE") end
+            return
+        end
+        capturing = true
+        if btn.EnableKeyboard then btn:EnableKeyboard(true) end
+        btn:SetText("|cffffd240Press any key...|r")
+    end)
+end
+
+if FP.Layout then
+    FP.Layout.RegisterHUD({
+        key = "skinPrompt",
+        label = "EZGG: Fast Skinning Prompt",
+        defaultPoint = { "CENTER", "CENTER", 0, -96 },
+        legacyPoint = function() return FP.db and FP.db.skinPrompt and FP.db.skinPrompt.point end,
+        getFrame = function() return buildSkinPrompt() end,
+        onSave = function(pt) if FP.db and pt then skinDB().point = pt end end,
+        onReset = function() if FP.db then skinDB().point = nil end end,
+        preview = function() UI.UpdateSkinPrompt(true) end,
+        endPreview = function() UI.UpdateSkinPrompt(false) end,
+    })
+end
+
+for _, ev in ipairs({ "PLAYER_SOFT_INTERACT_CHANGED", "PLAYER_TARGET_CHANGED", "LOOT_CLOSED", "UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
+    FP:On(ev, function() FP:Schedule("skinprompt", 0.05, function() UI.UpdateSkinPrompt(false) end) end)
+end
+FP:On("SKILL_LINES_CHANGED", function()
+    skinProfDirty = true
+    FP:Schedule("skinprompt", 0.2, function() UI.UpdateSkinPrompt(false) end)
+end)
+FP:On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
+    if unit == "player" and (spellID == 8613 or spellID == 8617 or spellID == 8618 or spellID == 10768) then
+        skinCastingUntil = (GetTime and GetTime() or 0) + 1.8
+        syncSkinCatcher(false)
+        if skinPrompt then skinPrompt:Hide() end
+    end
+end)
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if pendingSkinCatcher or skinPrompt then
+        if skinPrompt and not skinClickCatcher and skinPrompt._attachCatcher then
+            skinPrompt._attachCatcher()
+        end
+        UI.UpdateSkinPrompt(false)
+    end
+end)
+FP:On("PLAYER_LOGIN", function()
+    skinProfDirty = true
+    FP:Schedule("skinprompt", 1.5, function() UI.UpdateSkinPrompt(false) end)
+end)
+
+---------------------------------------------------------------------------
 -- Quick Potion & Consumable Bar (2 or 4 compact combat-safe buttons)
 ---------------------------------------------------------------------------
 local POT_BTN = 40
@@ -1650,6 +2127,42 @@ local function potDB()
     return c
 end
 
+local function itemHasUseEffect(id, link, invSlot, bag, slot)
+    local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    if getSpell then
+        local ok, sName, sID = pcall(getSpell, link or id)
+        if ok and ((type(sName) == "string" and sName ~= "") or (type(sID) == "number" and sID > 0)) then
+            return true
+        end
+        if link and id then
+            local ok2, sName2, sID2 = pcall(getSpell, id)
+            if ok2 and ((type(sName2) == "string" and sName2 ~= "") or (type(sID2) == "number" and sID2 > 0)) then
+                return true
+            end
+        end
+    end
+    -- Fallback for WoW: Forever custom on-use gear whose spell isn't returned by GetItemSpell yet
+    if C_TooltipInfo then
+        local tip
+        if invSlot and C_TooltipInfo.GetInventoryItem then
+            local ok, t = pcall(C_TooltipInfo.GetInventoryItem, "player", invSlot)
+            if ok then tip = t end
+        elseif bag and slot and C_TooltipInfo.GetBagItem then
+            local ok, t = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+            if ok then tip = t end
+        end
+        if tip and tip.lines then
+            for _, line in ipairs(tip.lines) do
+                local txt = line and line.leftText
+                if txt and not (issecretvalue and issecretvalue(txt)) and type(txt) == "string" then
+                    if txt:find("^Use:") or txt:find("^USE:") then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function bagConsumables()
     local byID, list = {}, {}
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
@@ -1665,27 +2178,29 @@ local function bagConsumables()
                 if existing then
                     existing.count = existing.count + (info.stackCount or 1)
                 else
-                    local icon, classID, subClassID
+                    local equipLoc, icon, classID, subClassID
                     if getInstant then
-                        local _, _, _, _, ic, cid, scid = getInstant(id)
-                        icon, classID, subClassID = ic, cid, scid
+                        local _, _, _, el, ic, cid, scid = getInstant(id)
+                        equipLoc, icon, classID, subClassID = el, ic, cid, scid
                     end
-                    local spell = getSpell and getSpell(id) or nil
-                    -- Include Consumables (classID 0) and any usable potion/elixir/bandage/bomb/stone with a use spell
-                    if classID == 0 or (spell and (classID == 4 or classID == 7 or classID == 15)) then
-                        local link = info.hyperlink
+                    local link = info.hyperlink
+                    local hasUse = itemHasUseEffect(id, link, nil, bag, slot)
+                    -- Include Consumables (classID 0) and any item with a Use effect
+                    if classID == 0 or hasUse then
                         local gName, gIlvl
                         if getInfo then
-                            local n, _, _, lv = getInfo(id)
-                            gName, gIlvl = n, lv
+                            local nm, _, _, lv = getInfo(id)
+                            gName, gIlvl = nm, lv
                         end
                         local name = (type(link) == "string" and link:match("%[(.-)%]"))
                             or gName
                             or (FP.Items and FP.Items.Name and FP.Items.Name(id))
                             or ("Item " .. id)
+                        local isEquip = (type(equipLoc) == "string" and equipLoc ~= "" and equipLoc ~= "INVTYPE_BAG" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE")
                         local entry = {
                             id = id, link = link, name = name, icon = icon or info.iconFileID,
                             count = info.stackCount or 1, classID = classID, subClassID = subClassID,
+                            equipLoc = equipLoc, isEquip = isEquip, hasUse = hasUse,
                             ilvl = tonumber(gIlvl) or 0,
                         }
                         byID[id] = entry
@@ -1698,6 +2213,46 @@ local function bagConsumables()
     table.sort(list, function(a, b) return (a.name or "") < (b.name or "") end)
     return list, byID
 end
+
+-- All equipped AND bagged equipment items with an activatable Use effect (neck, trinket, ring, helm, weapon, etc.)
+local function usableEquipment(bagList)
+    local out, seen = {}, {}
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    -- 1. Currently equipped gear slots (1..19)
+    if GetInventoryItemID then
+        for invSlot = 1, 19 do
+            local ok, id = pcall(GetInventoryItemID, "player", invSlot)
+            if ok and id and not seen[id] then
+                local link = GetInventoryItemLink and select(2, pcall(GetInventoryItemLink, "player", invSlot))
+                if itemHasUseEffect(id, link, invSlot, nil, nil) then
+                    seen[id] = true
+                    local icon = (GetInventoryItemTexture and select(2, pcall(GetInventoryItemTexture, "player", invSlot)))
+                        or (getInstant and select(5, getInstant(id)))
+                    local gName = getInfo and getInfo(id)
+                    local name = (type(link) == "string" and link:match("%[(.-)%]"))
+                        or gName
+                        or (FP.Items and FP.Items.Name and FP.Items.Name(id))
+                        or ("Item " .. id)
+                    out[#out + 1] = { id = id, link = link, name = name, icon = icon, equipped = true, invSlot = invSlot, count = 1 }
+                end
+            end
+        end
+    end
+    -- 2. Bagged equipment with a Use effect
+    for _, it in ipairs(bagList or {}) do
+        if it.isEquip and it.hasUse and not seen[it.id] then
+            seen[it.id] = true
+            out[#out + 1] = { id = it.id, link = it.link, name = it.name, icon = it.icon, equipped = false, count = it.count or 1 }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.equipped ~= b.equipped then return a.equipped end
+        return (a.name or "") < (b.name or "")
+    end)
+    return out, seen
+end
+UI._UsableEquipment = usableEquipment
 
 -- Class-aware stat priority for Auto: Best Food / Buff!
 local CLASS_FOOD_PRIMARY = {
@@ -1857,8 +2412,26 @@ end
 
 -- Auto-swap-back state for equippable Use-trinkets/gadgets placed on the Quick Potion Bar
 -- (e.g. Luffa, Nifty Stopwatch, Tidal Charm, Insignia).
-local pendingGadgetArm = {}     -- [gadgetID] = { prev = { [slot] = itemID }, at = GetTime() }
+-- Wearables you normally keep on (disguises, attunement necks, resist cloaks) default to manual swap-back.
+local MANUAL_SWAP_ITEMS = {
+    [16787] = true, -- Amulet of Draconic Subversion (Onyxia attunement disguise)
+    [16309] = true, -- Drakefire Amulet
+    [13544] = true, -- Spectral Essence
+    [12846] = true, -- Argent Dawn Commission
+    [13209] = true, -- Seal of the Dawn
+    [19812] = true, -- Rune of the Dawn
+    [15138] = true, -- Onyxia Scale Cloak
+    [11122] = true, -- Carrot on a Stick
+}
+local pendingGadgetArm = {}     -- [gadgetID] = { prev = { [slot] = itemID }, at = GetTime(), autoSwap = bool }
 local pendingGadgetRestore = {} -- [invSlot] = true (queued while in combat)
+
+local function slotAutoSwapEnabled(spec, itemID)
+    if spec and spec.autoSwapBack ~= nil then return spec.autoSwapBack and true or false end
+    if itemID and MANUAL_SWAP_ITEMS[itemID] then return false end
+    return true
+end
+UI._SlotAutoSwapEnabled = slotAutoSwapEnabled
 
 local function findItemInBags(itemID)
     if not (itemID and C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then
@@ -1953,7 +2526,7 @@ local function restoreGadgetSlot(invSlot, reason, attempt)
     return false
 end
 
-local function armGadgetBeforeClick(itemID)
+local function armGadgetBeforeClick(itemID, spec)
     if not itemID or (InCombatLockdown and InCombatLockdown()) then return end
     local slots = itemEquipSlots(itemID)
     if not slots then return end
@@ -1964,7 +2537,11 @@ local function armGadgetBeforeClick(itemID)
         if cur and cur ~= itemID then prev[s] = cur end
     end
     if next(prev) then
-        pendingGadgetArm[itemID] = { prev = prev, at = (GetTime and GetTime()) or 0 }
+        pendingGadgetArm[itemID] = {
+            prev = prev,
+            at = (GetTime and GetTime()) or 0,
+            autoSwap = slotAutoSwapEnabled(spec, itemID),
+        }
     end
 end
 
@@ -1979,10 +2556,15 @@ local function onPotionEquipmentChanged(_, invSlot)
         local arm = pendingGadgetArm[curID]
         pendingGadgetArm[curID] = nil
         if (nowT - (arm.at or 0)) <= 6 and arm.prev and arm.prev[invSlot] and arm.prev[invSlot] ~= curID then
-            cfg.swapBack[invSlot] = { gadgetID = curID, restoreID = arm.prev[invSlot], equippedAt = nowT }
+            local autoSwap = (arm.autoSwap ~= false)
+            cfg.swapBack[invSlot] = { gadgetID = curID, restoreID = arm.prev[invSlot], equippedAt = nowT, autoSwap = autoSwap }
             local gName = (FP.Items and FP.Items.Name and FP.Items.Name(curID)) or ("item " .. curID)
             local rName = (FP.Items and FP.Items.Name and FP.Items.Name(arm.prev[invSlot])) or ("item " .. arm.prev[invSlot])
-            FP:Print(string.format("|cffffd240Equipped %s|r — will auto-swap |cffffffff%s|r back after you use it.", gName, rName))
+            if autoSwap then
+                FP:Print(string.format("|cffffd240Equipped %s|r — will auto-swap |cffffffff%s|r back after you use it (Alt+Click to swap back now).", gName, rName))
+            else
+                FP:Print(string.format("|cffffd240Equipped %s|r — click to use once ready, then click again to swap |cffffffff%s|r back on.", gName, rName))
+            end
         end
     elseif cfg.swapBack and cfg.swapBack[invSlot] and curID ~= cfg.swapBack[invSlot].gadgetID then
         -- Player manually swapped something else into that slot: clear saved auto-restore.
@@ -1991,6 +2573,18 @@ local function onPotionEquipmentChanged(_, invSlot)
     end
 
     FP:Schedule("potbar", 0.2, function() if UI.UpdatePotionBar then UI.UpdatePotionBar() end end)
+end
+
+local function markManualGadgetUsed(invSlot)
+    local cfg = potDB()
+    local rec = cfg.swapBack and cfg.swapBack[invSlot]
+    if not rec or rec.autoSwap ~= false or rec.used then return false end
+    rec.used = true
+    local gName = (FP.Items and FP.Items.Name and FP.Items.Name(rec.gadgetID)) or ("item " .. rec.gadgetID)
+    local rName = (FP.Items and FP.Items.Name and FP.Items.Name(rec.restoreID)) or ("item " .. rec.restoreID)
+    FP:Print(string.format("|cff33f29e%s activated!|r Click the slot again whenever you're ready to swap |cffffffff%s|r back on.", gName, rName))
+    FP:Schedule("potbar", 0.15, function() if UI.UpdatePotionBar then UI.UpdatePotionBar() end end)
+    return true
 end
 
 local function onPotionSpellCast(_, unit, _, spellID)
@@ -2003,9 +2597,13 @@ local function onPotionSpellCast(_, unit, _, spellID)
         local ok, _, itemSpellID = pcall(getSpell, rec.gadgetID)
         if ok and itemSpellID and not isSecret(itemSpellID) and itemSpellID == spellID then
             local slotCopy = invSlot
-            FP:Schedule("pot_swapback_" .. slotCopy, 0.35, function()
-                restoreGadgetSlot(slotCopy, "used")
-            end)
+            if rec.autoSwap ~= false then
+                FP:Schedule("pot_swapback_" .. slotCopy, 0.35, function()
+                    restoreGadgetSlot(slotCopy, "used")
+                end)
+            else
+                markManualGadgetUsed(slotCopy)
+            end
         end
     end
 end
@@ -2021,20 +2619,31 @@ local function showPotionSlotPicker(anchor, slotIdx)
     local cur = cfg.slots[slotIdx]
     local entries = {}
 
-    -- If this slot's trinket/gadget is currently equipped with a saved real item, offer 1-click swap back!
-    if cur and cur.kind == "item" and cur.id and cfg.swapBack then
+    -- If this slot holds equippable gear, offer 1-click swap back AND per-slot Auto-swap toggle!
+    if cur and cur.kind == "item" and cur.id and itemEquipSlots(cur.id) then
         local eqSlot = equippedSlotForItem(cur.id)
-        local sb = eqSlot and cfg.swapBack[eqSlot]
+        local sb = eqSlot and cfg.swapBack and cfg.swapBack[eqSlot]
         if sb and sb.restoreID then
             local rName = (FP.Items and FP.Items.Name and FP.Items.Name(sb.restoreID)) or ("item " .. sb.restoreID)
             local eqCopy = eqSlot
             entries[#entries + 1] = {
-                text = "|cff33f29eSwap back now:|r |cffffffff" .. rName .. "|r",
-                tip = "Immediately swaps your real item back on and puts this gadget back in your bag.",
+                text = "|cff33f29eSwap back now:|r |cffffffff" .. rName .. "|r  |cff8a909e(or Alt+Click)|r",
+                tip = "Immediately swaps your real item back on and puts this piece back in your bag.",
                 value = function() restoreGadgetSlot(eqCopy, "swapped out") end,
             }
-            entries[#entries + 1] = { divider = true }
         end
+        local autoOn = slotAutoSwapEnabled(cur, cur.id)
+        entries[#entries + 1] = {
+            text = (autoOn and "|cff33f29e•|r " or "|cff586070•|r ") .. "Auto-swap back after use: "
+                .. (autoOn and "|cff33f29eON|r" or "|cffffd240OFF (manual)|r"),
+            tip = "ON: automatically swaps your real gear back right after using (great for Luffa / trinkets). OFF: stays equipped until you Alt+Click or click Swap back now (great for disguises like Amulet of Draconic Subversion).",
+            value = function()
+                cur.autoSwapBack = not autoOn
+                if sb then sb.autoSwap = cur.autoSwapBack end
+                UI.UpdatePotionBar()
+            end,
+        }
+        entries[#entries + 1] = { divider = true }
     end
 
     entries[#entries + 1] = { header = "AUTO-PICK BEST FROM BAGS" }
@@ -2051,28 +2660,49 @@ local function showPotionSlotPicker(anchor, slotIdx)
         }
     end
     entries[#entries + 1] = { divider = true }
-    entries[#entries + 1] = { header = "CONSUMABLES IN BAGS" }
-    local shown = 0
-    for _, it in ipairs(list) do
-        shown = shown + 1
-        if shown <= 22 then
+    local eqList, eqSeen = usableEquipment(list)
+    if #eqList > 0 then
+        entries[#entries + 1] = { header = "ON-USE EQUIPMENT (EQUIPPED & BAGS)" }
+        for _, it in ipairs(eqList) do
             local active = cur and cur.kind == "item" and cur.id == it.id
             local mark = active and "|cff33f29e* |r" or "  "
             local ic = it.icon and ("|T" .. it.icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
-            local buff = FP.Crafting and FP.Crafting.ItemSummary and FP.Crafting.ItemSummary(it.id)
-            local buffTxt = buff and (" |cff4de6c8(" .. buff .. ")|r") or ""
+            local tag = it.equipped and " |cffffd240[Equipped]|r" or " |cff8a909e[In Bags]|r"
             entries[#entries + 1] = {
                 id = it.id,
-                text = string.format("%s%s%s |cff8a909ex%d|r%s", mark, ic, it.name, it.count, buffTxt),
+                text = string.format("%s%s%s%s", mark, ic, it.name, tag),
                 value = function()
                     cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
                     UI.UpdatePotionBar()
                 end,
             }
         end
+        entries[#entries + 1] = { divider = true }
     end
-    if shown == 0 then
-        entries[#entries + 1] = { text = "|cff808080No usable potions or consumables in bags.|r", disabled = true }
+    entries[#entries + 1] = { header = "CONSUMABLES IN BAGS" }
+    local shown = 0
+    for _, it in ipairs(list) do
+        if not eqSeen[it.id] then
+            shown = shown + 1
+            if shown <= 22 then
+                local active = cur and cur.kind == "item" and cur.id == it.id
+                local mark = active and "|cff33f29e* |r" or "  "
+                local ic = it.icon and ("|T" .. it.icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+                local buff = FP.Crafting and FP.Crafting.ItemSummary and FP.Crafting.ItemSummary(it.id)
+                local buffTxt = buff and (" |cff4de6c8(" .. buff .. ")|r") or ""
+                entries[#entries + 1] = {
+                    id = it.id,
+                    text = string.format("%s%s%s |cff8a909ex%d|r%s", mark, ic, it.name, it.count, buffTxt),
+                    value = function()
+                        cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
+                        UI.UpdatePotionBar()
+                    end,
+                }
+            end
+        end
+    end
+    if shown == 0 and #eqList == 0 then
+        entries[#entries + 1] = { text = "|cff808080No usable potions, gadgets, or on-use gear found.|r", disabled = true }
     end
     entries[#entries + 1] = { divider = true }
     if cur then
@@ -2159,19 +2789,32 @@ local function updatePotionCooldowns()
                 if s and d and d > 0 and en ~= 0 and rem > 0.05 then
                     pcall(b.cd.SetCooldown, b.cd, s, d)
                     if not nextExpiry or rem < nextExpiry then nextExpiry = rem end
-                    -- Fallback trigger for equipped gadgets whose use effect puts them on >31s CD
+                    -- Fallback trigger for equipped gadgets whose use effect puts them on CD
                     if b._eqSlot and cfg.swapBack and cfg.swapBack[b._eqSlot]
-                        and cfg.swapBack[b._eqSlot].gadgetID == b._itemID and d > 31 then
-                        local eqCopy = b._eqSlot
-                        FP:Schedule("pot_swapback_" .. eqCopy, 0.35, function()
-                            restoreGadgetSlot(eqCopy, "used")
-                        end)
+                        and cfg.swapBack[b._eqSlot].gadgetID == b._itemID then
+                        local rec = cfg.swapBack[b._eqSlot]
+                        local freshUseCD = d > 31 or (rec.equippedAt and s > rec.equippedAt + 25 and d > 1.5)
+                        if freshUseCD then
+                            local eqCopy = b._eqSlot
+                            if rec.autoSwap ~= false then
+                                FP:Schedule("pot_swapback_" .. eqCopy, 0.35, function()
+                                    restoreGadgetSlot(eqCopy, "used")
+                                end)
+                            elseif not rec.used then
+                                markManualGadgetUsed(eqCopy)
+                            end
+                        end
                     end
                 else
                     if b.cd.Clear then
                         pcall(b.cd.Clear, b.cd)
                     else
                         pcall(b.cd.SetCooldown, b.cd, 0, 0)
+                    end
+                    -- Equip CD finished on a tracked equipped gadget -> refresh badge from EQ to USE!
+                    if b._eqSlot and cfg.swapBack and cfg.swapBack[b._eqSlot]
+                        and not cfg.swapBack[b._eqSlot].used and b.badge then
+                        b.badge:SetText("|cff33f29eUSE|r")
                     end
                 end
             else
@@ -2191,11 +2834,16 @@ local function updatePotionCooldowns()
             if rec and rec.gadgetID and rec.restoreID then
                 local s, d, en = itemCooldown(rec.gadgetID, eqSlot)
                 local rem = (s and d and d > 0) and ((s + d) - nowT) or 0
-                if s and d and d > 31 and en ~= 0 and rem > 0.05 then
+                local freshUseCD = s and d and en ~= 0 and rem > 0.05 and (d > 31 or (rec.equippedAt and s > rec.equippedAt + 25 and d > 1.5))
+                if freshUseCD then
                     local eqCopy = eqSlot
-                    FP:Schedule("pot_swapback_" .. eqCopy, 0.35, function()
-                        restoreGadgetSlot(eqCopy, "used")
-                    end)
+                    if rec.autoSwap ~= false then
+                        FP:Schedule("pot_swapback_" .. eqCopy, 0.35, function()
+                            restoreGadgetSlot(eqCopy, "used")
+                        end)
+                    elseif not rec.used then
+                        markManualGadgetUsed(eqCopy)
+                    end
                 end
             end
         end
@@ -2336,22 +2984,59 @@ local function buildPotionBar()
         end)
         b:SetScript("OnMouseWheel", onWheel)
         b:SetScript("PreClick", function(self, btn)
+            self._wasReadyToUse = false
             if not self._itemID then return end
-            local mode = potDB().useClick or "right"
+            if IsAltKeyDown and IsAltKeyDown() then return end
+            local cfg = potDB()
+            local mode = cfg.useClick or "right"
             local isUse = (mode == "both")
                 or (mode == "right" and btn == "RightButton")
                 or (mode == "left" and btn == "LeftButton")
-            if isUse then armGadgetBeforeClick(self._itemID) end
+            if isUse then
+                if self._eqSlot and not self._swapBackReady then
+                    local s, d, en = itemCooldown(self._itemID, self._eqSlot)
+                    local rem = (s and d and d > 0 and en ~= 0) and ((s + d) - ((GetTime and GetTime()) or 0)) or 0
+                    if rem <= 0.05 then self._wasReadyToUse = true end
+                end
+                armGadgetBeforeClick(self._itemID, cfg.slots[slotIdx])
+            end
         end)
         b:SetScript("PostClick", function(self, btn)
-            local mode = potDB().useClick or "right"
+            local cfg = potDB()
+            -- Alt+Click directly swaps back the remembered real gear piece at any time!
+            if IsAltKeyDown and IsAltKeyDown() and self._eqSlot and cfg.swapBack and cfg.swapBack[self._eqSlot] then
+                if InCombatLockdown and InCombatLockdown() then
+                    FP:Print("Can't swap gear during combat — will swap back right after combat or Alt+Click again.")
+                    return
+                end
+                restoreGadgetSlot(self._eqSlot, "swapped out")
+                return
+            end
+            local mode = cfg.useClick or "right"
             local isUse = (mode == "both")
                 or (mode == "right" and btn == "RightButton")
                 or (mode == "left" and btn == "LeftButton")
+            -- State 3 (Manual Swap-Back): 3rd click directly swaps your real gear back on!
+            if isUse and self._swapBackReady and self._eqSlot then
+                if InCombatLockdown and InCombatLockdown() then
+                    FP:Print("Can't swap gear during combat — click again right after combat to swap back.")
+                else
+                    restoreGadgetSlot(self._eqSlot, "swapped out")
+                end
+                return
+            end
             if isUse and self._eqSlot then
-                -- Poll cooldown shortly after using an equipped gadget in case
-                -- UNIT_SPELLCAST_SUCCEEDED had a secret spellID in Midnight 12.0.
-                FP:Schedule("pot_cd_check", 0.45, updatePotionCooldowns)
+                local eqCopy = self._eqSlot
+                local wasReady = self._wasReadyToUse
+                -- Poll cooldown shortly after using an equipped gadget; also transition manual-mode
+                -- gadgets with 0s/instant Use effects (like Amulet of Draconic Subversion) into State 3 (BACK).
+                FP:Schedule("pot_cd_check", 0.45, function()
+                    updatePotionCooldowns()
+                    local sb = cfg.swapBack and cfg.swapBack[eqCopy]
+                    if wasReady and sb and sb.autoSwap == false and not sb.used then
+                        markManualGadgetUsed(eqCopy)
+                    end
+                end)
             end
             if InCombatLockdown and InCombatLockdown() then return end
             if mode == "right" then
@@ -2390,7 +3075,13 @@ local function buildPotionBar()
                     local sb = cfg.swapBack and cfg.swapBack[self._eqSlot]
                     if sb and sb.restoreID then
                         local rName = (FP.Items and FP.Items.Name and FP.Items.Name(sb.restoreID)) or ("item " .. sb.restoreID)
-                        GameTooltip:AddLine("Equipped! Auto-swaps back to " .. rName .. " after use.", 1, 0.82, 0.25, true)
+                        if sb.autoSwap == false and sb.used then
+                            GameTooltip:AddLine("Used! Click again to swap " .. rName .. " back on.", 0.25, 0.95, 0.65, true)
+                        elseif sb.autoSwap == false then
+                            GameTooltip:AddLine("Equipped! Click to use when ready, then click again to swap " .. rName .. " back (or Alt+Click now).", 1, 0.82, 0.25, true)
+                        else
+                            GameTooltip:AddLine("Equipped! Auto-swaps back to " .. rName .. " after use (Alt+Click to swap now).", 1, 0.82, 0.25, true)
+                        end
                     else
                         GameTooltip:AddLine("Currently equipped (click to activate).", 1, 0.82, 0.25)
                     end
@@ -2586,13 +3277,17 @@ local function updatePotionVisuals(previewing)
 
                 b._itemID = itemID
                 b._count = count or 0
+                local sbRec = b._eqSlot and cfg.swapBack and cfg.swapBack[b._eqSlot]
+                b._swapBackReady = (sbRec and sbRec.autoSwap == false and sbRec.used and sbRec.restoreID) and true or false
                 b.icon:SetTexture(icon or POT_EMPTY_ICON)
                 local emptySlot = (not spec)
                 if b.icon.SetDesaturated then
                     b.icon:SetDesaturated((not emptySlot) and (b._count == 0))
                 end
                 b.icon:SetAlpha(emptySlot and 0.45 or (b._count > 0 and 1 or 0.45))
-                if b._eqSlot then
+                if b._swapBackReady then
+                    T.SetBorderColor(b, T.C.ACCENT)
+                elseif b._eqSlot then
                     T.SetBorderColor(b, T.C.GOLD)
                 else
                     T.SetBorderColor(b, T.C.BORDER)
@@ -2602,28 +3297,40 @@ local function updatePotionVisuals(previewing)
                     b.badge:SetText("")
                 else
                     b.count:SetText(b._eqSlot and "" or (b._count > 0 and tostring(b._count) or "|cffff50500|r"))
-                    if b._eqSlot then
-                        b.badge:SetText("|cffffd240EQ|r")
+                    if b._swapBackReady then
+                        b.badge:SetText("|cff4de6ffBACK|r")
+                    elseif b._eqSlot then
+                        local s, d, en = itemCooldown(itemID, b._eqSlot)
+                        local rem = (s and d and d > 0 and en ~= 0) and ((s + d) - ((GetTime and GetTime()) or 0)) or 0
+                        if sbRec and rem <= 0.05 then
+                            b.badge:SetText("|cff33f29eUSE|r")
+                        else
+                            b.badge:SetText("|cffffd240EQ|r")
+                        end
                     else
                         b.badge:SetText(badgeTxt ~= "" and ("|cff33f29e" .. badgeTxt .. "|r") or "")
                     end
                 end
                 if not inCombat then
                     local mode = cfg.useClick or "right"
-                    if itemID and (mode == "left" or mode == "both") then
+                    local itemAttr = (not b._swapBackReady) and (b._eqSlot and tostring(b._eqSlot) or (itemID and ("item:" .. itemID))) or nil
+                    if itemAttr and (mode == "left" or mode == "both") then
                         b:SetAttribute("type1", "item")
-                        b:SetAttribute("item1", "item:" .. itemID)
+                        b:SetAttribute("item1", itemAttr)
                     else
                         b:SetAttribute("type1", nil)
                         b:SetAttribute("item1", nil)
                     end
-                    if itemID and (mode == "right" or mode == "both") then
+                    if itemAttr and (mode == "right" or mode == "both") then
                         b:SetAttribute("type2", "item")
-                        b:SetAttribute("item2", "item:" .. itemID)
+                        b:SetAttribute("item2", itemAttr)
                     else
                         b:SetAttribute("type2", nil)
                         b:SetAttribute("item2", nil)
                     end
+                    -- Override Alt+Click to no-op ("") so Alt+Click cleanly triggers manual swap-back in PostClick!
+                    b:SetAttribute("alt-type1", "")
+                    b:SetAttribute("alt-type2", "")
                     -- In "both" mode, Shift+Right-click edits instead of using!
                     if mode == "both" then
                         b:SetAttribute("shift-type2", nil)
@@ -3935,6 +4642,12 @@ local function registerBlizzOptions()
         { "Show Profession CD pop-up",
           function() return profCDDB().shown ~= false end,
           function(v) profCDDB().shown = v; UI.UpdateProfCDButton() end },
+        { "Show Fast Skinning prompt",
+          function() return skinDB().shown ~= false end,
+          function(v) skinDB().shown = v; UI.UpdateSkinPrompt(false) end },
+        { "Instant Fast Auto-Loot",
+          function() return FP.db.fastLoot ~= false end,
+          function(v) FP.db.fastLoot = v end },
         { "Show Minimap button",
           function() return FP.db.minimap and FP.db.minimap.shown end,
           function(v) UI.SetMinimapShown(v) end },

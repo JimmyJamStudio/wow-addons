@@ -91,8 +91,18 @@ TW.LIST = {
     },
     {
         cvar = "SoftTargetInteract", value = "3", fallback = "1",
-        title = "Enable Soft-Interact (Ground Pickups)",
-        desc = "Lets EZGG alert you near clickable quest objects (like ZF tablets) and enables the Interact Key (F).",
+        title = "Enable Soft-Interact (Fast Skin & Pickups)",
+        desc = "Auto-locks nearby skinnable corpses and quest objects so pressing your Interact Key (F) skins or loots instantly without clicking.",
+    },
+    {
+        cvar = "SoftTargetInteractArc", value = "2", fallback = "0",
+        title = "Wide Soft-Interact Cone (Fast Skinning)",
+        desc = "Widens Soft-Interact to a full cone around your character so you can tap your Interact Key to skin corpses at your feet without aiming.",
+    },
+    {
+        cvar = "SoftTargetIconInteract", value = "1", fallback = "0",
+        title = "Floating Icon Over Skinnable Corpses",
+        desc = "Shows Blizzard's native interact / skinning icon directly above skinnable corpses and interactive NPCs.",
     },
     {
         cvar = "SoftTargetIconGameObject", value = "1", fallback = "0",
@@ -110,6 +120,57 @@ TW.LIST = {
         desc = "Loots everything in one right-click (hold Shift to open the loot window normally).",
     },
 }
+
+-- One-click Fast Skinning setup: enables wide Soft-Interact + Instant Fast Auto-Loot
+-- and optionally binds INTERACTTARGET if no key is bound yet.
+function TW.EnableFastSkinning(bindKey)
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Can't change Fast Skinning keybinds/CVars during combat. Try right after combat!")
+        return false
+    end
+    setCVar("SoftTargetInteract", "3")
+    setCVar("SoftTargetInteractArc", "2")
+    setCVar("SoftTargetIconInteract", "1")
+    setCVar("autoLootDefault", "1")
+    FP.db = FP.db or {}
+    FP.db.fastLoot = true
+    local curKey = GetBindingKey and GetBindingKey("INTERACTTARGET")
+    if bindKey and bindKey ~= "" and SetBinding then
+        if pcall(SetBinding, bindKey, "INTERACTTARGET") then
+            if SaveBindings and GetCurrentBindingSet then
+                pcall(SaveBindings, GetCurrentBindingSet())
+            end
+            curKey = bindKey
+        end
+    end
+    FP:Print(string.format("|cff33f29eFast Skinning enabled!|r Wide Soft-Interact + Instant Fast-Loot ON%s.",
+        curKey and (" — tap |cffffd240[" .. curKey .. "]|r near any corpse to skin instantly (even in combat!)")
+            or " — bind 'Interact With Target' in Keybindings (or click the Skin prompt)"))
+    TW.Refresh()
+    if FP.UI and FP.UI.UpdateSkinPrompt then FP.UI.UpdateSkinPrompt() end
+    return true
+end
+
+-- Instant Fast Auto-Loot: empties every loot slot in 1 frame on LOOT_READY
+-- (cuts ~0.4s off Blizzard's staggered auto-loot so beasts become skinnable immediately).
+local lastFastLootAt = 0
+local function onLootReady()
+    if not (FP.db and FP.db.fastLoot ~= false) then return end
+    if not (GetNumLootItems and LootSlot) then return end
+    local autoOn = GetCVarBool and GetCVarBool("autoLootDefault")
+    local modHeld = IsModifiedClick and IsModifiedClick("AUTOLOOTTOGGLE")
+    -- XOR: auto-loot fires when autoLootDefault is ON and Shift isn't held (or vice versa)
+    if (autoOn and not modHeld) or ((not autoOn) and modHeld) then
+        local t = GetTime and GetTime() or 0
+        if t - lastFastLootAt < 0.05 then return end
+        lastFastLootAt = t
+        local n = GetNumLootItems() or 0
+        for i = n, 1, -1 do
+            pcall(LootSlot, i)
+        end
+    end
+end
+FP:On("LOOT_READY", onLootReady)
 
 local function valuesMatch(cur, want, alt)
     if cur == nil then return false end
@@ -161,6 +222,23 @@ end
 ---------------------------------------------------------------------------
 local win, scroll, content
 local rowFrames = {}
+local skinCard
+
+local function refreshSkinCard()
+    if not skinCard then return end
+    local raw = GetBindingKey and GetBindingKey("INTERACTTARGET")
+    local short = (FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(raw)) or raw
+    local softOk = valuesMatch(getCVar("SoftTargetInteract"), "3") and valuesMatch(getCVar("SoftTargetInteractArc"), "2")
+    if short then
+        skinCard.status:SetText(softOk
+            and ("|cff33f29eReady · Key: [" .. short .. "]|r")
+            or ("|cffffd240Key: [" .. short .. "] (click to enable wide cone)|r"))
+        skinCard.bindBtn:SetText("Key: " .. short)
+    else
+        skinCard.status:SetText("|cffff8040No Interact Key bound yet|r")
+        skinCard.bindBtn:SetText("Set Skin Key")
+    end
+end
 
 local function buildWindow()
     local T = FP.Theme
@@ -182,7 +260,33 @@ local function buildWindow()
     content:SetSize(604, 100)
     scroll:SetScrollChild(content)
 
+    -- Featured 1-Click Fast Skinning & Interact Key card at top of Tweaks
     local y = 0
+    local sc = CreateFrame("Frame", nil, content)
+    sc:SetSize(598, 54)
+    sc:SetPoint("TOPLEFT", 0, y)
+    T.Backdrop(sc, { 0.06, 0.14, 0.11, 0.90 }, T.C.ACCENT_BORDER, T.C.ACCENT)
+    sc.title = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    sc.title:SetPoint("TOPLEFT", 10, -8)
+    sc.title:SetText("|cff33f29eFast Skinning & Interact Key|r")
+    sc.status = sc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sc.status:SetPoint("LEFT", sc.title, "RIGHT", 10, 0)
+    sc.desc = sc:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    sc.desc:SetPoint("TOPLEFT", 10, -25)
+    sc.desc:SetWidth(452)
+    sc.desc:SetJustifyH("LEFT")
+    sc.desc:SetWordWrap(false)
+    sc.desc:SetText("Click to press any key or Mouse Wheel — binds Interact, enables wide Soft-Interact & Fast Auto-Loot.")
+    sc.bindBtn = T.Button(sc, 118, 24, "Set Skin Key", { small = true, primary = true })
+    sc.bindBtn:SetPoint("RIGHT", -10, 0)
+    if FP.UI and FP.UI.AttachInteractKeyCapture then
+        FP.UI.AttachInteractKeyCapture(sc.bindBtn, refreshSkinCard)
+    else
+        sc.bindBtn:SetScript("OnClick", function() TW.EnableFastSkinning("F"); refreshSkinCard() end)
+    end
+    skinCard = sc
+    y = y - 64
+
     for i, item in ipairs(TW.LIST) do
         if item.header then
             if i > 1 then y = y - 10 end
@@ -255,6 +359,7 @@ end
 
 function TW.Refresh()
     if not (win and win:IsShown()) then return end
+    refreshSkinCard()
     for _, row in ipairs(rowFrames) do
         local item = row.item
         local cur = getCVar(item.cvar)
