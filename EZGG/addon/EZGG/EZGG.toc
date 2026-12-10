@@ -4,6 +4,7 @@
 ## Author: Jimmy Jam Studio
 ## Version: 0.3.0
 ## Category: Quests & Leveling
+## X-Curse-Project-ID: 1864776
 ## OptionalDeps: QuestieDB, ProfessionDB, Auctionator, TomTom
 ## SavedVariables: EZGGCollectedDB, EZGGMarketDB
 ## SavedVariablesPerCharacter: EZGGCharDB
