@@ -1,0 +1,1306 @@
+-- EZGG: passive local Forever 1.60.1 world data collector & pin-drift analyzer.
+-- Records verified creature, world object, vendor, quest giver/turn-in, and loot
+-- drop coordinates into the account-wide SavedVariable `EZGGCollectedDB`.
+--
+-- Design goals:
+--   * 100% local (never transmits data anywhere) & Midnight 12.0 secret-safe.
+--   * Zero combat taint and negligible CPU cost (GUID + spatial deduplication).
+--   * Strict proximity gating: only records coordinates when you are actually
+--     interacting/looting/close (<= 10 yd = exact, <= 28 yd = near). Distant
+--     targets record metadata only so map coordinates stay clean and accurate.
+--   * Built-in QuestieDB drift analyzer (/ezgg collect drift) to measure exact
+--     (dx, dy) pin shift per zone from your own live gameplay.
+local _, FP = ...
+local C = {}
+FP.Collector = C
+
+local SCHEMA_VERSION = 1
+local MAX_SPAWNS_PER_ZONE = 30
+local MERGE_DIST_EXACT  = 0.75  -- map % (0..100): exact interacted or <=10 yd idle spawn
+local MERGE_DIST_NEAR   = 1.40  -- map % (0..100): <=28 yd idle spawn
+local MERGE_DIST_CORPSE = 2.50  -- map % (0..100): loot/corpse fallback (may be kited)
+
+-- Gathering & world-object interaction spell IDs (Classic / Forever)
+local GATHER_SPELLS = {
+    [2366]  = "herb",    -- Herb Gathering
+    [2368]  = "herb",
+    [3570]  = "herb",
+    [11993] = "herb",
+    [2575]  = "mine",    -- Mining
+    [2576]  = "mine",
+    [3564]  = "mine",
+    [10248] = "mine",
+    [3365]  = "open",    -- Opening
+    [6477]  = "open",    -- Opening - No Text
+    [6478]  = "open",    -- Opening
+    [1804]  = "lock",    -- Pick Lock
+}
+
+-- Session-only dedup caches (never saved to disk)
+local seenGUID = {}     -- [guid] = best accuracy recorded this session (1 or 2)
+local lootedGUID = {}   -- [guid] = true (prevents double-counting reopened corpses)
+local seenMapMeta = {}  -- [mapID] = true
+local pendingGather = nil -- { target = name, kind = "herb"|"mine"|"open", at = time }
+
+---------------------------------------------------------------------------
+-- Midnight 12.0 secret-safe helpers
+---------------------------------------------------------------------------
+local function safeString(v)
+    if type(v) ~= "string" then return nil end
+    if issecretvalue and issecretvalue(v) then return nil end
+    if v == "" then return nil end
+    return v
+end
+
+local function safeNumber(v)
+    if type(v) ~= "number" then return nil end
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+
+local function safeBool(v)
+    if v == nil then return false end
+    if issecretvalue and issecretvalue(v) then return false end
+    return v and true or false
+end
+
+local function round2(v)
+    return math.floor(v * 100 + 0.5) / 100
+end
+
+local function currentActivity()
+    local instType = "world"
+    if IsInInstance then
+        local ok, inside, itype = pcall(IsInInstance)
+        if ok and safeBool(inside) then
+            instType = safeString(itype) or "instance"
+        end
+    end
+    if instType == "world" or instType == "none" then
+        return "world", nil, nil
+    end
+    local instID, instName, maxPlayers
+    if GetInstanceInfo then
+        local ok, name, itype, _, _, maxP, _, _, id = pcall(GetInstanceInfo)
+        if ok then
+            instName   = safeString(name)
+            instType   = safeString(itype) or instType
+            maxPlayers = safeNumber(maxP)
+            instID     = safeNumber(id)
+        end
+    end
+    if instID and instID > 0 then
+        local db = C.DB()
+        local entry = db.instances[instID] or {}
+        entry.name = instName or entry.name
+        entry.type = instType or entry.type -- "party" (dungeon), "raid", "pvp" (BG), "arena", "scenario"
+        if maxPlayers and maxPlayers > 0 then entry.max = maxPlayers end
+        db.instances[instID] = entry
+    end
+    return instType, instID, instName
+end
+
+local function inInstance()
+    local act = currentActivity()
+    return act ~= "world"
+end
+
+local function parseGUID(guid)
+    guid = safeString(guid)
+    if not guid then return nil, nil end
+    local kind, idStr = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    if not kind or not idStr then return nil, nil end
+    local id = tonumber(idStr)
+    if not id or id <= 0 then return nil, nil end
+    return kind, id
+end
+
+local function itemIDFromLink(link)
+    link = safeString(link)
+    if not link then return nil end
+    return tonumber(link:match("item:(%d+)"))
+end
+
+---------------------------------------------------------------------------
+-- SavedVariables management (account-wide EZGGCollectedDB)
+---------------------------------------------------------------------------
+local function initStore(db)
+    db.schema    = SCHEMA_VERSION
+    db.meta      = db.meta or {}
+    db.chars     = db.chars or {}
+    db.maps      = db.maps or {}
+    db.instances = db.instances or {}
+    db.npcs      = db.npcs or {}
+    db.objects   = db.objects or {}
+    db.quests    = db.quests or {}
+    db.phantom   = db.phantom or {} -- QuestieDB quests an NPC did NOT actually offer (unreleased/gated/missing prereq)
+    db.pins      = db.pins or {}
+
+    if GetBuildInfo then
+        local ok, ver, build, _, toc = pcall(GetBuildInfo)
+        if ok then
+            db.meta.build    = safeString(ver) or db.meta.build
+            db.meta.buildNum = safeString(build) or db.meta.buildNum
+            db.meta.toc      = safeNumber(toc) or db.meta.toc
+        end
+    end
+    if GetLocale then
+        local ok, loc = pcall(GetLocale)
+        if ok and safeString(loc) then db.meta.locale = loc end
+    end
+    return db
+end
+
+function C.DB()
+    if type(_G.EZGGCollectedDB) ~= "table" then
+        _G.EZGGCollectedDB = {}
+    end
+    return initStore(_G.EZGGCollectedDB)
+end
+
+function C.IsEnabled()
+    if not FP.db then return true end
+    if not FP.db.collector then return true end
+    return FP.db.collector.enabled ~= false
+end
+
+function C.SetEnabled(v)
+    if not FP.db then return end
+    FP.db.collector = FP.db.collector or { enabled = true }
+    FP.db.collector.enabled = v and true or false
+end
+
+function C.Reset()
+    _G.EZGGCollectedDB = initStore({})
+    seenGUID = {}
+    lootedGUID = {}
+    seenMapMeta = {}
+    pendingGather = nil
+end
+
+---------------------------------------------------------------------------
+-- Player position & map metadata
+---------------------------------------------------------------------------
+local function recordMapMeta(mapID)
+    if not mapID or seenMapMeta[mapID] then return end
+    seenMapMeta[mapID] = true
+    local db = C.DB()
+    local entry = db.maps[mapID] or {}
+    if C_Map and C_Map.GetMapInfo then
+        local ok, info = pcall(C_Map.GetMapInfo, mapID)
+        if ok and type(info) == "table" then
+            entry.name   = safeString(info.name) or entry.name
+            entry.parent = safeNumber(info.parentMapID) or entry.parent
+        end
+    end
+    if C_Map and C_Map.GetMapWorldSize then
+        local ok, w, h = pcall(C_Map.GetMapWorldSize, mapID)
+        if ok and safeNumber(w) and safeNumber(h) and w > 0 and h > 0 then
+            entry.w = round2(w)
+            entry.h = round2(h)
+        end
+    end
+    db.maps[mapID] = entry
+end
+
+local function playerPosition()
+    if inInstance() then return nil, nil, nil end
+    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then
+        return nil, nil, nil
+    end
+    local okM, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+    mapID = okM and safeNumber(mapID) or nil
+    if not mapID or mapID <= 0 then return nil, nil, nil end
+    local okP, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+    if not (okP and pos and pos.GetXY) then return nil, nil, nil end
+    local okXY, x, y = pcall(pos.GetXY, pos)
+    x = okXY and safeNumber(x) or nil
+    y = okXY and safeNumber(y) or nil
+    if not (x and y) or (x == 0 and y == 0) then return nil, nil, nil end
+    recordMapMeta(mapID)
+    return mapID, round2(x * 100), round2(y * 100)
+end
+
+---------------------------------------------------------------------------
+-- Spatial deduplication (keeps SavedVariables compact & accurate)
+---------------------------------------------------------------------------
+local function addSpawn(record, mapID, x, y, acc)
+    if not (record and mapID and x and y) then return false end
+    acc = acc or 2
+    record.s = record.s or {}
+    local list = record.s[mapID]
+    if not list then
+        record.s[mapID] = { { x, y, acc } }
+        return true
+    end
+
+    local mergeDist = (acc == 1) and MERGE_DIST_EXACT
+        or (acc == 2 and MERGE_DIST_NEAR or MERGE_DIST_CORPSE)
+    local mergeSq = mergeDist * mergeDist
+    local nearIdx, nearDistSq
+
+    for i = 1, #list do
+        local pt = list[i]
+        local dx = pt[1] - x
+        local dy = pt[2] - y
+        local d2 = dx * dx + dy * dy
+        -- Use the wider radius when comparing against a weaker point so an alive
+        -- spawn near a kited corpse replaces the corpse spot cleanly.
+        local ptAcc = pt[3] or 2
+        local rad = mergeDist
+        if ptAcc > acc then
+            rad = (ptAcc >= 3) and MERGE_DIST_CORPSE or MERGE_DIST_NEAR
+        end
+        if d2 <= rad * rad and (not nearDistSq or d2 < nearDistSq) then
+            nearIdx = i
+            nearDistSq = d2
+        end
+    end
+
+    if nearIdx then
+        local existing = list[nearIdx]
+        -- Upgrade weaker points (corpse=3 -> near=2 -> exact=1) when we get a cleaner reading.
+        if acc < (existing[3] or 2) then
+            existing[1], existing[2], existing[3] = x, y, acc
+            return true
+        end
+        return false
+    end
+
+    if #list >= MAX_SPAWNS_PER_ZONE then
+        -- If full, allow a cleaner spawn (1 or 2) to evict a weaker spot (e.g. corpse=3).
+        local worstIdx, worstAcc = nil, acc
+        for i = 1, #list do
+            local pa = list[i][3] or 2
+            if pa > worstAcc then
+                worstAcc = pa
+                worstIdx = i
+            end
+        end
+        if worstIdx then
+            list[worstIdx] = { x, y, acc }
+            return true
+        end
+        return false
+    end
+
+    list[#list + 1] = { x, y, acc }
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Unit proximity & NPC capture
+---------------------------------------------------------------------------
+local function unitAccuracy(unit, forcedExact)
+    if forcedExact then return 1 end
+    -- Never call CheckInteractDistance in combat lockdown (protected in Midnight 12.0)
+    -- and never record coordinates for dead or in-combat creatures.
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    if UnitIsDeadOrGhost and safeBool(select(2, pcall(UnitIsDeadOrGhost, unit))) then return nil end
+    if UnitIsDead and safeBool(select(2, pcall(UnitIsDead, unit))) then return nil end
+    if UnitAffectingCombat and safeBool(select(2, pcall(UnitAffectingCombat, unit))) then return nil end
+
+    if CheckInteractDistance then
+        local ok3, close3 = pcall(CheckInteractDistance, unit, 3) -- ~9.9 yd (Duel)
+        if ok3 and safeBool(close3) then return 1 end
+        local ok2, close2 = pcall(CheckInteractDistance, unit, 2) -- ~11.1 yd (Trade)
+        if ok2 and safeBool(close2) then return 1 end
+    end
+    if IsItemInRange then
+        local okI, closeI = pcall(IsItemInRange, 8149, unit) -- Voodoo Charm ~8 yd
+        if okI and safeBool(closeI) then return 1 end
+    end
+    if CheckInteractDistance then
+        local ok4, close4 = pcall(CheckInteractDistance, unit, 4) -- ~28 yd (Follow)
+        if ok4 and safeBool(close4) then return 2 end
+    end
+    return nil -- too far away to trust player position as NPC position
+end
+
+local function touchUpdated(db)
+    if time then
+        db.meta.updatedAt = time()
+    end
+end
+
+local function ensureNPC(npcID)
+    local db = C.DB()
+    local rec = db.npcs[npcID]
+    if not rec then
+        rec = {}
+        db.npcs[npcID] = rec
+    end
+    return rec, db
+end
+
+local function recordUnit(unit, forcedExact, flag)
+    if not C.IsEnabled() then return nil end
+    if not (UnitExists and safeBool(select(2, pcall(UnitExists, unit)))) then return nil end
+    if UnitIsPlayer and safeBool(select(2, pcall(UnitIsPlayer, unit))) then return nil end
+    if UnitPlayerControlled and safeBool(select(2, pcall(UnitPlayerControlled, unit))) then return nil end
+
+    local okG, guid = pcall(UnitGUID, unit)
+    if not okG then return nil end
+    local kind, id = parseGUID(guid)
+    if not (id and (kind == "Creature" or kind == "Vehicle")) then return nil end
+
+    local acc = unitAccuracy(unit, forcedExact)
+    local prevAcc = seenGUID[guid]
+    local needMeta = (prevAcc == nil)
+    local needCoord = (acc ~= nil) and (prevAcc == nil or acc < prevAcc)
+
+    if not needMeta and not needCoord and not flag then
+        return id
+    end
+
+    local rec, db = ensureNPC(id)
+
+    if needMeta or not rec.n then
+        if UnitName then
+            local ok, name = pcall(UnitName, unit)
+            name = ok and safeString(name) or nil
+            if name and name ~= "Unknown" then rec.n = name end
+        end
+        if UnitLevel then
+            local ok, lvl = pcall(UnitLevel, unit)
+            lvl = ok and safeNumber(lvl) or nil
+            if lvl and lvl > 0 then
+                if not rec.l or lvl < rec.l then rec.l = lvl end
+                if not rec.lh or lvl > rec.lh then rec.lh = lvl end
+            elseif lvl == -1 then
+                rec.boss = true
+            end
+        end
+        if UnitClassification then
+            local ok, cls = pcall(UnitClassification, unit)
+            cls = ok and safeString(cls) or nil
+            if cls and cls ~= "normal" then rec.c = cls end
+        end
+        if UnitCreatureType then
+            local ok, ct = pcall(UnitCreatureType, unit)
+            ct = ok and safeString(ct) or nil
+            if ct then rec.t = ct end
+        end
+        if UnitReaction then
+            local ok, react = pcall(UnitReaction, unit, "player")
+            react = ok and safeNumber(react) or nil
+            if react then
+                local fac
+                if UnitFactionGroup then
+                    local okF, f = pcall(UnitFactionGroup, "player")
+                    fac = okF and safeString(f) or nil
+                end
+                if fac == "Horde" then
+                    rec.rh = react
+                elseif fac == "Alliance" then
+                    rec.ra = react
+                else
+                    rec.r = react
+                end
+            end
+        end
+    end
+
+    if flag then rec[flag] = true end
+
+    local act, instID = currentActivity()
+    if act ~= "world" and instID then
+        rec.inst = rec.inst or {}
+        rec.inst[instID] = true
+    elseif needCoord then
+        local mapID, x, y = playerPosition()
+        if mapID and x and y then
+            addSpawn(rec, mapID, x, y, acc)
+        end
+    end
+
+    seenGUID[guid] = (acc and (not prevAcc or acc < prevAcc)) and acc or (prevAcc or 9)
+    touchUpdated(db)
+    return id
+end
+
+---------------------------------------------------------------------------
+-- World objects, vendors, quests & loot capture
+---------------------------------------------------------------------------
+local function ensureObject(key, objID, name, kind)
+    local db = C.DB()
+    local rec = db.objects[key]
+    if not rec then
+        rec = {}
+        db.objects[key] = rec
+    end
+    if objID and not rec.id then rec.id = objID end
+    if name and name ~= "" and not rec.n then rec.n = name end
+    if kind and not rec.k then rec.k = kind end
+    return rec, db
+end
+
+local function playerIdentity()
+    local cls, race, fac, lvl, name, realm
+    if UnitClass then
+        local ok, _, c = pcall(UnitClass, "player")
+        if ok then cls = safeString(c) end
+    end
+    if UnitRace then
+        local ok, _, r = pcall(UnitRace, "player")
+        if ok then race = safeString(r) end
+    end
+    if UnitFactionGroup then
+        local ok, f = pcall(UnitFactionGroup, "player")
+        if ok then fac = safeString(f) end
+    end
+    if UnitLevel then
+        local ok, l = pcall(UnitLevel, "player")
+        if ok then lvl = safeNumber(l) end
+    end
+    if UnitName then
+        local ok, n = pcall(UnitName, "player")
+        if ok then name = safeString(n) end
+    end
+    if GetRealmName then
+        local ok, rn = pcall(GetRealmName)
+        if ok then realm = safeString(rn) end
+    end
+    return cls, race, fac, lvl, name, realm
+end
+
+local function recordCharacter()
+    local cls, race, fac, lvl, name, realm = playerIdentity()
+    if not name then return end
+    local db = C.DB()
+    local key = realm and (name .. "-" .. realm) or name
+    local c = db.chars[key] or {}
+    c.class   = cls or c.class
+    c.race    = race or c.race
+    c.faction = fac or c.faction
+    if lvl and lvl > 0 then c.level = lvl end
+    if time then c.seen = time() end
+    db.chars[key] = c
+end
+
+local function recordQuestEndpoint(field)
+    if not C.IsEnabled() then return end
+    local qid
+    if GetQuestID then
+        local ok, id = pcall(GetQuestID)
+        qid = ok and safeNumber(id) or nil
+    end
+    if not qid or qid <= 0 then return end
+
+    local title
+    if GetTitleText then
+        local ok, t = pcall(GetTitleText)
+        title = ok and safeString(t) or nil
+    end
+
+    local okG, guid = pcall(UnitGUID, "npc")
+    local kind, id
+    if okG then kind, id = parseGUID(guid) end
+
+    local act, instID = currentActivity()
+    local mapID, x, y = playerPosition()
+    local db = C.DB()
+    local q = db.quests[qid]
+    if not q then q = {}; db.quests[qid] = q end
+    if title then q.t = title end
+
+    if GetQuestTagInfo then
+        local okTag, _, tagName = pcall(GetQuestTagInfo, qid)
+        if okTag and safeString(tagName) then q.tag = tagName end
+    end
+    if act ~= "world" then
+        q.act = act -- "party" (dungeon), "raid", "pvp" (BG), "arena"
+        if instID then q.inst = instID end
+    end
+
+    -- Track which classes, races, and factions have encountered this quest
+    -- so class-only / race-only / faction-only quests stay cleanly distinguished.
+    local cls, race, fac, pLvl = playerIdentity()
+    if cls then
+        q.cls = q.cls or {}
+        q.cls[cls] = true
+    end
+    if race then
+        q.races = q.races or {}
+        q.races[race] = true
+    end
+    if fac then
+        q.fac = q.fac or {}
+        q.fac[fac] = true
+    end
+    if field == "s" then
+        q.offered = true
+        if pLvl and pLvl > 0 and (not q.minLvlSeen or pLvl < q.minLvlSeen) then
+            q.minLvlSeen = pLvl
+        end
+        if db.phantom and db.phantom[qid] then
+            q.unlockedAtLvl = pLvl
+            db.phantom[qid] = nil
+        end
+    end
+
+    local epKind
+    if kind == "Creature" or kind == "Vehicle" then
+        epKind = "npc"
+        recordUnit("npc", true, "q")
+    elseif kind == "GameObject" then
+        epKind = "obj"
+        local objName
+        if UnitName then
+            local okN, n = pcall(UnitName, "npc")
+            objName = okN and safeString(n) or nil
+        end
+        local rec = ensureObject(id, id, objName, "quest")
+        if act ~= "world" and instID then
+            rec.inst = rec.inst or {}
+            rec.inst[instID] = true
+        elseif mapID and x and y then
+            addSpawn(rec, mapID, x, y, 1)
+        end
+    end
+
+    if epKind or (mapID and x and y) or instID then
+        local ep = q[field] or {}
+        if epKind then ep.kind = epKind end
+        if id then ep.id = id end
+        if act ~= "world" and instID then
+            ep.act  = act
+            ep.inst = instID
+        elseif mapID and x and y then
+            ep.map = mapID
+            ep.x = x
+            ep.y = y
+        end
+        q[field] = ep
+        touchUpdated(db)
+    end
+end
+
+local function recordQuestAccepted(_, arg1, arg2)
+    if not C.IsEnabled() then return end
+    -- Classic fires QUEST_ACCEPTED(questLogIndex, questID); Retail/12.0 fires QUEST_ACCEPTED(questID)
+    local qid = safeNumber(arg2) or safeNumber(arg1)
+    if not qid or qid <= 0 then return end
+    local db = C.DB()
+    local q = db.quests[qid]
+    if not q then q = {}; db.quests[qid] = q end
+
+    if GetQuestTagInfo then
+        local okTag, _, tagName = pcall(GetQuestTagInfo, qid)
+        if okTag and safeString(tagName) then q.tag = tagName end
+    end
+    local act, instID = currentActivity()
+    if act ~= "world" then
+        q.act = act
+        if instID then q.inst = instID end
+    end
+
+    local cls, race, fac = playerIdentity()
+    if cls  then q.cls   = q.cls   or {}; q.cls[cls]    = true end
+    if race then q.races = q.races or {}; q.races[race] = true end
+    if fac  then q.fac   = q.fac   or {}; q.fac[fac]    = true end
+
+    -- Grab quest level & log header (e.g. "Hunter", "Blackrock Depths") when available
+    if GetQuestLogIndexByID and GetQuestLogTitle then
+        local okI, idx = pcall(GetQuestLogIndexByID, qid)
+        idx = okI and safeNumber(idx) or nil
+        if idx and idx > 0 then
+            local okT, title, level = pcall(GetQuestLogTitle, idx)
+            if okT then
+                if safeString(title) then q.t = title end
+                if safeNumber(level) and level > 0 then q.lvl = level end
+            end
+            for h = idx - 1, 1, -1 do
+                local okH, hTitle, _, _, isHeader = pcall(GetQuestLogTitle, h)
+                if okH and safeBool(isHeader) and safeString(hTitle) then
+                    q.cat = hTitle
+                    break
+                end
+            end
+        end
+    end
+    touchUpdated(db)
+end
+
+local function isQuestCompleted(qid)
+    if not qid then return false end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+        if ok and safeBool(v) then return true end
+    elseif IsQuestFlaggedCompleted then
+        local ok, v = pcall(IsQuestFlaggedCompleted, qid)
+        if ok and safeBool(v) then return true end
+    end
+    return false
+end
+
+local function isQuestActive(qid)
+    if not qid then return false end
+    if C_QuestLog and C_QuestLog.IsOnQuest then
+        local ok, v = pcall(C_QuestLog.IsOnQuest, qid)
+        if ok and safeBool(v) then return true end
+    elseif GetQuestLogIndexByID then
+        local ok, idx = pcall(GetQuestLogIndexByID, qid)
+        if ok and safeNumber(idx) and idx > 0 then return true end
+    end
+    return false
+end
+
+-- Server-verified quest availability capture on GOSSIP_SHOW:
+-- Records every quest the NPC ACTUALLY offers at your current level/class/race/faction,
+-- and flags any QuestieDB quest claimed on this NPC that was NOT offered (and isn't
+-- already completed or in your log) into `db.phantom[questID]` so future map pins never
+-- draw misleading `!` markers for unreleased or hidden-prereq quests!
+local function recordGossipAvailability()
+    if not C.IsEnabled() then return end
+    local npcID = recordUnit("npc", true)
+    if not npcID then return end
+
+    local avail
+    if C_GossipInfo and C_GossipInfo.GetAvailableQuests then
+        local ok, list = pcall(C_GossipInfo.GetAvailableQuests)
+        if ok and type(list) == "table" then avail = list end
+    end
+    if not avail then return end
+
+    local db = C.DB()
+    local rec = ensureNPC(npcID)
+    local cls, race, fac, pLvl = playerIdentity()
+    local act, instID = currentActivity()
+    local mapID, x, y = playerPosition()
+    local offeredSet = {}
+    local touched = false
+
+    for _, info in ipairs(avail) do
+        local qid = type(info) == "table" and safeNumber(info.questID) or nil
+        if qid and qid > 0 then
+            offeredSet[qid] = true
+            rec.q = true
+            rec.offers = rec.offers or {}
+            rec.offers[qid] = true
+
+            local q = db.quests[qid]
+            if not q then q = {}; db.quests[qid] = q end
+            q.offered = true
+            local title = safeString(info.title)
+            if title then q.t = title end
+            local qLvl = safeNumber(info.questLevel)
+            if qLvl and qLvl > 0 then q.lvl = qLvl end
+            if pLvl and pLvl > 0 and (not q.minLvlSeen or pLvl < q.minLvlSeen) then
+                q.minLvlSeen = pLvl
+            end
+            if safeBool(info.repeatable) or (safeNumber(info.frequency) and info.frequency > 0) then
+                q.rep = true
+            end
+            if cls  then q.cls   = q.cls   or {}; q.cls[cls]    = true end
+            if race then q.races = q.races or {}; q.races[race] = true end
+            if fac  then q.fac   = q.fac   or {}; q.fac[fac]    = true end
+
+            local ep = q.s or {}
+            ep.kind = "npc"
+            ep.id = npcID
+            if act ~= "world" and instID then
+                ep.act  = act
+                ep.inst = instID
+            elseif mapID and x and y then
+                ep.map, ep.x, ep.y = mapID, x, y
+            end
+            q.s = ep
+
+            -- If this quest was previously flagged as gated/phantom, clear it now that it's offered!
+            if db.phantom[qid] then
+                q.unlockedAtLvl = pLvl
+                db.phantom[qid] = nil
+            end
+            touched = true
+        end
+    end
+
+    -- Compare against optional QuestieDB to catch misleading/unavailable `!` quests on this NPC
+    local Q = _G.LibQuestieDB
+    local NPC = Q and Q.Npc
+    if NPC and NPC.questStarts then
+        local okS, expected = pcall(NPC.questStarts, npcID)
+        if okS and type(expected) == "table" then
+            for _, qid in ipairs(expected) do
+                if type(qid) == "number" and qid > 0
+                    and not offeredSet[qid]
+                    and not (db.quests[qid] and db.quests[qid].offered)
+                    and not isQuestCompleted(qid)
+                    and not isQuestActive(qid) then
+                    local ph = db.phantom[qid] or { npc = npcID, seen = 0 }
+                    ph.npc = npcID
+                    if mapID then ph.map = mapID end
+                    if pLvl and pLvl > 0 and (not ph.maxLvl or pLvl > ph.maxLvl) then
+                        ph.maxLvl = pLvl
+                    end
+                    if cls then ph.cls = cls end
+                    if fac then ph.fac = fac end
+                    ph.seen = (ph.seen or 0) + 1
+                    db.phantom[qid] = ph
+                    touched = true
+                end
+            end
+        end
+    end
+
+    if touched then touchUpdated(db) end
+end
+
+local function recordTrainer()
+    if not C.IsEnabled() then return end
+    local npcID = recordUnit("npc", true, "tr")
+    if not npcID then return end
+    local rec, db = ensureNPC(npcID)
+    local isTrade = false
+    if IsTradeskillTrainer then
+        local ok, v = pcall(IsTradeskillTrainer)
+        isTrade = ok and safeBool(v)
+    end
+    if isTrade then
+        rec.trTrade = true
+    else
+        local cls = select(1, playerIdentity())
+        if cls then
+            rec.trCls = rec.trCls or {}
+            rec.trCls[cls] = true
+        end
+    end
+    touchUpdated(db)
+end
+
+local function recordVendor()
+    if not C.IsEnabled() then return end
+    local npcID = recordUnit("npc", true, "v")
+    if not npcID then return end
+    if not (GetMerchantNumItems and GetMerchantItemLink) then return end
+
+    local okN, n = pcall(GetMerchantNumItems)
+    n = okN and safeNumber(n) or 0
+    if n <= 0 then return end
+
+    local rec, db = ensureNPC(npcID)
+    rec.sells = rec.sells or {}
+    local added = false
+    for i = 1, n do
+        local okL, link = pcall(GetMerchantItemLink, i)
+        local itemID = okL and itemIDFromLink(link) or nil
+        if itemID and not rec.sells[itemID] then
+            rec.sells[itemID] = true
+            added = true
+        end
+    end
+    if added then touchUpdated(db) end
+end
+
+local function recordLoot()
+    if not C.IsEnabled() then return end
+    if not (GetNumLootItems and GetLootSlotLink) then return end
+
+    local okN, numSlots = pcall(GetNumLootItems)
+    numSlots = okN and safeNumber(numSlots) or 0
+    if numSlots <= 0 then return end
+
+    local act, instID = currentActivity()
+    local mapID, x, y = playerPosition()
+    local db = C.DB()
+    local touched = false
+    local countedThisOpen = {}
+
+    -- Also ensure target corpse is captured if GetLootSourceInfo is unavailable
+    local fallbackKind, fallbackID, fallbackGUID
+    if UnitExists and UnitIsDead and safeBool(select(2, pcall(UnitExists, "target")))
+        and safeBool(select(2, pcall(UnitIsDead, "target"))) then
+        local okG, g = pcall(UnitGUID, "target")
+        if okG then
+            local k, id = parseGUID(g)
+            if k == "Creature" or k == "Vehicle" then
+                fallbackKind, fallbackID, fallbackGUID = k, id, g
+            end
+        end
+    end
+
+    for slot = 1, numSlots do
+        local okL, link = pcall(GetLootSlotLink, slot)
+        local itemID = okL and itemIDFromLink(link) or nil
+
+        local sources
+        if GetLootSourceInfo then
+            local okS, s1, c1, s2, c2, s3, c3 = pcall(GetLootSourceInfo, slot)
+            if okS and s1 then
+                sources = { { s1, c1 }, s2 and { s2, c2 } or nil, s3 and { s3, c3 } or nil }
+            end
+        end
+        if not sources and fallbackGUID then
+            sources = { { fallbackGUID, 1 } }
+        end
+
+        if sources then
+            for _, src in ipairs(sources) do
+                local guid = safeString(src[1])
+                if guid and not lootedGUID[guid] then
+                    local kind, id = parseGUID(guid)
+                    if kind == "Creature" or kind == "Vehicle" then
+                        local rec = ensureNPC(id)
+                        if not countedThisOpen[guid] then
+                            rec.kills = (rec.kills or 0) + 1
+                            countedThisOpen[guid] = true
+                            if act ~= "world" and instID then
+                                rec.inst = rec.inst or {}
+                                rec.inst[instID] = true
+                            else
+                                -- Only record corpse coords as tier 3 (loot fallback) if we didn't
+                                -- already capture this mob alive & idle before pulling/kiting it.
+                                local prevAcc = seenGUID[guid]
+                                if mapID and x and y and (not prevAcc or prevAcc > 2) then
+                                    addSpawn(rec, mapID, x, y, 3)
+                                end
+                            end
+                        end
+                        if itemID then
+                            rec.drops = rec.drops or {}
+                            rec.drops[itemID] = (rec.drops[itemID] or 0) + 1
+                        end
+                        touched = true
+                    elseif kind == "GameObject" then
+                        local objName = pendingGather and pendingGather.target or nil
+                        local objKind = pendingGather and pendingGather.kind or "object"
+                        local rec = ensureObject(id, id, objName, objKind)
+                        if not countedThisOpen[guid] then
+                            rec.opens = (rec.opens or 0) + 1
+                            countedThisOpen[guid] = true
+                            if act ~= "world" and instID then
+                                rec.inst = rec.inst or {}
+                                rec.inst[instID] = true
+                            elseif mapID and x and y then
+                                addSpawn(rec, mapID, x, y, 1)
+                            end
+                        end
+                        if itemID then
+                            rec.drops = rec.drops or {}
+                            rec.drops[itemID] = (rec.drops[itemID] or 0) + 1
+                        end
+                        touched = true
+                    end
+                end
+            end
+        end
+    end
+
+    for guid in pairs(countedThisOpen) do
+        lootedGUID[guid] = true
+    end
+    if touched then touchUpdated(db) end
+end
+
+local function onSpellSent(_, unit, target, _, spellID)
+    if not C.IsEnabled() then return end
+    if unit ~= "player" then return end
+    spellID = safeNumber(spellID)
+    local kind = spellID and GATHER_SPELLS[spellID]
+    if not kind then return end
+    target = safeString(target)
+    if not target then return end
+    local t = (GetTime and GetTime()) or 0
+    pendingGather = { target = target, kind = kind, at = t }
+end
+
+local function onSpellSucceeded(_, unit, _, spellID)
+    if not C.IsEnabled() then return end
+    if unit ~= "player" then return end
+    spellID = safeNumber(spellID)
+    local kind = spellID and GATHER_SPELLS[spellID]
+    if not kind then return end
+    local nowT = (GetTime and GetTime()) or 0
+    if not pendingGather or (nowT - (pendingGather.at or 0)) > 10 then return end
+    local name = pendingGather.target
+    local mapID, x, y = playerPosition()
+    if not (name and mapID and x and y) then return end
+    local key = "name:" .. name:lower()
+    local rec, db = ensureObject(key, nil, name, kind)
+    if addSpawn(rec, mapID, x, y, 1) then
+        touchUpdated(db)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Manual pin stamping (/ezgg collect pin [note])
+---------------------------------------------------------------------------
+function C.Stamp(note)
+    local mapID, x, y = playerPosition()
+    if not (mapID and x and y) then
+        FP:Print("Can't stamp coordinates here (instances don't expose map positions).")
+        return false
+    end
+
+    local db = C.DB()
+    local stamp = {
+        at   = time and time() or 0,
+        map  = mapID,
+        x    = x,
+        y    = y,
+        note = (type(note) == "string" and note ~= "") and note or nil,
+    }
+    if GetSubZoneText then
+        local ok, sz = pcall(GetSubZoneText)
+        sz = ok and safeString(sz) or nil
+        if sz then stamp.subzone = sz end
+    end
+
+    -- Attach target NPC if you have one targeted
+    if UnitExists and safeBool(select(2, pcall(UnitExists, "target")))
+        and not (UnitIsPlayer and safeBool(select(2, pcall(UnitIsPlayer, "target")))) then
+        local okG, guid = pcall(UnitGUID, "target")
+        if okG then
+            local kind, id = parseGUID(guid)
+            if id and (kind == "Creature" or kind == "Vehicle") then
+                stamp.npc = id
+                recordUnit("target", true)
+            end
+        end
+        if UnitName then
+            local okN, n = pcall(UnitName, "target")
+            stamp.name = okN and safeString(n) or nil
+        end
+    end
+
+    db.pins[#db.pins + 1] = stamp
+    touchUpdated(db)
+
+    local zname = (db.maps[mapID] and db.maps[mapID].name) or ("Map " .. tostring(mapID))
+    local who = stamp.name and string.format(" · %s (NPC %s)", stamp.name, tostring(stamp.npc or "?")) or ""
+    local ntxt = stamp.note and (" — \"" .. stamp.note .. "\"") or ""
+    FP:Print(string.format("|cff33f29eStamped:|r %s (%.2f, %.2f)%s%s", zname, x, y, who, ntxt))
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Statistics & QuestieDB pin-drift analyzer
+---------------------------------------------------------------------------
+function C.Stats()
+    local db = C.DB()
+    local npcCount, spawnCount, exactCount, nearCount, corpseCount = 0, 0, 0, 0, 0
+    local vendorCount, questGiverCount, dropCount = 0, 0, 0
+    local byMap = {}
+
+    for _, rec in pairs(db.npcs) do
+        npcCount = npcCount + 1
+        if rec.v then vendorCount = vendorCount + 1 end
+        if rec.q then questGiverCount = questGiverCount + 1 end
+        if rec.drops then
+            for _ in pairs(rec.drops) do dropCount = dropCount + 1 end
+        end
+        if rec.s then
+            for mapID, list in pairs(rec.s) do
+                byMap[mapID] = (byMap[mapID] or 0) + #list
+                for i = 1, #list do
+                    spawnCount = spawnCount + 1
+                    local a = list[i][3] or 2
+                    if a == 1 then exactCount = exactCount + 1
+                    elseif a == 2 then nearCount = nearCount + 1
+                    else corpseCount = corpseCount + 1 end
+                end
+            end
+        end
+    end
+
+    local objCount, objSpawns = 0, 0
+    for _, rec in pairs(db.objects) do
+        objCount = objCount + 1
+        if rec.s then
+            for _, list in pairs(rec.s) do objSpawns = objSpawns + #list end
+        end
+    end
+
+    local questCount = 0
+    for _ in pairs(db.quests) do questCount = questCount + 1 end
+    local phantomCount = 0
+    for _ in pairs(db.phantom or {}) do phantomCount = phantomCount + 1 end
+
+    return {
+        npcs         = npcCount,
+        spawns       = spawnCount,
+        exactSpawns  = exactCount,
+        nearSpawns   = nearCount,
+        corpseSpawns = corpseCount,
+        vendors      = vendorCount,
+        questGivers  = questGiverCount,
+        drops        = dropCount,
+        objects      = objCount,
+        objSpawns    = objSpawns,
+        quests       = questCount,
+        phantom      = phantomCount,
+        pins         = #(db.pins or {}),
+        byMap        = byMap,
+    }
+end
+
+function C.PrintStats()
+    local s = C.Stats()
+    local db = C.DB()
+    local state = C.IsEnabled() and "|cff33f29eON|r" or "|cff8a909eOFF|r"
+    FP:Print(string.format(
+        "Data Collector [%s]: |cffffffff%d|r NPCs (%d exact, %d near, %d loot) · |cffffffff%d|r objects · |cffffffff%d|r quests (%d gated/phantom) · |cffffffff%d|r vendors · |cffffffff%d|r drops · |cffffffff%d|r pins.",
+        state, s.npcs, s.exactSpawns, s.nearSpawns, s.corpseSpawns, s.objects, s.quests, s.phantom, s.vendors, s.drops, s.pins))
+
+    local zones = {}
+    for mapID, cnt in pairs(s.byMap) do
+        local name = (db.maps[mapID] and db.maps[mapID].name) or ("Map " .. tostring(mapID))
+        zones[#zones + 1] = { mapID = mapID, name = name, cnt = cnt }
+    end
+    table.sort(zones, function(a, b) return a.cnt > b.cnt end)
+    if #zones > 0 then
+        local top = {}
+        for i = 1, math.min(#zones, 6) do
+            top[#top + 1] = string.format("%s (%d)", zones[i].name, zones[i].cnt)
+        end
+        FP:Print("  Top zones: " .. table.concat(top, ", "))
+    end
+    FP:Print("  |cff8a909eSaved account-wide in WTF\\Account\\<acct>\\SavedVariables\\EZGG.lua (EZGGCollectedDB).|r")
+end
+
+-- Compare collected exact (acc == 1) NPC coordinates against optional QuestieDB
+-- to measure real per-zone (dx, dy) pin drift on WoW: Forever 1.60.1.
+function C.AnalyzeDrift(minDist)
+    local Q = _G.LibQuestieDB
+    local NPC = Q and Q.Npc
+    if not (NPC and NPC.spawns) then return nil, "QuestieDB isn't loaded." end
+
+    local db = C.DB()
+    local mapForArea = FP.Merchant and FP.Merchant.MapForArea
+    local zones = {}    -- [mapID] = { mapID, name, n, sumDX, sumDY, sumDist, maxDist }
+    local outliers = {} -- { npcID, name, mapID, zone, fx, fy, qx, qy, dx, dy, dist }
+    local totalMatched = 0
+    minDist = minDist or 2.0
+
+    for npcID, rec in pairs(db.npcs) do
+        if rec.s then
+            local ok, qSpawns = pcall(NPC.spawns, npcID)
+            if ok and type(qSpawns) == "table" then
+                -- Index QuestieDB spawns by uiMapID so we only compare within the same zone
+                local qByMap = {}
+                for areaID, pts in pairs(qSpawns) do
+                    if type(pts) == "table" then
+                        local uMap = mapForArea and mapForArea(areaID)
+                        if not uMap and FP.ZONES and FP.ZONES[areaID] then
+                            uMap = FP.ZONES[areaID][1]
+                        end
+                        if uMap then
+                            qByMap[uMap] = qByMap[uMap] or {}
+                            for _, pt in ipairs(pts) do
+                                if type(pt) == "table" and type(pt[1]) == "number" and type(pt[2]) == "number" and pt[1] > 0 then
+                                    qByMap[uMap][#qByMap[uMap] + 1] = pt
+                                end
+                            end
+                        end
+                    end
+                end
+
+                for mapID, fPts in pairs(rec.s) do
+                    local qPts = qByMap[mapID]
+                    if qPts and #qPts > 0 then
+                        for _, fp in ipairs(fPts) do
+                            if fp[3] == 1 then -- compare exact spots only
+                                local bestDX, bestDY, bestD2, bestQX, bestQY
+                                for _, qp in ipairs(qPts) do
+                                    local dx = fp[1] - qp[1]
+                                    local dy = fp[2] - qp[2]
+                                    local d2 = dx * dx + dy * dy
+                                    if not bestD2 or d2 < bestD2 then
+                                        bestD2 = d2
+                                        bestDX, bestDY = dx, dy
+                                        bestQX, bestQY = qp[1], qp[2]
+                                    end
+                                end
+                                if bestD2 then
+                                    local dist = math.sqrt(bestD2)
+                                    totalMatched = totalMatched + 1
+                                    local z = zones[mapID]
+                                    if not z then
+                                        local zname = (db.maps[mapID] and db.maps[mapID].name) or ("Map " .. tostring(mapID))
+                                        z = { mapID = mapID, name = zname, n = 0, sumDX = 0, sumDY = 0, sumDist = 0, maxDist = 0 }
+                                        zones[mapID] = z
+                                    end
+                                    z.n = z.n + 1
+                                    z.sumDX = z.sumDX + bestDX
+                                    z.sumDY = z.sumDY + bestDY
+                                    z.sumDist = z.sumDist + dist
+                                    if dist > z.maxDist then z.maxDist = dist end
+
+                                    if dist >= minDist then
+                                        outliers[#outliers + 1] = {
+                                            npcID = npcID,
+                                            name  = rec.n or ("NPC " .. tostring(npcID)),
+                                            mapID = mapID,
+                                            zone  = z.name,
+                                            fx = fp[1], fy = fp[2],
+                                            qx = bestQX, qy = bestQY,
+                                            dx = bestDX, dy = bestDY,
+                                            dist = dist,
+                                        }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local zoneList = {}
+    for _, z in pairs(zones) do
+        z.avgDX   = z.sumDX / z.n
+        z.avgDY   = z.sumDY / z.n
+        z.avgDist = z.sumDist / z.n
+        local vecLen = math.sqrt(z.avgDX * z.avgDX + z.avgDY * z.avgDY)
+        z.coherence = (z.avgDist > 0.01) and (vecLen / z.avgDist) or 0
+        z.consistent = (z.n >= 3 and z.avgDist >= 1.5 and z.coherence >= 0.70)
+        zoneList[#zoneList + 1] = z
+    end
+    table.sort(zoneList, function(a, b) return a.avgDist > b.avgDist end)
+    table.sort(outliers, function(a, b) return a.dist > b.dist end)
+
+    return {
+        matched  = totalMatched,
+        zones    = zoneList,
+        outliers = outliers,
+    }
+end
+
+function C.ReportDrift()
+    local res, err = C.AnalyzeDrift(2.0)
+    if not res then
+        FP:Print("Drift check unavailable: " .. tostring(err))
+        return
+    end
+    if res.matched == 0 then
+        FP:Print("No exact NPC spots matched QuestieDB yet — talk to a few vendors/quest givers or loot mobs, then run |cff33f29e/ezgg collect drift|r again.")
+        return
+    end
+
+    FP:Print(string.format("Pin Drift vs QuestieDB (%d exact Forever spots across %d zones):", res.matched, #res.zones))
+    for i = 1, math.min(#res.zones, 8) do
+        local z = res.zones[i]
+        local tag = z.consistent and " |cffff6b6b[CONSISTENT SHIFT!]|r"
+            or (z.avgDist >= 2.0 and " |cffffd240[mixed shift]|r" or " |cff33f29e[aligned]|r")
+        FP:Print(string.format("  %s (%d pts): avg |cffffffffdx=%+.2f, dy=%+.2f|r (mean err %.2f, max %.2f)%s",
+            z.name, z.n, z.avgDX, z.avgDY, z.avgDist, z.maxDist, tag))
+    end
+    if #res.outliers > 0 then
+        FP:Print("  Biggest individual shifts (Forever vs QuestieDB):")
+        for i = 1, math.min(#res.outliers, 5) do
+            local o = res.outliers[i]
+            FP:Print(string.format("    %s (%s): you (%.1f, %.1f) vs QDB (%.1f, %.1f) -> %+.1f, %+.1f",
+                o.name, o.zone, o.fx, o.fy, o.qx, o.qy, o.dx, o.dy))
+        end
+    end
+end
+
+function C.ReportPhantoms()
+    local db = C.DB()
+    local list = {}
+    local Q = _G.LibQuestieDB and _G.LibQuestieDB.Quest
+    for qid, ph in pairs(db.phantom or {}) do
+        local qName = (Q and Q.name and select(2, pcall(Q.name, qid))) or ("Quest " .. tostring(qid))
+        local npcName = (db.npcs[ph.npc] and db.npcs[ph.npc].n) or ("NPC " .. tostring(ph.npc or "?"))
+        local zName = (ph.map and db.maps[ph.map] and db.maps[ph.map].name) or ""
+        list[#list + 1] = { qid = qid, qName = qName, npcName = npcName, zName = zName, maxLvl = ph.maxLvl or 0, seen = ph.seen or 1 }
+    end
+    table.sort(list, function(a, b) return a.maxLvl > b.maxLvl end)
+    if #list == 0 then
+        FP:Print("No unavailable/phantom QuestieDB quests recorded yet — talk to NPCs showing fake '!' markers and EZGG will automatically log them.")
+        return
+    end
+    FP:Print(string.format("Unavailable / Gated QuestieDB Quests Logged (%d):", #list))
+    for i = 1, math.min(#list, 12) do
+        local p = list[i]
+        local z = p.zName ~= "" and (" · " .. p.zName) or ""
+        FP:Print(string.format("  |cffffd240[%d]|r %s — |cff9aa4b4%s%s (not offered at Lv %d)|r",
+            p.qid, p.qName, p.npcName, z, p.maxLvl))
+    end
+end
+
+---------------------------------------------------------------------------
+-- Slash command: /ezgg collect [on|off|stats|drift|phantom|pin <note>|clear confirm]
+---------------------------------------------------------------------------
+function C.Command(rest)
+    rest = (rest or ""):match("^%s*(.-)%s*$")
+    local sub, arg = rest:match("^(%S+)%s*(.-)$")
+    sub = sub and sub:lower() or ""
+
+    if sub == "" or sub == "stats" or sub == "status" then
+        C.PrintStats()
+    elseif sub == "on" or sub == "enable" then
+        C.SetEnabled(true)
+        FP:Print("Forever Data Collector |cff33f29eON|r — passively recording verified creature, object, quest, vendor & loot coords.")
+        if FP.UI and FP.UI.Update then FP.UI.Update() end
+    elseif sub == "off" or sub == "disable" then
+        C.SetEnabled(false)
+        FP:Print("Forever Data Collector |cff8a909eOFF|r (your existing data in EZGGCollectedDB is kept).")
+        if FP.UI and FP.UI.Update then FP.UI.Update() end
+    elseif sub == "drift" or sub == "diff" or sub == "compare" then
+        C.ReportDrift()
+    elseif sub == "phantom" or sub == "phantoms" or sub == "ghost" or sub == "ghosts" or sub == "gated" then
+        C.ReportPhantoms()
+    elseif sub == "pin" or sub == "stamp" or sub == "mark" then
+        C.Stamp(arg)
+    elseif sub == "clear" or sub == "reset" then
+        if arg:lower() == "confirm" then
+            C.Reset()
+            FP:Print("|cffffd240Cleared|r EZGGCollectedDB.")
+            if FP.UI and FP.UI.Update then FP.UI.Update() end
+        else
+            FP:Print("Type |cff33f29e/ezgg collect clear confirm|r to wipe all collected world data.")
+        end
+    else
+        FP:Print("Data Collector commands:")
+        FP:Print("  |cff33f29e/ezgg collect|r — show collected NPC/object/quest/vendor/drop counts")
+        FP:Print("  |cff33f29e/ezgg collect on|r / |cff33f29eoff|r — toggle passive collection")
+        FP:Print("  |cff33f29e/ezgg collect drift|r — compare your exact coords against QuestieDB per zone")
+        FP:Print("  |cff33f29e/ezgg collect phantom|r — list QuestieDB '!' quests NPCs didn't actually offer")
+        FP:Print("  |cff33f29e/ezgg collect pin [note]|r — stamp your exact spot (+ targeted NPC)")
+        FP:Print("  |cff33f29e/ezgg collect clear confirm|r — wipe saved data")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events (all safe & passive)
+---------------------------------------------------------------------------
+FP:On("PLAYER_LOGIN", function()
+    C.DB()
+    recordCharacter()
+    local mapID = select(1, playerPosition())
+    if mapID then recordMapMeta(mapID) end
+end)
+
+FP:On("PLAYER_LEVEL_UP", function()
+    if C.IsEnabled() then recordCharacter() end
+end)
+
+FP:On("ZONE_CHANGED_NEW_AREA", function()
+    if not C.IsEnabled() then return end
+    local mapID = select(1, playerPosition())
+    if mapID then recordMapMeta(mapID) end
+end)
+
+FP:On("PLAYER_TARGET_CHANGED", function() recordUnit("target", false) end)
+FP:On("UPDATE_MOUSEOVER_UNIT", function() recordUnit("mouseover", false) end)
+
+FP:On("GOSSIP_SHOW",          recordGossipAvailability)
+FP:On("QUEST_DETAIL",         function() recordQuestEndpoint("s") end)
+FP:On("QUEST_PROGRESS",       function() recordUnit("npc", true, "q") end)
+FP:On("QUEST_COMPLETE",       function() recordQuestEndpoint("e") end)
+FP:On("QUEST_ACCEPTED",       recordQuestAccepted)
+FP:On("MERCHANT_SHOW",        recordVendor)
+FP:On("TRAINER_SHOW",         recordTrainer)
+FP:On("TAXIMAP_OPENED",       function() recordUnit("npc", true, "fm") end)
+FP:On("BANKFRAME_OPENED",     function() recordUnit("npc", true) end)
+FP:On("AUCTION_HOUSE_SHOW",   function() recordUnit("npc", true) end)
+
+if not FP:On("LOOT_READY", recordLoot) then
+    FP:On("LOOT_OPENED", recordLoot)
+end
+
+FP:On("UNIT_SPELLCAST_SENT",      onSpellSent, "player")
+FP:On("UNIT_SPELLCAST_SUCCEEDED", onSpellSucceeded, "player")

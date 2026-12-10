@@ -1,0 +1,1154 @@
+-- EZGG: Market Analytics & Stock Chart Window (/ezgg market, /ezgg ah)
+-- Docked onto Blizzard's Auction House when open AND accessible anywhere for
+-- inspecting price/volume history charts, Hot Deals (Buy Low), Sell High bag
+-- alerts, and Crafting Queue material trends.
+local _, FP = ...
+local UI = {}
+FP.MarketUI = UI
+
+local WIN_W, WIN_H = 926, 586
+local SIDE_W = 276
+local RIGHT_X = SIDE_W + 22
+local RIGHT_W = WIN_W - RIGHT_X - 14 -- 614px
+
+local QUALITY_HEX = {
+    [0] = "|cff9d9d9d",
+    [1] = "|cffffffff",
+    [2] = "|cff1eff00",
+    [3] = "|cff0070dd",
+    [4] = "|cffa335ee",
+    [5] = "|cffff8000",
+}
+
+local win, ahDock, shopDrawer
+local activeTab = "deals"   -- "deals" | "sell" | "watch" | "all"
+local activeRange = 14      -- 7 | 14 | 30 | 45
+local selectedID = nil
+local activeShopKey = nil
+local searchQuery = ""
+local sideRows = {}
+local shopRows = {}
+local chartPool = { bars = {}, dots = {}, lines = {}, hits = {}, grid = {} }
+
+local function M() return FP.Market end
+
+local function dayLabel(dayNum)
+    if not dayNum then return "" end
+    local ts = dayNum * 86400
+    local dateFn = date or (_G.os and _G.os.date)
+    if dateFn then
+        local ok, s = pcall(dateFn, "%b %d", ts)
+        if ok and s then return s end
+    end
+    return "D" .. tostring(dayNum)
+end
+
+---------------------------------------------------------------------------
+-- Stock Chart Renderer (Price Line + Average Reference + Volume Histogram)
+---------------------------------------------------------------------------
+local function clearChartPool()
+    for _, t in ipairs(chartPool.bars)  do t:Hide() end
+    for _, t in ipairs(chartPool.dots)  do t:Hide() end
+    for _, t in ipairs(chartPool.lines) do t:Hide() end
+    for _, t in ipairs(chartPool.hits)  do t:Hide() end
+end
+
+local function ensurePoolTex(pool, i, parent, layer)
+    if pool[i] then return pool[i] end
+    local t = parent:CreateTexture(nil, layer or "ARTWORK")
+    pool[i] = t
+    return t
+end
+
+local function ensureHitCol(i, parent)
+    if chartPool.hits[i] then return chartPool.hits[i] end
+    local b = CreateFrame("Button", nil, parent)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(0.20, 0.95, 0.62, 0.08)
+    chartPool.hits[i] = b
+    return b
+end
+
+local function renderChart(canvas, analysis)
+    clearChartPool()
+    if not (canvas and analysis and analysis.hist and #analysis.hist > 0) then
+        if canvas and canvas.emptyFs then canvas.emptyFs:Show() end
+        if canvas and canvas.avgLine then canvas.avgLine:Hide() end
+        if canvas and canvas.avgLbl  then canvas.avgLbl:Hide() end
+        return
+    end
+    if canvas.emptyFs then canvas.emptyFs:Hide() end
+
+    -- Slice history to selected day range
+    local full = analysis.hist
+    local nFull = #full
+    local latestDay = full[nFull].d or 0
+    local pts = {}
+    for i = 1, nFull do
+        local c = full[i]
+        if activeRange >= 45 or (latestDay - (c.d or latestDay)) <= activeRange then
+            pts[#pts + 1] = c
+        end
+    end
+    if #pts == 0 then pts[1] = full[nFull] end
+
+    local n = #pts
+    local plotL, plotR = 12, 68  -- leave 68px on right for gold/silver Y-axis labels
+    local plotT, plotB = 12, 20  -- leave 20px at bottom for date labels
+    local cw = (canvas:GetWidth() or 588) - plotL - plotR
+    local ch = (canvas:GetHeight() or 212) - plotT - plotB
+    local priceH = math.floor(ch * 0.68)
+    local volH   = math.floor(ch * 0.26)
+    local volBaseY = plotB
+    local priceBaseY = plotB + volH + 8
+
+    -- Min/Max price and Max volume across sliced range
+    local minP, maxP, maxV = math.huge, 0, 1
+    for _, c in ipairs(pts) do
+        local p = c.lo or c.med or 1
+        if p < minP then minP = p end
+        if p > maxP then maxP = p end
+        if (c.v or 0) > maxV then maxV = c.v or 0 end
+    end
+    if analysis.baseline and analysis.baseline > 0 then
+        minP = math.min(minP, analysis.baseline)
+        maxP = math.max(maxP, analysis.baseline)
+    end
+    if maxP <= minP then
+        minP = math.max(1, math.floor(minP * 0.85))
+        maxP = math.ceil(maxP * 1.15) + 1
+    else
+        local pad = (maxP - minP) * 0.14
+        minP = math.max(1, minP - pad)
+        maxP = maxP + pad
+    end
+    local spanP = math.max(maxP - minP, 1)
+
+    -- Update Y-axis price labels (High / Mid / Low)
+    local Mk = M()
+    if canvas.yHigh then canvas.yHigh:SetText(Mk.FormatGold(maxP, true)) end
+    if canvas.yMid  then canvas.yMid:SetText(Mk.FormatGold((maxP + minP) * 0.5, true)) end
+    if canvas.yLow  then canvas.yLow:SetText(Mk.FormatGold(minP, true)) end
+
+    -- Draw horizontal gold Average Reference line
+    local avgY = priceBaseY + ((analysis.baseline - minP) / spanP) * priceH
+    if canvas.avgLine then
+        canvas.avgLine:ClearAllPoints()
+        canvas.avgLine:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", plotL, avgY)
+        canvas.avgLine:SetPoint("BOTTOMRIGHT", canvas, "BOTTOMRIGHT", -plotR, avgY)
+        canvas.avgLine:Show()
+    end
+    if canvas.avgLbl then
+        canvas.avgLbl:ClearAllPoints()
+        canvas.avgLbl:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", plotL + 4, avgY + 2)
+        canvas.avgLbl:SetText("|cffffd240Avg " .. Mk.FormatGold(analysis.baseline, true) .. "|r")
+        canvas.avgLbl:Show()
+    end
+
+    -- Determine line color (emerald when Buy/Up, coral when Dip/Sell spike)
+    local lr, lg, lb = 0.20, 0.95, 0.62
+    if analysis.signal == "SELL" then
+        lr, lg, lb = 1.00, 0.78, 0.25
+    elseif analysis.trend == "DOWN" and analysis.signal ~= "BUY" then
+        lr, lg, lb = 0.98, 0.45, 0.35
+    end
+
+    -- Compute (x, y) pixel centers for each candle
+    local coords = {}
+    local colW = cw / math.max(n, 1)
+    local barW = math.max(4, math.min(22, math.floor(colW * 0.56)))
+
+    for i, c in ipairs(pts) do
+        local cx = plotL + (i - 0.5) * colW
+        local p = c.lo or c.med or minP
+        local cy = priceBaseY + ((p - minP) / spanP) * priceH
+        coords[i] = { x = cx, y = cy, c = c }
+
+        -- 1. Supply Volume Histogram Bar along bottom
+        local vh = math.max(2, math.floor(((c.v or 0) / maxV) * volH))
+        local vb = ensurePoolTex(chartPool.bars, i, canvas, "ARTWORK")
+        vb:ClearAllPoints()
+        vb:SetSize(barW, vh)
+        vb:SetPoint("BOTTOM", canvas, "BOTTOMLEFT", cx, volBaseY)
+        vb:SetColorTexture(0.24, 0.54, 0.78, 0.42)
+        vb:Show()
+
+        -- 2. Subtle vertical stem / dot for price point
+        local dot = ensurePoolTex(chartPool.dots, i, canvas, "OVERLAY")
+        dot:ClearAllPoints()
+        local isLatest = (i == n)
+        local dSz = isLatest and 7 or 5
+        dot:SetSize(dSz, dSz)
+        dot:SetPoint("CENTER", canvas, "BOTTOMLEFT", cx, cy)
+        if isLatest then
+            dot:SetColorTexture(1, 1, 1, 1)
+        else
+            dot:SetColorTexture(lr, lg, lb, 0.95)
+        end
+        dot:Show()
+
+        -- 3. Interactive hover column with full daily candle tooltip
+        local hit = ensureHitCol(i, canvas)
+        hit:ClearAllPoints()
+        hit:SetSize(math.max(8, colW), ch)
+        hit:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", plotL + (i - 1) * colW, plotB)
+        local cRef = c
+        local itemTitle = analysis.name
+        hit:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(itemTitle .. " — " .. dayLabel(cRef.d), 0.2, 0.95, 0.62)
+            GameTooltip:AddDoubleLine("Min Buyout:", Mk.FormatGold(cRef.lo), 0.80, 0.85, 0.92, 1, 1, 1)
+            if cRef.med then
+                GameTooltip:AddDoubleLine("Median:", Mk.FormatGold(cRef.med), 0.80, 0.85, 0.92, 1, 1, 1)
+            end
+            if cRef.hi and cRef.hi ~= cRef.lo then
+                GameTooltip:AddDoubleLine("High:", Mk.FormatGold(cRef.hi), 0.80, 0.85, 0.92, 1, 1, 1)
+            end
+            GameTooltip:AddDoubleLine("Listed Volume:", tostring(cRef.v or 0) .. " units", 0.55, 0.78, 0.96, 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        hit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        hit:Show()
+    end
+
+    -- 4. Connecting line segments between consecutive days
+    local lineIdx = 0
+    for i = 1, n - 1 do
+        local a, b = coords[i], coords[i + 1]
+        if canvas.CreateLine then
+            lineIdx = lineIdx + 1
+            local ln = chartPool.lines[lineIdx]
+            if not ln then
+                ln = canvas:CreateLine(nil, "OVERLAY")
+                chartPool.lines[lineIdx] = ln
+            end
+            ln:SetThickness(2)
+            ln:SetColorTexture(lr, lg, lb, 0.92)
+            ln:SetStartPoint("BOTTOMLEFT", canvas, a.x, a.y)
+            ln:SetEndPoint("BOTTOMLEFT", canvas, b.x, b.y)
+            ln:Show()
+        else
+            -- Fallback stepped connector (also renders crisply in offline simulator!)
+            local dx, dy = b.x - a.x, b.y - a.y
+            local steps = math.max(3, math.min(10, math.ceil(math.abs(dx) / 5)))
+            for s = 0, steps - 1 do
+                lineIdx = lineIdx + 1
+                local seg = ensurePoolTex(chartPool.lines, lineIdx, canvas, "OVERLAY")
+                local t = (s + 0.5) / steps
+                seg:ClearAllPoints()
+                seg:SetSize(math.max(3, math.ceil(dx / steps) + 1), 2)
+                seg:SetPoint("CENTER", canvas, "BOTTOMLEFT", a.x + dx * t, a.y + dy * t)
+                seg:SetColorTexture(lr, lg, lb, 0.88)
+                seg:Show()
+            end
+        end
+    end
+
+    -- X-axis date labels (start, middle, latest)
+    if canvas.xStart then canvas.xStart:SetText(dayLabel(pts[1].d)) end
+    if canvas.xMid   then canvas.xMid:SetText(n >= 3 and dayLabel(pts[math.ceil(n / 2)].d) or "") end
+    if canvas.xEnd   then canvas.xEnd:SetText(n >= 2 and dayLabel(pts[n].d) or "") end
+end
+
+---------------------------------------------------------------------------
+-- Window Construction (/ezgg market)
+---------------------------------------------------------------------------
+local function ensureSideRow(i)
+    if sideRows[i] then return sideRows[i] end
+    local b = CreateFrame("Button", nil, win.sideBody)
+    b:SetSize(SIDE_W - 28, 38)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints()
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetAllPoints()
+    b.hl:SetColorTexture(1, 1, 1, 0.06)
+    b.bar = b:CreateTexture(nil, "OVERLAY")
+    b.bar:SetPoint("TOPLEFT", 0, -2)
+    b.bar:SetPoint("BOTTOMLEFT", 0, 2)
+    b.bar:SetWidth(2)
+    b.bar:SetColorTexture(0.20, 0.95, 0.62, 1)
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(24, 24)
+    b.icon:SetPoint("LEFT", 6, 0)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    b.title = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.title:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 6, -1)
+    b.title:SetWidth(142)
+    b.title:SetJustifyH("LEFT")
+    b.title:SetWordWrap(false)
+
+    b.sub = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.sub:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -2)
+    b.sub:SetWidth(142)
+    b.sub:SetJustifyH("LEFT")
+    b.sub:SetWordWrap(false)
+
+    b.price = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.price:SetPoint("TOPRIGHT", -6, -5)
+    b.price:SetWidth(76)
+    b.price:SetJustifyH("RIGHT")
+    b.price:SetWordWrap(false)
+
+    b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.badge:SetPoint("BOTTOMRIGHT", -6, 5)
+    b.badge:SetWidth(76)
+    b.badge:SetJustifyH("RIGHT")
+    b.badge:SetWordWrap(false)
+
+    sideRows[i] = b
+    return b
+end
+
+local function makeKPITile(parent, x, w, label)
+    local T = FP.Theme
+    local tile = CreateFrame("Frame", nil, parent)
+    tile:SetSize(w, 46)
+    tile:SetPoint("TOPLEFT", x, 0)
+    T.Backdrop(tile, { 0.06, 0.08, 0.12, 0.84 }, T.C.BORDER, nil, { noShadow = true })
+    tile.lbl = tile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    tile.lbl:SetPoint("TOPLEFT", 8, -6)
+    tile.lbl:SetWidth(w - 14)
+    tile.lbl:SetJustifyH("LEFT")
+    tile.lbl:SetWordWrap(false)
+    tile.lbl:SetText(label)
+    tile.val = tile:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    tile.val:SetPoint("BOTTOMLEFT", 8, 7)
+    tile.val:SetWidth(w - 14)
+    tile.val:SetJustifyH("LEFT")
+    tile.val:SetWordWrap(false)
+    return tile
+end
+
+local function buildWindow()
+    if win then return win end
+    local T = FP.Theme
+    win = T.Window("EZGGMarketFrame", WIN_W, WIN_H, "Market Analytics & Stock Charts")
+    if T.AttachHub then T.AttachHub(win, "market") end
+
+    -- Header action buttons
+    win.tipBtn = T.Button(win.header, 108, 22, "Tooltips: ON", { small = true })
+    win.tipBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+    win.tipBtn:SetScript("OnClick", function()
+        local _, root = M().DB()
+        root.tooltips = not (root.tooltips ~= false)
+        UI.Update()
+    end)
+
+    win.scanBtn = T.Button(win.header, 118, 22, "Scan AH", { small = true, primary = true })
+    win.scanBtn:SetPoint("RIGHT", win.tipBtn, "LEFT", -6, 0)
+    win.scanBtn:SetScript("OnClick", function()
+        M().StartFullScan()
+    end)
+    win.scanBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Fast Full Auction House Scan", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Talk to any Auctioneer and click to snapshot every listed item in ~2 seconds. Passive browse capture also updates prices whenever you search the AH normally!", 0.85, 0.88, 0.94, true)
+        GameTooltip:Show()
+    end)
+    win.scanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    win.statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    win.statusText:SetPoint("RIGHT", win.scanBtn, "LEFT", -10, 0)
+    win.statusText:SetWidth(240)
+    win.statusText:SetJustifyH("RIGHT")
+    win.statusText:SetWordWrap(false)
+
+    -- Left Sidebar: Search box + 4 Radar Tabs + Scrollable Item List
+    win.search = T.Input(win, SIDE_W, 22, { placeholder = "Search items..." })
+    win.search:SetPoint("TOPLEFT", 12, -44)
+    win.search:SetScript("OnTextChanged", function(self)
+        searchQuery = self:GetText() or ""
+        UI.Update()
+    end)
+
+    local tabDefs = {
+        { key = "deals", label = "Deals", w = 64 },
+        { key = "sell",  label = "Bags",  w = 64 },
+        { key = "watch", label = "Watch", w = 70 },
+        { key = "all",   label = "All",   w = 66 },
+    }
+    win.tabBtns = {}
+    local tx = 12
+    for _, td in ipairs(tabDefs) do
+        local tb = T.Button(win, td.w, 22, td.label, { small = true })
+        tb:SetPoint("TOPLEFT", tx, -70)
+        tb._tkey = td.key
+        local tk = td.key
+        tb:SetScript("OnClick", function()
+            activeTab = tk
+            UI.Update()
+            if win.sideScroll then win.sideScroll:SetVerticalScroll(0) end
+        end)
+        win.tabBtns[#win.tabBtns + 1] = tb
+        tx = tx + td.w + 4
+    end
+
+    local sideBox = CreateFrame("Frame", nil, win)
+    sideBox:SetPoint("TOPLEFT", 12, -96)
+    sideBox:SetPoint("BOTTOMLEFT", 12, 12)
+    sideBox:SetWidth(SIDE_W)
+    T.Backdrop(sideBox, { 0.05, 0.06, 0.09, 0.84 }, T.C.BORDER, nil, { noShadow = true })
+
+    win.sideScroll = CreateFrame("ScrollFrame", "EZGGMarketSideScroll", sideBox, "UIPanelScrollFrameTemplate")
+    win.sideScroll:SetPoint("TOPLEFT", 4, -4)
+    win.sideScroll:SetPoint("BOTTOMRIGHT", -20, 4)
+    T.StyleScrollBar(win.sideScroll)
+    win.sideBody = CreateFrame("Frame", nil, win.sideScroll)
+    win.sideBody:SetSize(SIDE_W - 26, 440)
+    win.sideScroll:SetScrollChild(win.sideBody)
+
+    -- Right Detail & Stock Chart Pane
+    local right = CreateFrame("Frame", nil, win)
+    right:SetPoint("TOPLEFT", RIGHT_X, -44)
+    right:SetPoint("BOTTOMRIGHT", -12, 12)
+    T.Backdrop(right, { 0.05, 0.06, 0.09, 0.58 }, T.C.BORDER, nil, { noShadow = true })
+    win.right = right
+
+    -- Scan Progress Bar (only shown during active scan)
+    win.scanBar = T.ProgressBar(right, RIGHT_W - 20, 7)
+    win.scanBar:SetPoint("TOPLEFT", 10, -8)
+    win.scanBar:Hide()
+
+    -- Item Header Card
+    local hdr = CreateFrame("Frame", nil, right)
+    hdr:SetPoint("TOPLEFT", 10, -10)
+    hdr:SetPoint("TOPRIGHT", -10, -10)
+    hdr:SetHeight(66)
+    T.Backdrop(hdr, { 0.07, 0.09, 0.13, 0.84 }, T.C.BORDER_MED, T.C.ACCENT, { noShadow = true })
+
+    hdr.icon = hdr:CreateTexture(nil, "ARTWORK")
+    hdr.icon:SetSize(38, 38)
+    hdr.icon:SetPoint("LEFT", 12, 0)
+    hdr.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    hdr.title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hdr.title:SetPoint("TOPLEFT", hdr.icon, "TOPRIGHT", 10, -1)
+    hdr.title:SetWidth(340)
+    hdr.title:SetJustifyH("LEFT")
+    hdr.title:SetWordWrap(false)
+
+    hdr.meta = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hdr.meta:SetPoint("TOPLEFT", hdr.title, "BOTTOMLEFT", 0, -4)
+    hdr.meta:SetWidth(360)
+    hdr.meta:SetJustifyH("LEFT")
+    hdr.meta:SetWordWrap(false)
+
+    hdr.watchBtn = T.Button(hdr, 84, 22, "★ Watch", { small = true })
+    hdr.watchBtn:SetPoint("TOPRIGHT", -10, -10)
+    hdr.watchBtn:SetScript("OnClick", function()
+        if selectedID then M().ToggleWatched(selectedID) end
+    end)
+
+    hdr.shopBtn = T.Button(hdr, 74, 22, "+ Shop", { small = true })
+    hdr.shopBtn:SetPoint("RIGHT", hdr.watchBtn, "LEFT", -6, 0)
+    hdr.shopBtn:SetScript("OnClick", function()
+        if selectedID then
+            local a = M().Analyze(selectedID)
+            M().AddShopItem(a and a.name or "", 1, selectedID)
+            FP:Print("|cff33f29eAdded|r " .. (a and a.name or ("item " .. selectedID)) .. " to your EZGG AH Shopping List.")
+        end
+    end)
+
+    hdr.signalBadge = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hdr.signalBadge:SetPoint("BOTTOMRIGHT", -12, 10)
+    hdr.signalBadge:SetWidth(180)
+    hdr.signalBadge:SetJustifyH("RIGHT")
+    win.hdr = hdr
+
+    -- 4 KPI Stat Tiles
+    local kpiRow = CreateFrame("Frame", nil, right)
+    kpiRow:SetPoint("TOPLEFT", 10, -84)
+    kpiRow:SetSize(RIGHT_W - 20, 48)
+    local tw = math.floor((RIGHT_W - 20 - 18) / 4) -- ~144px each
+    win.kpiMin  = makeKPITile(kpiRow, 0,              tw, "CURRENT MIN")
+    win.kpiAvg  = makeKPITile(kpiRow, (tw + 6) * 1,   tw, "7-DAY AVG")
+    win.kpiSpan = makeKPITile(kpiRow, (tw + 6) * 2,   tw, "LOW / HIGH")
+    win.kpiVol  = makeKPITile(kpiRow, (tw + 6) * 3,   tw, "LISTED SUPPLY")
+
+    -- Chart Header + Timeframe Pills (7D / 14D / 30D / ALL)
+    local cHdr = right:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cHdr:SetPoint("TOPLEFT", 12, -142)
+    cHdr:SetText("|cff33f29ePRICE & VOLUME HISTORY|r  |cff7c8594(hover bars for daily breakdown)|r")
+
+    win.rangeBtns = {}
+    local rDefs = { { 7, "7D" }, { 14, "14D" }, { 30, "30D" }, { 45, "ALL" } }
+    for idx, rd in ipairs(rDefs) do
+        local rb = T.Button(right, 38, 18, rd[2], { small = true })
+        rb:SetPoint("TOPRIGHT", -10 - (4 - idx) * 42, -138)
+        rb._days = rd[1]
+        local dVal = rd[1]
+        rb:SetScript("OnClick", function()
+            activeRange = dVal
+            UI.Update()
+        end)
+        win.rangeBtns[idx] = rb
+    end
+
+    -- Stock Chart Canvas
+    local canvas = CreateFrame("Frame", nil, right)
+    canvas:SetPoint("TOPLEFT", 10, -162)
+    canvas:SetSize(RIGHT_W - 20, 224)
+    T.Backdrop(canvas, { 0.04, 0.05, 0.08, 0.90 }, T.C.BORDER_MED, nil, { noShadow = true })
+
+    -- Horizontal gridlines
+    for _, frac in ipairs({ 0.25, 0.50, 0.75 }) do
+        local g = canvas:CreateTexture(nil, "BACKGROUND", nil, 2)
+        g:SetHeight(1)
+        g:SetPoint("BOTTOMLEFT", 12, math.floor(224 * frac))
+        g:SetPoint("BOTTOMRIGHT", -68, math.floor(224 * frac))
+        g:SetColorTexture(1, 1, 1, 0.06)
+    end
+
+    -- Gold Average Reference Line
+    canvas.avgLine = canvas:CreateTexture(nil, "ARTWORK")
+    canvas.avgLine:SetHeight(1)
+    canvas.avgLine:SetColorTexture(1.00, 0.82, 0.25, 0.55)
+    canvas.avgLine:Hide()
+
+    canvas.avgLbl = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.avgLbl:SetJustifyH("LEFT")
+    canvas.avgLbl:Hide()
+
+    -- Y-Axis Price Labels (right edge)
+    canvas.yHigh = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.yHigh:SetPoint("TOPRIGHT", -6, -12)
+    canvas.yHigh:SetWidth(60)
+    canvas.yHigh:SetJustifyH("RIGHT")
+
+    canvas.yMid = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.yMid:SetPoint("RIGHT", -6, 16)
+    canvas.yMid:SetWidth(60)
+    canvas.yMid:SetJustifyH("RIGHT")
+
+    canvas.yLow = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.yLow:SetPoint("BOTTOMRIGHT", -6, 66)
+    canvas.yLow:SetWidth(60)
+    canvas.yLow:SetJustifyH("RIGHT")
+
+    -- X-Axis Date Labels (bottom edge)
+    canvas.xStart = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.xStart:SetPoint("BOTTOMLEFT", 12, 4)
+    canvas.xMid = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.xMid:SetPoint("BOTTOM", -28, 4)
+    canvas.xEnd = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    canvas.xEnd:SetPoint("BOTTOMRIGHT", -70, 4)
+
+    canvas.emptyFs = canvas:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    canvas.emptyFs:SetPoint("CENTER", 0, 0)
+    canvas.emptyFs:SetWidth(420)
+    canvas.emptyFs:SetJustifyH("CENTER")
+    canvas.emptyFs:SetText("|cff8a909eNo Auction House history yet.\nVisit any Auctioneer and click |cff33f29eScan AH|r (or browse normally) to start tracking price & volume charts!|r")
+    win.canvas = canvas
+
+    -- Bottom Actionable Insight Card
+    local insight = CreateFrame("Frame", nil, right)
+    insight:SetPoint("TOPLEFT", canvas, "BOTTOMLEFT", 0, -10)
+    insight:SetPoint("BOTTOMRIGHT", -10, 10)
+    T.Backdrop(insight, { 0.06, 0.08, 0.12, 0.84 }, T.C.BORDER, nil, { noShadow = true })
+
+    insight.hdr = insight:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    insight.hdr:SetPoint("TOPLEFT", 12, -10)
+    insight.hdr:SetText("|cff33f29eMARKET INSIGHT|r")
+
+    insight.body = insight:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    insight.body:SetPoint("TOPLEFT", 12, -28)
+    insight.body:SetWidth(RIGHT_W - 44)
+    insight.body:SetJustifyH("LEFT")
+    insight.body:SetWordWrap(true)
+    insight.body:SetTextColor(0.88, 0.91, 0.96)
+
+    insight.sub = insight:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    insight.sub:SetPoint("BOTTOMLEFT", 12, 10)
+    insight.sub:SetWidth(RIGHT_W - 44)
+    insight.sub:SetJustifyH("LEFT")
+    win.insight = insight
+
+    return win
+end
+
+---------------------------------------------------------------------------
+-- Live Update & Refresh
+---------------------------------------------------------------------------
+local function formatScanLabel(st)
+    if st.stage == "querying" then return "Scanning...", 1, 10 end
+    if st.total and st.total > 0 then
+        local pct = st.maxPct or math.min(99, math.floor((st.cursor / st.total) * 100))
+        return string.format("Scan %d%%", pct), pct, 100
+    end
+    -- Scan #1 (unknown server total): show smoothly climbing live item count instead of guessing %!
+    local cur = st.cursor or 0
+    return (cur > 0 and string.format("Scan %d", cur) or "Scanning..."), math.min(90, 15 + math.floor(cur / 40)), 100
+end
+
+function UI.UpdateScanBar()
+    local st = M().ScanState()
+    if win then
+        if st.active then
+            local lbl, pCur, pMax = formatScanLabel(st)
+            win.scanBtn:SetEnabled(false)
+            win.scanBtn:SetText(lbl)
+            win.scanBar:Show()
+            win.scanBar:SetProgress(pCur, pMax)
+        else
+            win.scanBar:Hide()
+            local can = M().CanFullScan()
+            win.scanBtn:SetEnabled(can and true or false)
+            win.scanBtn:SetText(M().IsAHOpen() and "Scan AH" or "At AH to Scan")
+        end
+    end
+    if ahDock and ahDock.scanBtn then
+        if st.active then
+            local lbl = formatScanLabel(st)
+            ahDock.scanBtn:SetEnabled(false)
+            ahDock.scanBtn:SetText(lbl)
+        else
+            local can = M().CanFullScan()
+            ahDock.scanBtn:SetEnabled(can and true or false)
+            ahDock.scanBtn:SetText("Scan AH")
+        end
+    end
+end
+
+function UI.Update()
+    if not (win and win:IsShown()) then return end
+    local Mk = M()
+    local rdb, root = Mk.DB()
+
+    UI.UpdateScanBar()
+    win.tipBtn:SetText((root.tooltips ~= false) and "Tooltips: ON" or "Tooltips: OFF")
+    win.tipBtn:SetActive(root.tooltips ~= false)
+    win.statusText:SetText(string.format("%d items · Last scan: %s",
+        Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
+
+    local radar = Mk.Radar(searchQuery)
+    local tabCounts = {
+        deals = #radar.deals,
+        sell  = #radar.sellBags,
+        watch = #radar.watchlist,
+        all   = #radar.all,
+    }
+    local tabBase = { deals = "Deals", sell = "Bags", watch = "Watch", all = "All" }
+    for _, tb in ipairs(win.tabBtns) do
+        local k = tb._tkey
+        tb:SetActive(k == activeTab)
+        local n = tabCounts[k] or 0
+        tb:SetText(n > 0 and string.format("%s (%d)", tabBase[k], n) or tabBase[k])
+    end
+
+    local list = (activeTab == "deals" and radar.deals)
+        or (activeTab == "sell" and radar.sellBags)
+        or (activeTab == "watch" and radar.watchlist)
+        or radar.all
+
+    -- Auto-fallback to "All" if current tab has 0 matches but we have tracked items
+    if #list == 0 and activeTab ~= "all" and #radar.all > 0 and (searchQuery or "") == "" then
+        activeTab = "all"
+        list = radar.all
+        for _, tb in ipairs(win.tabBtns) do tb:SetActive(tb._tkey == "all") end
+    end
+
+    local foundSel = false
+    for _, a in ipairs(list) do
+        if a.id == selectedID then foundSel = true; break end
+    end
+    if not foundSel and list[1] then
+        selectedID = list[1].id
+    end
+
+    -- Render sidebar rows (cap at 120 rows for instant snappy rendering)
+    local y = -2
+    local limit = math.min(#list, 120)
+    local T = FP.Theme
+    for i = 1, limit do
+        local a = list[i]
+        local r = ensureSideRow(i)
+        local isSel = (a.id == selectedID)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 2, y)
+
+        r.icon:SetTexture(a.icon or 134400)
+        local qCol = QUALITY_HEX[a.quality] or "|cffffffff"
+        local star = a.watched and "|cffffd240★ |r" or ""
+        r.title:SetText(star .. qCol .. a.name .. "|r")
+
+        local subStr = string.format("Vol %d · %dd hist", a.volNow, a.days)
+        if a.inBags > 0 then
+            subStr = string.format("|cff33f29eIn bags: %d|r · Vol %d", a.inBags, a.volNow)
+        elseif a.craftMat then
+            subStr = "|cff6bb0ffCraft Queue mat|r · Vol " .. a.volNow
+        end
+        r.sub:SetText(subStr)
+        r.price:SetText(Mk.FormatGold(a.curMin, true))
+
+        if a.signal == "BUY" then
+            r.badge:SetText(string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg))
+        elseif a.signal == "SELL" then
+            r.badge:SetText(string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg))
+        elseif a.signal == "LOW_SUPPLY" then
+            r.badge:SetText("|cff6bb0ffLOW SUP|r")
+        elseif a.days >= 2 then
+            r.badge:SetText(string.format("|cff8a909e%s%d%%|r", a.pctVsAvg >= 0 and "+" or "", a.pctVsAvg))
+        else
+            r.badge:SetText("|cff646c7a1d base|r")
+        end
+
+        if isSel then
+            if T and T.MEDIA and T.WindowSkin and T.WindowSkin() ~= "slate" then
+                r.bg:SetTexture(T.MEDIA.ROW_ACTIVE)
+                r.bg:SetTexCoord(0, 1, 0, 1)
+            else
+                r.bg:SetColorTexture(0.13, 0.19, 0.26, 0.96)
+            end
+            r.bar:Show()
+        else
+            r.bg:SetColorTexture(0, 0, 0, 0)
+            r.bar:Hide()
+        end
+
+        local itemID = a.id
+        r:SetScript("OnClick", function()
+            selectedID = itemID
+            UI.Update()
+        end)
+        r:Show()
+        y = y - 39
+    end
+    for i = limit + 1, #sideRows do sideRows[i]:Hide() end
+    win.sideBody:SetHeight(math.max(-y + 6, 420))
+
+    -- Range pill highlight
+    for _, rb in ipairs(win.rangeBtns) do
+        rb:SetActive(rb._days == activeRange)
+    end
+
+    -- Render Right Detail & Stock Chart
+    local sel = selectedID and Mk.Analyze(selectedID) or nil
+    if not sel then
+        win.hdr.icon:SetTexture(133784)
+        win.hdr.title:SetText("|cff9aa4b4No Item Selected|r")
+        win.hdr.meta:SetText("Scan the Auction House or browse items to populate price & volume charts.")
+        win.hdr.watchBtn:Hide()
+        if win.hdr.shopBtn then win.hdr.shopBtn:Hide() end
+        win.hdr.signalBadge:SetText("")
+        win.kpiMin.val:SetText("|cff7c8594--|r")
+        win.kpiAvg.val:SetText("|cff7c8594--|r")
+        win.kpiSpan.val:SetText("|cff7c8594--|r")
+        win.kpiVol.val:SetText("|cff7c8594--|r")
+        renderChart(win.canvas, nil)
+        win.insight.body:SetText("Open the Auction House in any capital city and click |cff33f29eScan AH|r to capture a full server price & volume snapshot in ~2 seconds.")
+        win.insight.sub:SetText("Tip: Prices also automatically update whenever you browse the Auction House normally.")
+        return
+    end
+
+    local qCol = QUALITY_HEX[sel.quality] or "|cffffffff"
+    win.hdr.icon:SetTexture(sel.icon or 134400)
+    win.hdr.title:SetText(qCol .. sel.name .. "|r")
+    local bagTxt = sel.inBags > 0
+        and string.format("  ·  |cff33f29eIn bags: %d|r (%s)", sel.inBags, Mk.FormatGold(sel.bagValue, true))
+        or ""
+    win.hdr.meta:SetText(string.format("Updated %s  ·  %d day%s tracked%s",
+        Mk.FormatAge(sel.last), sel.days, sel.days == 1 and "" or "s", bagTxt))
+
+    local isW = Mk.IsWatched(sel.id)
+    win.hdr.watchBtn:Show()
+    win.hdr.watchBtn:SetText(isW and "★ Watched" or "☆ Watch")
+    win.hdr.watchBtn:SetActive(isW)
+    if win.hdr.shopBtn then win.hdr.shopBtn:Show() end
+
+    if sel.signal == "BUY" then
+        win.hdr.signalBadge:SetText(string.format("|cff33f29e● BUY LOW (%d%% vs avg)|r", sel.pctVsAvg))
+    elseif sel.signal == "SELL" then
+        win.hdr.signalBadge:SetText(string.format("|cffffd240▲ SELL HIGH (+%d%% vs avg)|r", sel.pctVsAvg))
+    elseif sel.signal == "LOW_SUPPLY" then
+        win.hdr.signalBadge:SetText("|cff6bb0ff◆ LOW SUPPLY|r")
+    elseif sel.signal == "NEW" then
+        win.hdr.signalBadge:SetText("|cff8a909e○ BASELINE (1d)|r")
+    else
+        win.hdr.signalBadge:SetText(string.format("|cff9aa4b4● FAIR (%s%d%%)|r", sel.pctVsAvg >= 0 and "+" or "", sel.pctVsAvg))
+    end
+
+    win.kpiMin.val:SetText(Mk.FormatGold(sel.curMin))
+    win.kpiAvg.val:SetText(Mk.FormatGold(sel.avg7))
+    win.kpiSpan.val:SetText(Mk.FormatGold(sel.allLow, true) .. " |cff646c7a/|r " .. Mk.FormatGold(sel.allHigh, true))
+    win.kpiVol.val:SetText(string.format("|cffffffff%d|r |cff8a909e(avg %d · %d lots)|r", sel.volNow, sel.avgVol, sel.cnt))
+
+    renderChart(win.canvas, sel)
+
+    local trendBadge = (sel.trend == "UP" and "|cff33f29e↗ Trending UP|r")
+        or (sel.trend == "DOWN" and "|cffff6b6b↘ Trending DOWN|r")
+        or "|cff8a909e→ Steady|r"
+    win.insight.hdr:SetText("|cff33f29eMARKET INSIGHT|r  ·  " .. trendBadge)
+    win.insight.body:SetText(sel.advice or "")
+    win.insight.sub:SetText("Live EZGG Market prices automatically feed your Crafting Goals, Shopping List, and Item Tooltips.")
+end
+
+function UI.Show(itemID)
+    if itemID then selectedID = itemID end
+    if not win then buildWindow() end
+    win:Show()
+    UI.Update()
+end
+
+function UI.Toggle()
+    if not win then buildWindow() end
+    if win:IsShown() then
+        win:Hide()
+    else
+        win:Show()
+        UI.Update()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Docked Quick Bar + Built-In 1-Click AH Shopping List Drawer
+---------------------------------------------------------------------------
+local SHOP_W = 268
+
+local function ensureShopRow(i)
+    if shopRows[i] then return shopRows[i] end
+    local r = CreateFrame("Button", nil, shopDrawer.body)
+    r:SetSize(SHOP_W - 36, 40)
+
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.hl:SetColorTexture(0.20, 0.95, 0.62, 0.09)
+
+    r.bar = r:CreateTexture(nil, "OVERLAY")
+    r.bar:SetPoint("TOPLEFT", 0, -2)
+    r.bar:SetPoint("BOTTOMLEFT", 0, 2)
+    r.bar:SetWidth(2)
+    r.bar:SetColorTexture(0.20, 0.95, 0.62, 1)
+
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(24, 24)
+    r.icon:SetPoint("LEFT", 6, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, -1)
+    r.name:SetWidth(130)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+
+    r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.sub:SetWidth(130)
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(false)
+
+    r.qty = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.qty:SetPoint("TOPRIGHT", -24, -5)
+    r.qty:SetWidth(46)
+    r.qty:SetJustifyH("RIGHT")
+    r.qty:SetWordWrap(false)
+
+    r.cost = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.cost:SetPoint("BOTTOMRIGHT", -24, 5)
+    r.cost:SetWidth(54)
+    r.cost:SetJustifyH("RIGHT")
+    r.cost:SetWordWrap(false)
+
+    r.actBtn = CreateFrame("Button", nil, r)
+    r.actBtn:SetSize(18, 18)
+    r.actBtn:SetPoint("RIGHT", -3, 0)
+    r.actBtn.txt = r.actBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.actBtn.txt:SetPoint("CENTER", 0, 0)
+    local ahl = r.actBtn:CreateTexture(nil, "HIGHLIGHT")
+    ahl:SetAllPoints()
+    ahl:SetColorTexture(1, 1, 1, 0.14)
+
+    shopRows[i] = r
+    return r
+end
+
+local function ensureShopDrawer()
+    local parent = _G.AuctionHouseFrame or _G.AuctionFrame
+    if shopDrawer or not (parent and CreateFrame and FP.Theme) then return shopDrawer end
+    local T = FP.Theme
+    local d = CreateFrame("Frame", "EZGGShopDrawer", parent)
+    d:SetSize(SHOP_W, 470)
+    d:SetPoint("TOPLEFT", parent, "TOPRIGHT", 6, 0)
+    d:SetFrameStrata("HIGH")
+    T.Backdrop(d, { 0.05, 0.07, 0.10, 0.97 }, T.C.ACCENT_BORDER, T.C.ACCENT, { noShadow = true })
+
+    d.title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    d.title:SetPoint("TOPLEFT", 12, -10)
+    d.title:SetText("|cff33f29eEZGG Shopping List|r")
+
+    local closeBtn = T.Button(d, 20, 20, "x", { small = true })
+    closeBtn:SetPoint("TOPRIGHT", -8, -7)
+    closeBtn:SetScript("OnClick", function() d:Hide() end)
+
+    d.summary = d:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    d.summary:SetPoint("TOPLEFT", 12, -28)
+    d.summary:SetWidth(SHOP_W - 24)
+    d.summary:SetJustifyH("LEFT")
+    d.summary:SetWordWrap(false)
+
+    -- Quick Add bar (type item name or Shift-click item link + qty)
+    local addBox = T.Input(d, 146, 22, { small = true })
+    addBox:SetPoint("TOPLEFT", 10, -48)
+    addBox:SetText("")
+    addBox.ph = addBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    addBox.ph:SetPoint("LEFT", 6, 0)
+    addBox.ph:SetText("Add item name...")
+
+    local qtyBox = T.Input(d, 40, 22, { small = true, numeric = true, align = "CENTER", maxLetters = 4 })
+    qtyBox:SetPoint("LEFT", addBox, "RIGHT", 4, 0)
+    qtyBox:SetText("1")
+
+    local function submitAdd()
+        local txt = (addBox:GetText() or ""):match("^%s*(.-)%s*$")
+        local qty = tonumber(qtyBox:GetText()) or 1
+        if txt ~= "" then
+            M().AddShopItem(txt, qty)
+            addBox:SetText("")
+            qtyBox:SetText("1")
+            addBox.ph:Show()
+            addBox:ClearFocus()
+            qtyBox:ClearFocus()
+        end
+    end
+    addBox:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        if self.ph then self.ph:SetShown(t == "") end
+    end)
+    addBox:SetScript("OnEnterPressed", submitAdd)
+    qtyBox:SetScript("OnEnterPressed", submitAdd)
+    addBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    qtyBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    local addBtn = T.Button(d, 52, 22, "+ Add", { small = true })
+    addBtn:SetPoint("LEFT", qtyBox, "RIGHT", 4, 0)
+    addBtn:SetScript("OnClick", submitAdd)
+
+    local div = T.Divider(d, SHOP_W - 20)
+    div:SetPoint("TOPLEFT", 10, -78)
+
+    local listBox = CreateFrame("Frame", nil, d)
+    listBox:SetPoint("TOPLEFT", 10, -84)
+    listBox:SetPoint("BOTTOMRIGHT", -10, 42)
+    T.Backdrop(listBox, { 0.04, 0.05, 0.08, 0.72 }, T.C.BORDER, nil, { noShadow = true })
+
+    local scroll = CreateFrame("ScrollFrame", "EZGGShopScroll", listBox, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", -20, 4)
+    T.StyleScrollBar(scroll)
+    local body = CreateFrame("Frame", nil, scroll)
+    body:SetSize(SHOP_W - 44, 340)
+    scroll:SetScrollChild(body)
+    d.scroll = scroll
+    d.body = body
+
+    d.emptyFs = d:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    d.emptyFs:SetPoint("CENTER", scroll, "CENTER", 0, 12)
+    d.emptyFs:SetWidth(SHOP_W - 44)
+    d.emptyFs:SetJustifyH("CENTER")
+    d.emptyFs:SetText("No missing crafting mats or custom items yet.\n\nQueue recipes in |cff33f29eCrafting|r or add items above — click any row to jump straight to it on the AH with exact quantity pre-filled!")
+
+    -- Bottom action row: Next Item -> + Reset checks
+    local nextBtn = T.Button(d, 162, 24, "Next Item ->", { small = true, primary = true })
+    nextBtn:SetPoint("BOTTOMLEFT", 10, 10)
+    nextBtn:SetScript("OnClick", function()
+        local rows = M().ShoppingItems()
+        for _, row in ipairs(rows) do
+            if not row.done then
+                activeShopKey = row.key
+                M().SearchOnAH(row)
+                UI.UpdateShopping()
+                return
+            end
+        end
+        FP:Print("|cff33f29eEZGG Shopping List:|r Everything on your list is bought!")
+    end)
+    d.nextBtn = nextBtn
+
+    local resetBtn = T.Button(d, 78, 24, "Reset ✓", { small = true })
+    resetBtn:SetPoint("BOTTOMRIGHT", -10, 10)
+    resetBtn:SetScript("OnClick", function()
+        M().ResetShopBought()
+    end)
+    d.resetBtn = resetBtn
+
+    d:Hide()
+    shopDrawer = d
+    return d
+end
+
+function UI.UpdateShopping()
+    local Mk = M()
+    local rows, remainCount, totalCost = Mk.ShoppingItems()
+
+    -- Update the Shop (N) count pill on the AH dock bar
+    if ahDock and ahDock.shopBtn then
+        if remainCount > 0 then
+            ahDock.shopBtn:SetText(string.format("Shop (%d)", remainCount))
+            ahDock.shopBtn:SetActive(shopDrawer and shopDrawer:IsShown() or false)
+        else
+            ahDock.shopBtn:SetText("Shop")
+            ahDock.shopBtn:SetActive(shopDrawer and shopDrawer:IsShown() or false)
+        end
+    end
+
+    if not (shopDrawer and shopDrawer:IsShown()) then return end
+
+    if #rows == 0 then
+        shopDrawer.summary:SetText("All caught up — add crafts or custom items.")
+        shopDrawer.emptyFs:Show()
+        shopDrawer.nextBtn:SetEnabled(false)
+        for _, r in ipairs(shopRows) do r:Hide() end
+        return
+    end
+
+    shopDrawer.emptyFs:Hide()
+    local estTxt = totalCost > 0 and ("  ·  Est: " .. Mk.FormatGold(totalCost, true)) or ""
+    shopDrawer.summary:SetText(string.format("%d item%s left to buy%s",
+        remainCount, remainCount == 1 and "" or "s", estTxt))
+    shopDrawer.nextBtn:SetEnabled(remainCount > 0)
+    shopDrawer.nextBtn:SetText(remainCount > 0 and ("Next Item -> (" .. remainCount .. ")") or "All Bought!")
+
+    local y = 0
+    for i, item in ipairs(rows) do
+        local r = ensureShopRow(i)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, y)
+        local isSel = (item.key == activeShopKey)
+        if item.done then
+            r.bg:SetColorTexture(0.06, 0.14, 0.10, 0.55)
+            r.bar:SetColorTexture(0.20, 0.95, 0.62, 0.75)
+            r.bar:Show()
+        elseif isSel then
+            r.bg:SetColorTexture(0.11, 0.22, 0.18, 0.85)
+            r.bar:SetColorTexture(0.20, 0.95, 0.62, 1.0)
+            r.bar:Show()
+        else
+            r.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0.01)
+            r.bar:Hide()
+        end
+
+        r.icon:SetTexture(item.icon or 134400)
+        if r.icon.SetDesaturated then r.icon:SetDesaturated(item.done and true or false) end
+        local qCol = item.done and "|cff6e7888" or (QUALITY_HEX[item.quality] or "|cffffffff")
+        r.name:SetText(qCol .. tostring(item.name) .. "|r")
+
+        local tag
+        if item.done then
+            tag = "|cff33f29e✓ Bought (in mail)|r"
+        elseif item.source == "craft" then
+            tag = item.bank > 0
+                and string.format("|cff6bb0ffCraft|r · |cffffd240%d in bank|r", item.bank)
+                or "|cff6bb0ffCrafting Queue|r · Click to buy"
+        else
+            tag = "|cff9aa4b4Custom|r · Click to buy"
+        end
+        r.sub:SetText(tag)
+
+        if item.done then
+            r.qty:SetText("|cff33f29e✓ " .. item.need .. "|r")
+            r.cost:SetText("")
+        else
+            r.qty:SetText("|cffffd240x" .. item.remain .. "|r")
+            r.cost:SetText(item.estCost > 0 and Mk.FormatGold(item.estCost, true) or "|cff646c7a--|r")
+        end
+
+        local itemRef = item
+        r:SetScript("OnClick", function()
+            activeShopKey = itemRef.key
+            Mk.SearchOnAH(itemRef)
+            UI.UpdateShopping()
+        end)
+
+        -- Right mini action button: remove custom item (x), or toggle bought checkmark (✓) for craft mat
+        if item.source == "custom" and not item.done then
+            r.actBtn.txt:SetText("|cff8a909ex|r")
+            r.actBtn:SetScript("OnClick", function() Mk.RemoveShopItem(itemRef.key) end)
+        elseif item.source == "custom" and item.done then
+            r.actBtn.txt:SetText("|cff8a909ex|r")
+            r.actBtn:SetScript("OnClick", function() Mk.RemoveShopItem(itemRef.key) end)
+        else
+            r.actBtn.txt:SetText(item.done and "|cff33f29e✓|r" or "|cff7c8594✓|r")
+            r.actBtn:SetScript("OnClick", function()
+                if itemRef.done then
+                    Mk.MarkShopBought(itemRef.key, -(itemRef.bought or 0))
+                else
+                    Mk.MarkShopBought(itemRef.key, itemRef.remain)
+                end
+            end)
+        end
+        r:Show()
+        y = y - 41
+    end
+    for i = #rows + 1, #shopRows do shopRows[i]:Hide() end
+    shopDrawer.body:SetHeight(math.max(-y + 6, 344))
+end
+
+function UI.OpenShoppingDrawer(forceOpen)
+    local d = ensureShopDrawer()
+    if not d then return false end
+    if forceOpen then
+        d:Show()
+    else
+        d:SetShown(not d:IsShown())
+    end
+    UI.UpdateShopping()
+    return true
+end
+
+local function ensureAHDock()
+    local parent = _G.AuctionHouseFrame or _G.AuctionFrame
+    if ahDock or not (parent and CreateFrame and FP.Theme) then return ahDock end
+    local T = FP.Theme
+    local bar = CreateFrame("Frame", "EZGGAHDock", parent)
+    bar:SetSize(304, 28)
+    bar:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
+    T.Backdrop(bar, { 0.06, 0.08, 0.12, 0.96 }, T.C.ACCENT_BORDER, T.C.ACCENT, { noShadow = true })
+
+    local openBtn = T.Button(bar, 104, 20, "EZGG Market", { small = true })
+    openBtn:SetPoint("LEFT", 5, 0)
+    openBtn:SetScript("OnClick", function() UI.Toggle() end)
+
+    local scanBtn = T.Button(bar, 88, 20, "Scan AH", { small = true, primary = true })
+    scanBtn:SetPoint("LEFT", openBtn, "RIGHT", 4, 0)
+    scanBtn:SetScript("OnClick", function()
+        M().StartFullScan()
+    end)
+
+    local shopBtn = T.Button(bar, 94, 20, "Shop", { small = true })
+    shopBtn:SetPoint("LEFT", scanBtn, "RIGHT", 4, 0)
+    shopBtn:SetScript("OnClick", function()
+        UI.OpenShoppingDrawer(false)
+    end)
+
+    bar.openBtn = openBtn
+    bar.scanBtn = scanBtn
+    bar.shopBtn = shopBtn
+    ahDock = bar
+    return bar
+end
+
+function UI.OnAHShow()
+    local d = ensureAHDock()
+    if d then d:Show() end
+    UI.UpdateScanBar()
+    -- Auto-open the docked Shopping List drawer if you have missing Crafting Queue mats or custom items!
+    local _, remain = M().ShoppingItems()
+    if remain > 0 then
+        UI.OpenShoppingDrawer(true)
+    else
+        UI.UpdateShopping()
+    end
+    if win and win:IsShown() then UI.Update() end
+end
+
+function UI.OnAHClosed()
+    if ahDock then ahDock:Hide() end
+    if shopDrawer then shopDrawer:Hide() end
+    UI.UpdateScanBar()
+    if win and win:IsShown() then UI.Update() end
+end

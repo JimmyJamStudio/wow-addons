@@ -1,0 +1,1718 @@
+-- EZGG: shared flat dark-slate + emerald UI theme
+-- Keeps every window, tab, button, checkbox, input, and HUD bar consistent
+-- without relying on BackdropTemplate or Classic red beveled chrome.
+local _, FP = ...
+local T = {}
+FP.Theme = T
+
+local MEDIA = "Interface\\AddOns\\EZGG\\Media\\"
+T.MEDIA = {
+    MEDALLION    = MEDIA .. "medallion.tga",
+    CORNER       = MEDIA .. "corner-forged.tga",
+    FILIGREE_BAR = MEDIA .. "filigree-bar.tga",
+    BORDER_H     = MEDIA .. "border-h.tga",
+    BORDER_V     = MEDIA .. "border-v.tga",
+    BTN_NORMAL   = MEDIA .. "btn-normal.tga",
+    BTN_PRIMARY  = MEDIA .. "btn-primary.tga",
+    BTN_WARN     = MEDIA .. "btn-warn.tga",
+    BG_DUNGEONS  = MEDIA .. "bg-dungeons.tga",
+    BG_AZEROTH   = MEDIA .. "bg-azeroth.tga",
+    BG_SECRETS   = MEDIA .. "bg-secrets.tga",
+    BG_CRAFTING  = MEDIA .. "bg-crafting.tga",
+    HEADER_SHEEN = MEDIA .. "header-sheen.tga",
+    GLOW_TOP     = MEDIA .. "glow-top.tga",
+    TAB_GLOW     = MEDIA .. "tab-glow.tga",
+    ROW_ACTIVE   = MEDIA .. "row-active.tga",
+    BAR_FILL     = MEDIA .. "bar-fill.tga",
+    ARROW        = MEDIA .. "arrow.tga",
+    ARROW3D      = MEDIA .. "arrow3d.tga",
+}
+local forgedButtons = {}
+
+T.WINDOW_SKINS = {
+    { key = "forged",      label = "Emerald Forged",    desc = "Beveled dark forged-iron frame, emerald corner filigree, EZ GG crest medallion, and per-tab Warcraft backdrop art." },
+    { key = "warcraft",    label = "Warcraft Classic",  desc = "Blends natively with Blizzard's Classic UI: warm dark-oak stone, burnished gold trim & titles, and classic crimson-red Warcraft buttons." },
+    { key = "atmospheric", label = "Atmospheric Glass", desc = "Sleek frosted dark glass with subtle midnight Azeroth mist backdrop, emerald aura, and EZ GG crest medallion." },
+    { key = "slate",       label = "Clean Slate",       desc = "Ultra-minimal flat dark-slate window style with zero decorative textures." },
+}
+
+function T.WindowSkin()
+    return (FP.db and FP.db.windowSkin) or "forged"
+end
+
+function T.WindowSkinLabel(key)
+    key = key or T.WindowSkin()
+    for _, s in ipairs(T.WINDOW_SKINS) do
+        if s.key == key then return s.label end
+    end
+    return "Emerald Forged"
+end
+
+local HUB_BACKDROP = {
+    dungeons = T.MEDIA.BG_DUNGEONS,
+    secrets  = T.MEDIA.BG_SECRETS,
+    attune   = T.MEDIA.BG_SECRETS,
+    craft    = T.MEDIA.BG_CRAFTING,
+    market   = T.MEDIA.BG_CRAFTING,
+    macros   = T.MEDIA.BG_CRAFTING,
+    tweaks   = T.MEDIA.BG_AZEROTH,
+    options  = T.MEDIA.BG_AZEROTH,
+}
+
+T.C = {
+    BG             = { 0.06, 0.07, 0.10, 0.96 },
+    HUD_BG         = { 0.05, 0.06, 0.09, 0.82 },
+    HEADER_BG      = { 0.09, 0.10, 0.14, 0.98 },
+    POPUP_BG       = { 0.08, 0.09, 0.13, 0.98 },
+    INPUT_BG       = { 0.04, 0.05, 0.08, 0.95 },
+    BORDER         = { 1.00, 1.00, 1.00, 0.10 },
+    BORDER_MED     = { 1.00, 1.00, 1.00, 0.18 },
+    ACCENT         = { 0.20, 0.95, 0.62, 1.00 }, -- #33f29e
+    ACCENT_SOFT    = { 0.20, 0.95, 0.62, 0.16 },
+    ACCENT_BORDER  = { 0.20, 0.95, 0.62, 0.65 },
+    GOLD           = { 1.00, 0.82, 0.20, 0.95 },
+    BTN_BG         = { 0.13, 0.15, 0.21, 0.95 },
+    BTN_PRIMARY    = { 0.10, 0.30, 0.23, 0.96 },
+    BTN_ACTIVE     = { 0.12, 0.36, 0.26, 0.96 },
+    BTN_WARN       = { 0.34, 0.20, 0.08, 0.96 },
+    WARN_BORDER    = { 1.00, 0.62, 0.22, 0.85 },
+    BTN_DISABLED   = { 0.10, 0.11, 0.15, 0.70 },
+    TAB_BG         = { 0.10, 0.11, 0.16, 0.85 },
+    TAB_ACTIVE     = { 0.13, 0.16, 0.22, 0.98 },
+    ROW_EVEN       = { 1.00, 1.00, 1.00, 0.025 },
+    ROW_HOVER      = { 0.20, 0.95, 0.62, 0.11 },
+    CLOSE_HOVER    = { 0.85, 0.22, 0.22, 0.55 },
+    -- Authentic Blizzard Warcraft Classic palette (used when Window Skin == "warcraft")
+    WOW_BG         = { 0.09, 0.07, 0.05, 0.97 },
+    WOW_HUD_BG     = { 0.09, 0.07, 0.05, 0.86 },
+    WOW_HEADER_BG  = { 0.15, 0.10, 0.06, 0.99 },
+    WOW_BORDER     = { 0.72, 0.56, 0.22, 0.85 },
+    WOW_ACCENT     = { 0.96, 0.76, 0.18, 1.00 },
+    WOW_BTN_BG     = { 0.40, 0.08, 0.07, 0.96 },
+    WOW_BTN_PRI    = { 0.56, 0.12, 0.09, 0.98 },
+    WOW_BTN_BORDER = { 0.82, 0.64, 0.22, 0.92 },
+    WOW_BTN_HOVER  = { 1.00, 0.82, 0.24, 0.22 },
+}
+
+local function setColor(tex, c)
+    tex:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+end
+
+-- Flat background + 1px border on all 4 sides + subtle top sheen + optional 2px accent & soft drop shadow.
+function T.Backdrop(frame, bgColor, borderColor, accentColor, opts)
+    bgColor = bgColor or T.C.BG
+    borderColor = borderColor or T.C.BORDER
+
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    setColor(bg, bgColor)
+    frame._fpBg = bg
+
+    local top = frame:CreateTexture(nil, "BORDER")
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(1)
+    setColor(top, borderColor)
+
+    local bot = frame:CreateTexture(nil, "BORDER")
+    bot:SetPoint("BOTTOMLEFT"); bot:SetPoint("BOTTOMRIGHT"); bot:SetHeight(1)
+    setColor(bot, borderColor)
+
+    local left = frame:CreateTexture(nil, "BORDER")
+    left:SetPoint("TOPLEFT"); left:SetPoint("BOTTOMLEFT"); left:SetWidth(1)
+    setColor(left, borderColor)
+
+    local right = frame:CreateTexture(nil, "BORDER")
+    right:SetPoint("TOPRIGHT"); right:SetPoint("BOTTOMRIGHT"); right:SetWidth(1)
+    setColor(right, borderColor)
+
+    frame._fpBorder = { top, bot, left, right }
+
+    -- Subtle 1px inner top highlight gives dark-glass panels tactile depth.
+    local sheen = frame:CreateTexture(nil, "ARTWORK")
+    sheen:SetPoint("TOPLEFT", 1, accentColor and -3 or -1)
+    sheen:SetPoint("TOPRIGHT", -1, accentColor and -3 or -1)
+    sheen:SetHeight(1)
+    sheen:SetColorTexture(1, 1, 1, 0.055)
+    frame._fpSheen = sheen
+
+    if accentColor then
+        local accent = frame:CreateTexture(nil, "ARTWORK")
+        accent:SetPoint("TOPLEFT", 1, -1)
+        accent:SetPoint("TOPRIGHT", -1, -1)
+        accent:SetHeight(2)
+        setColor(accent, accentColor)
+        frame._fpAccent = accent
+    end
+
+    -- Single clean subtle outer drop shadow on elevated windows, popups, and HUD cards.
+    local wantShadow = (opts and opts.shadow) or (accentColor ~= nil and not (opts and opts.noShadow))
+    if wantShadow then
+        local sh = frame:CreateTexture(nil, "BACKGROUND", nil, -3)
+        sh:SetPoint("TOPLEFT", -2, 1)
+        sh:SetPoint("BOTTOMRIGHT", 3, -3)
+        sh:SetColorTexture(0, 0, 0, 0.30)
+        frame._fpShadow = { sh }
+    end
+end
+
+-- Classic-safe native WoW iconography (zero external texture dependencies).
+T.ICON = {
+    LOGO       = "Interface\\AddOns\\EZGG\\Media\\logo",
+    QUEST_GET  = "Interface\\GossipFrame\\AvailableQuestIcon",
+    QUEST_TURN = "Interface\\GossipFrame\\ActiveQuestIcon",
+    QUEST_LOG  = "Interface\\GossipFrame\\IncompleteQuestIcon",
+    READY      = "Interface\\RAIDFRAME\\ReadyCheck-Ready",
+    ZONE       = "Interface\\Icons\\INV_Misc_Map_01",
+    DUNGEON    = "Interface\\Icons\\INV_Misc_Key_03",
+    ATTUNE     = "Interface\\Icons\\INV_Jewelry_Talisman_11",
+    SECRETS    = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    SETS       = "Interface\\Icons\\INV_Chest_Chain_04",
+    CRAFT      = "Interface\\Icons\\Trade_BlackSmithing",
+    MARKET     = "Interface\\Icons\\INV_Misc_Coin_02",
+    MACROS     = "Interface\\Icons\\INV_Misc_Note_01",
+    TWEAKS     = "Interface\\Icons\\INV_Misc_Gear_01",
+    SETTINGS   = "Interface\\Icons\\Trade_Engineering",
+    MOUNT      = "Interface\\Icons\\Ability_Mount_RidingHorse",
+    BAG        = "Interface\\Icons\\INV_Misc_Bag_08",
+    ALERT      = "Interface\\Icons\\Spell_Shadow_DetectLesserInvisibility",
+    CHEVRON    = "Interface\\ChatFrame\\ChatFrameExpandArrow",
+}
+
+-- Inline texture tag; automatically trims Blizzard's 8% dark frame off Interface\Icons\*.
+function T.IconTag(path, size)
+    if not path then return "" end
+    local sz = size or 13
+    if path:find("Interface\\Icons\\", 1, true) then
+        return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", path, sz, sz)
+    end
+    return string.format("|T%s:%d:%d:0:0|t", path, sz, sz)
+end
+
+-- Crisp collapsible chevron texture (rotated Blizzard expand arrow).
+function T.Chevron(parent, size)
+    local sz = size or 12
+    local tex = parent:CreateTexture(nil, "OVERLAY")
+    tex:SetSize(sz, sz)
+    tex:SetTexture(T.ICON.CHEVRON)
+    function tex:SetExpanded(expanded)
+        if self.SetRotation then
+            self:SetRotation(expanded and (-math.pi / 2) or 0)
+        end
+        if self.SetVertexColor then
+            if expanded then
+                self:SetVertexColor(0.20, 0.95, 0.62, 0.95)
+            else
+                self:SetVertexColor(0.58, 0.64, 0.74, 0.85)
+            end
+        end
+    end
+    tex:SetExpanded(true)
+    return tex
+end
+
+function T.SetBorderColor(frame, color)
+    if not frame._fpBorder then return end
+    for _, edge in ipairs(frame._fpBorder) do setColor(edge, color) end
+end
+
+T.HUD_STYLES = {
+    { key = "glass",   label = "Dark Glass" },
+    { key = "minimal", label = "Minimal (Transparent)" },
+    { key = "solid",   label = "Solid Dark" },
+}
+
+T.HUD_FONTS = {
+    { key = "classic_outline", label = "Classic Bold (Friz + Outline)", path = "Fonts\\FRIZQT__.TTF", flags = "OUTLINE", bump = 0 },
+    { key = "classic",         label = "Classic WoW (Friz Quadrata)",   path = "Fonts\\FRIZQT__.TTF", flags = "",        bump = 0 },
+    { key = "sans_outline",    label = "Clean Sans + Outline",          path = "Fonts\\ARIALN.TTF",   flags = "OUTLINE", bump = 1 },
+    { key = "sans",            label = "Clean Sans (Thin)",             path = "Fonts\\ARIALN.TTF",   flags = "",        bump = 1 },
+}
+
+T.HUD_FONT_SIZES = {
+    { key = "small",  label = "Small",       sizes = { header = 13, section = 13, row = 11, sub = 11, counter = 11, alert = 13, alertCompact = 11 } },
+    { key = "normal", label = "Normal",      sizes = { header = 15, section = 15, row = 13, sub = 12, counter = 13, alert = 15, alertCompact = 12 } },
+    { key = "large",  label = "Large",       sizes = { header = 17, section = 17, row = 15, sub = 14, counter = 15, alert = 17, alertCompact = 14 } },
+    { key = "xlarge", label = "Extra Large", sizes = { header = 19, section = 19, row = 17, sub = 16, counter = 17, alert = 19, alertCompact = 16 } },
+}
+
+T.ALERT_STYLES = {
+    { key = "banner",  label = "Dark Banner" },
+    { key = "minimal", label = "Floating Text (Transparent)" },
+    { key = "compact", label = "Compact Pill" },
+    { key = "chat",    label = "Chat Only (No banner)" },
+}
+
+T.HUD_PRESETS = {
+    { key = "flagship", label = "Flagship Glass",    hudStyle = "glass",   hudFont = "classic_outline", hudFontSize = "normal", alertStyle = "banner",
+      desc = "Dark translucent slate, crisp emerald accents, outlined Classic font." },
+    { key = "minimal",  label = "Clean Minimal",     hudStyle = "minimal", hudFont = "sans_outline",    hudFontSize = "normal", alertStyle = "minimal",
+      desc = "Borderless transparent HUD with floating text alerts." },
+    { key = "classic",  label = "Classic Crisp",     hudStyle = "solid",   hudFont = "classic",         hudFontSize = "normal", alertStyle = "banner",
+      desc = "Solid dark panels with classic Friz Quadrata text." },
+    { key = "compact",  label = "Compact Pro",       hudStyle = "glass",   hudFont = "sans",            hudFontSize = "small",  alertStyle = "compact",
+      desc = "High-density sleek sans typography with compact pill alerts." },
+}
+
+function T.ApplyHUDPreset(key)
+    if not FP.db then return end
+    for _, p in ipairs(T.HUD_PRESETS) do
+        if p.key == key then
+            FP.db.hudStyle = p.hudStyle
+            FP.db.hudFont = p.hudFont
+            FP.db.hudFontSize = p.hudFontSize
+            FP.db.alertStyle = p.alertStyle
+            if FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
+            if FP.Refresh then FP:Refresh() end
+            return p
+        end
+    end
+end
+
+function T.HUDStyleLabel(key)
+    for _, s in ipairs(T.HUD_STYLES) do
+        if s.key == key then return s.label end
+    end
+    return "Dark Glass"
+end
+
+function T.HUDFontLabel(key)
+    for _, f in ipairs(T.HUD_FONTS) do
+        if f.key == key then return f.label end
+    end
+    return "Classic Bold (Friz + Outline)"
+end
+
+function T.HUDFontSizeLabel(key)
+    for _, s in ipairs(T.HUD_FONT_SIZES) do
+        if s.key == key then return s.label end
+    end
+    return "Normal"
+end
+
+-- Apply the player's chosen HUD font family & size preset to a FontString.
+-- role: "header" | "section" | "row" | "sub" | "counter" | "alert" | "alertCompact"
+function T.ApplyHUDFont(fs, role)
+    if not (fs and fs.SetFont) then return end
+    local fKey = (FP.db and FP.db.hudFont) or "classic_outline"
+    local sKey = (FP.db and FP.db.hudFontSize) or "normal"
+    local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
+    local fDef = T.HUD_FONTS[1]
+    for _, f in ipairs(T.HUD_FONTS) do if f.key == fKey then fDef = f; break end end
+    local sDef = T.HUD_FONT_SIZES[2]
+    for _, s in ipairs(T.HUD_FONT_SIZES) do if s.key == sKey then sDef = s; break end end
+
+    local baseSize = sDef.sizes[role or "row"] or 11
+    local size = baseSize + (fDef.bump or 0)
+    local flags = fDef.flags or ""
+    if flags == "" and hudStyle == "minimal" and (role == "header" or role == "section" or role == "counter") then
+        flags = "OUTLINE"
+    end
+    local ok = pcall(fs.SetFont, fs, fDef.path, size, flags)
+    if not ok then
+        pcall(fs.SetFont, fs, "Fonts\\FRIZQT__.TTF", baseSize, flags)
+    end
+    if fs.SetShadowOffset and fs.SetShadowColor then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, hudStyle == "minimal" and 0.98 or 0.92)
+    end
+end
+
+function T.AlertStyleLabel(key)
+    for _, s in ipairs(T.ALERT_STYLES) do
+        if s.key == key then return s.label end
+    end
+    return "Dark Banner"
+end
+
+-- Compact XP badge for tracker rows ("9.9k" / "550") so quest titles stay on one line.
+function FP.ShortXP(xp)
+    if not (xp and xp > 0) then return nil end
+    if xp >= 1000 then
+        local tenths = math.floor(xp / 100 + 0.5)
+        if tenths >= 100 or (tenths % 10 == 0) then
+            return string.format("%dk", math.floor(tenths / 10 + 0.5))
+        end
+        return string.format("%.1fk", tenths / 10)
+    end
+    return tostring(math.floor(xp + 0.5))
+end
+
+-- Format a single quest objective line with crisp white current count + colored target count:
+--   0/15   -> white 0 / warm gold 15 + crisp light label
+--   4/15   -> white 4 / bright teal 15 + crisp white label (in progress!)
+--   15/15  -> emerald 15/15 + muted sage label (done!)
+function FP.FormatObjective(o)
+    if type(o) ~= "table" or type(o.text) ~= "string" or o.text == "" then return nil end
+    local txt = o.text
+    local cur, req, label = txt:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)$")
+    if not cur then
+        label, cur, req = txt:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+    end
+    if cur and req and label then
+        local cNum, rNum = tonumber(cur) or 0, tonumber(req) or 0
+        local done = o.finished or (rNum > 0 and cNum >= rNum)
+        if done then
+            return string.format("|cff33f29e%s/%s|r |cff6f8f80%s|r", cur, req, label)
+        elseif cNum > 0 then
+            return string.format("|cffffffff%s|r|cff7c8594/|r|cff4de6c8%s|r |cfff2f6fc%s|r", cur, req, label)
+        else
+            return string.format("|cffffffff%s|r|cff7c8594/|r|cffffd240%s|r |cffdce3ee%s|r", cur, req, label)
+        end
+    end
+    if o.finished then
+        return "|cff33f29e+ " .. txt .. "|r"
+    end
+    return "|cffdce3ee" .. txt .. "|r"
+end
+
+-- Apply a shared HUD visual preset ("glass" | "minimal" | "solid") to any frame created with T.Backdrop.
+function T.ApplyHUDStyle(frame, style)
+    if not frame then return end
+    style = style or (FP.db and FP.db.hudStyle) or "glass"
+    local isWow = (T.WindowSkin() == "warcraft")
+    if style == "minimal" then
+        if frame._fpBg then frame._fpBg:SetColorTexture(0, 0, 0, 0) end
+        if frame._fpBorder then
+            for _, edge in ipairs(frame._fpBorder) do edge:Hide() end
+        end
+        if frame._fpAccent then frame._fpAccent:Hide() end
+        if frame._fpSheen then frame._fpSheen:Hide() end
+        if frame._fpShadow then
+            for _, sh in ipairs(frame._fpShadow) do sh:Hide() end
+        end
+    elseif style == "solid" then
+        if frame._fpBg then setColor(frame._fpBg, isWow and T.C.WOW_BG or T.C.BG) end
+        if frame._fpBorder then
+            for _, edge in ipairs(frame._fpBorder) do
+                edge:Show()
+                setColor(edge, isWow and T.C.WOW_BORDER or T.C.BORDER_MED)
+            end
+        end
+        if frame._fpAccent then
+            frame._fpAccent:Show()
+            setColor(frame._fpAccent, isWow and T.C.WOW_ACCENT or T.C.ACCENT)
+        end
+        if frame._fpSheen then frame._fpSheen:Show() end
+        if frame._fpShadow then
+            for _, sh in ipairs(frame._fpShadow) do sh:Show() end
+        end
+    else
+        if frame._fpBg then setColor(frame._fpBg, isWow and T.C.WOW_HUD_BG or T.C.HUD_BG) end
+        if frame._fpBorder then
+            for _, edge in ipairs(frame._fpBorder) do
+                edge:Show()
+                setColor(edge, isWow and T.C.WOW_BORDER or T.C.BORDER_MED)
+            end
+        end
+        if frame._fpAccent then
+            frame._fpAccent:Show()
+            setColor(frame._fpAccent, isWow and T.C.WOW_ACCENT or T.C.ACCENT)
+        end
+        if frame._fpSheen then frame._fpSheen:Show() end
+        if frame._fpShadow then
+            for _, sh in ipairs(frame._fpShadow) do sh:Show() end
+        end
+    end
+end
+
+function T.Divider(parent, width)
+    local line = parent:CreateTexture(nil, "ARTWORK")
+    line:SetHeight(1)
+    if width then line:SetWidth(width) end
+    line:SetColorTexture(1, 1, 1, 0.08)
+    return line
+end
+
+function T.CloseButton(parent)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(24, 24)
+    b:SetPoint("TOPRIGHT", -6, -6)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    setColor(hl, T.C.CLOSE_HOVER)
+    local label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("CENTER", 0, 1)
+    label:SetText("|cffb0b6c4x|r")
+    b:SetScript("OnEnter", function() label:SetText("|cffffffffx|r") end)
+    b:SetScript("OnLeave", function() label:SetText("|cffb0b6c4x|r") end)
+    b:SetScript("OnClick", function() parent:Hide() end)
+    return b
+end
+
+-- Unified movable, ESC-closable dark-slate window with header bar, close button,
+-- saved position/scale, and Ctrl+wheel header scaling.
+local function layoutDB()
+    FP.db = FP.db or {}
+    FP.db.layout = FP.db.layout or {}
+    FP.db.layout.windows = FP.db.layout.windows or {}
+    FP.db.layout.hud = FP.db.layout.hud or {}
+    return FP.db.layout
+end
+
+local L = { huds = {}, order = {}, movers = {}, windows = {}, active = false }
+FP.Layout = L
+
+local function applyWinLayout(f, name)
+    if not (name and FP.db and FP.db.layout and FP.db.layout.windows) then return end
+    local saved = FP.db.layout.windows[name]
+    if not saved then return end
+    if saved.scale then f:SetScale(saved.scale) end
+    if saved.point then
+        f:ClearAllPoints()
+        f:SetPoint(saved.point[1], UIParent, saved.point[2], saved.point[3], saved.point[4])
+    end
+end
+
+function T.Window(name, w, h, titleText, opts)
+    opts = opts or {}
+    local f = CreateFrame("Frame", name, UIParent)
+    f:SetSize(w, h)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata(opts.strata or "HIGH")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        if name then
+            local p, _, rp, x, y = self:GetPoint()
+            if p then
+                local wdb = layoutDB().windows
+                wdb[name] = wdb[name] or {}
+                wdb[name].point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+            end
+        end
+    end)
+    f:SetClampedToScreen(true)
+    if name then
+        tinsert(UISpecialFrames, name)
+        L.windows[name] = f
+    end
+
+    T.Backdrop(f, T.C.BG, T.C.BORDER_MED, T.C.ACCENT)
+
+    -- Atmospheric painted backdrop artwork (sits directly above base BG, behind all child widgets)
+    local artBg = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    artBg:SetPoint("TOPLEFT", 2, -37)
+    artBg:SetPoint("TOPRIGHT", -2, -37)
+    artBg:SetHeight(math.min(math.max(h - 42, 160), 340))
+    artBg:SetTexture(T.MEDIA.BG_AZEROTH)
+    artBg:SetTexCoord(0, 1, 0, 1)
+    f._fpArtBg = artBg
+
+    local hdr = CreateFrame("Frame", nil, f)
+    hdr:SetPoint("TOPLEFT", 1, -3)
+    hdr:SetPoint("TOPRIGHT", -1, -3)
+    hdr:SetHeight(34)
+    hdr:EnableMouseWheel(true)
+    hdr:SetScript("OnMouseWheel", function(_, delta)
+        if not (IsControlKeyDown and IsControlKeyDown()) then return end
+        local cur = f:GetScale() or 1
+        local nxt = math.floor((cur + delta * 0.05) * 100 + 0.5) / 100
+        nxt = math.max(0.70, math.min(1.40, nxt))
+        f:SetScale(nxt)
+        if name then
+            local wdb = layoutDB().windows
+            wdb[name] = wdb[name] or {}
+            wdb[name].scale = nxt
+        end
+    end)
+    local hbg = hdr:CreateTexture(nil, "BACKGROUND")
+    hbg:SetAllPoints()
+    setColor(hbg, T.C.HEADER_BG)
+    f._fpHdrBg = hbg
+    local hsheen = hdr:CreateTexture(nil, "BACKGROUND", nil, 2)
+    hsheen:SetAllPoints()
+    hsheen:SetTexture(T.MEDIA.HEADER_SHEEN)
+    f._fpHdrSheen = hsheen
+    local hdiv = T.Divider(hdr)
+    hdiv:SetPoint("BOTTOMLEFT"); hdiv:SetPoint("BOTTOMRIGHT")
+    f.header = hdr
+
+    local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("LEFT", 14, 0)
+    title:SetText(titleText or "")
+    title:SetTextColor(0.95, 0.96, 0.98)
+    f.title = title
+
+    f.close = T.CloseButton(f)
+
+    -- Forged metallic frame overlay: chunky 10px 3D-beveled forged iron strips + 74x74 emerald corner ornaments
+    local fg = CreateFrame("Frame", nil, f)
+    fg:SetAllPoints(f)
+    fg:SetFrameLevel((f:GetFrameLevel() or 1) + 12)
+    fg:EnableMouse(false)
+
+    -- 10px beveled forged iron border strips overhanging 4px outside the frame so inner content stays spacious
+    local eTop = fg:CreateTexture(nil, "BORDER")
+    eTop:SetPoint("TOPLEFT",  fg, "TOPLEFT",  -4, 5)
+    eTop:SetPoint("TOPRIGHT", fg, "TOPRIGHT",  4, 5)
+    eTop:SetHeight(14)
+    eTop:SetTexture(T.MEDIA.BORDER_H)
+    eTop:SetTexCoord(0, 1, 0, 1)
+
+    local eBot = fg:CreateTexture(nil, "BORDER")
+    eBot:SetPoint("BOTTOMLEFT",  fg, "BOTTOMLEFT",  -4, -5)
+    eBot:SetPoint("BOTTOMRIGHT", fg, "BOTTOMRIGHT",  4, -5)
+    eBot:SetHeight(14)
+    eBot:SetTexture(T.MEDIA.BORDER_H)
+    eBot:SetTexCoord(0, 1, 1, 0)
+
+    local eLeft = fg:CreateTexture(nil, "BORDER")
+    eLeft:SetPoint("TOPLEFT",    fg, "TOPLEFT",    -5,  4)
+    eLeft:SetPoint("BOTTOMLEFT", fg, "BOTTOMLEFT", -5, -4)
+    eLeft:SetWidth(14)
+    eLeft:SetTexture(T.MEDIA.BORDER_V)
+    eLeft:SetTexCoord(0, 1, 0, 1)
+
+    local eRight = fg:CreateTexture(nil, "BORDER")
+    eRight:SetPoint("TOPRIGHT",    fg, "TOPRIGHT",    5,  4)
+    eRight:SetPoint("BOTTOMRIGHT", fg, "BOTTOMRIGHT", 5, -4)
+    eRight:SetWidth(14)
+    eRight:SetTexture(T.MEDIA.BORDER_V)
+    eRight:SetTexCoord(1, 0, 0, 1)
+
+    fg._edges = { eTop, eBot, eLeft, eRight }
+    fg._innerEdges = {}
+
+    local function makeCorner(pt, ox, oy, x1, x2, y1, y2)
+        local c = fg:CreateTexture(nil, "OVERLAY")
+        c:SetSize(68, 68)
+        c:SetPoint(pt, fg, pt, ox, oy)
+        c:SetTexture(T.MEDIA.CORNER)
+        c:SetTexCoord(x1, x2, y1, y2)
+        return c
+    end
+    fg._cTL = makeCorner("TOPLEFT",     -5,  5, 0, 1, 0, 1)
+    fg._cTR = makeCorner("TOPRIGHT",     5,  5, 1, 0, 0, 1)
+    fg._cBL = makeCorner("BOTTOMLEFT",  -5, -5, 0, 1, 1, 0)
+    fg._cBR = makeCorner("BOTTOMRIGHT",  5, -5, 1, 0, 1, 0)
+
+    local glowTop = fg:CreateTexture(nil, "ARTWORK")
+    glowTop:SetSize(math.min(math.floor(w * 0.68), 520), 24)
+    glowTop:SetPoint("TOP", fg, "TOP", 0, -2)
+    glowTop:SetTexture(T.MEDIA.GLOW_TOP)
+    fg._glowTop = glowTop
+
+    f._fpForged = fg
+    if T.ApplyWindowSkin then T.ApplyWindowSkin(f) end
+    applyWinLayout(f, name)
+    f:Hide()
+    return f
+end
+
+-- Flat dark-slate button (replaces Blizzard red UIPanelButtonTemplate).
+-- Uses HIGHLIGHT texture for hover so custom OnEnter/OnLeave tooltips never break styling.
+function T.Button(parent, w, h, text, opts)
+    opts = opts or {}
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w or 80, h or 22)
+
+    local baseBg = opts.primary and T.C.BTN_PRIMARY or T.C.BTN_BG
+    local baseBorder = opts.primary and T.C.ACCENT_BORDER or T.C.BORDER_MED
+    T.Backdrop(b, baseBg, baseBorder)
+
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -1)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    setColor(hl, opts.primary and { 0.25, 1, 0.68, 0.22 } or T.C.ACCENT_SOFT)
+    b._fpHl = hl
+
+    local fontObj = opts.small and "GameFontHighlightSmall" or "GameFontHighlight"
+    local fs = b:CreateFontString(nil, "OVERLAY", fontObj)
+    fs:SetPoint("LEFT", 5, 0)
+    fs:SetPoint("RIGHT", -5, 0)
+    fs:SetJustifyH(opts.align or "CENTER")
+    fs:SetWordWrap(false)
+    b:SetFontString(fs)
+    if text then fs:SetText(text) end
+
+    b._baseBg = baseBg
+    b._baseBorder = baseBorder
+    b._primary = opts.primary and true or false
+    b._active = false
+    b._warning = false
+    b._disabled = false
+
+    -- 3D-beveled forged metallic overlay texture (active in Emerald Forged skin)
+    local fTex = b:CreateTexture(nil, "BACKGROUND", nil, 2)
+    fTex:SetAllPoints()
+    b._fpForgedTex = fTex
+
+    local function syncVisual()
+        local skin = T.WindowSkin()
+        local isForged = (skin == "forged")
+        local isWow    = (skin == "warcraft")
+        if b._fpHl then
+            setColor(b._fpHl, isWow and T.C.WOW_BTN_HOVER or (b._primary and { 0.25, 1, 0.68, 0.22 } or T.C.ACCENT_SOFT))
+        end
+        if b._disabled then
+            fTex:Hide()
+            setColor(b._fpBg, isWow and { 0.16, 0.11, 0.08, 0.78 } or T.C.BTN_DISABLED)
+            T.SetBorderColor(b, isWow and { 0.42, 0.34, 0.18, 0.55 } or T.C.BORDER)
+            fs:SetTextColor(0.48, 0.50, 0.56)
+        elseif b._warning then
+            if isForged then
+                fTex:SetTexture(T.MEDIA.BTN_WARN)
+                fTex:SetTexCoord(0, 1, 0, 1)
+                fTex:Show()
+            else
+                fTex:Hide()
+                setColor(b._fpBg, T.C.BTN_WARN)
+            end
+            T.SetBorderColor(b, T.C.WARN_BORDER)
+            fs:SetTextColor(1.00, 0.84, 0.48)
+        elseif b._active or b._primary then
+            if isForged then
+                fTex:SetTexture(T.MEDIA.BTN_PRIMARY)
+                fTex:SetTexCoord(0, 1, 0, 1)
+                fTex:Show()
+            elseif isWow then
+                fTex:Hide()
+                setColor(b._fpBg, T.C.WOW_BTN_PRI)
+            else
+                fTex:Hide()
+                setColor(b._fpBg, b._active and T.C.BTN_ACTIVE or b._baseBg)
+            end
+            T.SetBorderColor(b, isWow and T.C.WOW_ACCENT or T.C.ACCENT_BORDER)
+            if isWow then
+                fs:SetTextColor(1.00, 0.94, 0.68)
+            else
+                fs:SetTextColor(b._active and 0.30 or 0.90, 1.0, b._active and 0.72 or 0.95)
+            end
+        else
+            if isForged then
+                fTex:SetTexture(T.MEDIA.BTN_NORMAL)
+                fTex:SetTexCoord(0, 1, 0, 1)
+                fTex:Show()
+            elseif isWow then
+                fTex:Hide()
+                setColor(b._fpBg, T.C.WOW_BTN_BG)
+            else
+                fTex:Hide()
+                setColor(b._fpBg, b._baseBg)
+            end
+            T.SetBorderColor(b, isWow and T.C.WOW_BTN_BORDER or b._baseBorder)
+            if isWow then
+                fs:SetTextColor(1.00, 0.84, 0.16)
+            else
+                fs:SetTextColor(0.92, 0.94, 0.97)
+            end
+        end
+    end
+    b._fpSyncVisual = syncVisual
+    forgedButtons[#forgedButtons + 1] = b
+
+    function b:SetActive(v)
+        self._active = v and true or false
+        syncVisual()
+    end
+
+    function b:SetWarning(v)
+        self._warning = v and true or false
+        syncVisual()
+    end
+
+    local origEnable, origDisable, origSetEnabled = b.Enable, b.Disable, b.SetEnabled
+    function b:Enable()
+        self._disabled = false
+        if origEnable then origEnable(self) end
+        syncVisual()
+    end
+    function b:Disable()
+        self._disabled = true
+        if origDisable then origDisable(self) end
+        syncVisual()
+    end
+    function b:SetEnabled(v)
+        self._disabled = not v
+        if origSetEnabled then origSetEnabled(self, v) end
+        syncVisual()
+    end
+
+    syncVisual()
+    return b
+end
+
+-- Flat tab with crisp 2px emerald bottom underline when active.
+function T.Tab(parent, w, h, text)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w or 90, h or 24)
+    T.Backdrop(b, T.C.TAB_BG, T.C.BORDER)
+
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -1)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    setColor(hl, { 1, 1, 1, 0.06 })
+
+    local bar = b:CreateTexture(nil, "OVERLAY")
+    bar:SetPoint("BOTTOMLEFT", 1, 1)
+    bar:SetPoint("BOTTOMRIGHT", -1, 1)
+    bar:SetHeight(2)
+    setColor(bar, T.C.ACCENT)
+    bar:Hide()
+    b._bar = bar
+
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", 6, 0)
+    fs:SetPoint("RIGHT", -6, 0)
+    fs:SetJustifyH("CENTER")
+    fs:SetWordWrap(false)
+    b:SetFontString(fs)
+    if text then fs:SetText(text) end
+
+    function b:SetActive(active)
+        if active then
+            setColor(self._fpBg, T.C.TAB_ACTIVE)
+            T.SetBorderColor(self, T.C.BORDER_MED)
+            self._bar:Show()
+            fs:SetTextColor(1, 1, 1)
+        else
+            setColor(self._fpBg, T.C.TAB_BG)
+            T.SetBorderColor(self, T.C.BORDER)
+            self._bar:Hide()
+            fs:SetTextColor(0.68, 0.72, 0.78)
+        end
+    end
+    b:SetActive(false)
+    return b
+end
+
+-- Crisp 16x16 custom dark checkbox with emerald check fill.
+function T.Checkbox(parent, label, get, set, opts)
+    opts = opts or {}
+    local cb = CreateFrame("CheckButton", nil, parent)
+    cb:SetSize(16, 16)
+    T.Backdrop(cb, T.C.INPUT_BG, T.C.BORDER_MED)
+
+    local hl = cb:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -1)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    setColor(hl, T.C.ACCENT_SOFT)
+
+    local fill = cb:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 3, -3)
+    fill:SetPoint("BOTTOMRIGHT", -3, 3)
+    setColor(fill, T.C.ACCENT)
+    fill:Hide()
+    cb._fill = fill
+
+    local fontObj = opts.small and "GameFontHighlightSmall" or "GameFontHighlight"
+    cb.label = cb:CreateFontString(nil, "OVERLAY", fontObj)
+    cb.label:SetPoint("LEFT", cb, "RIGHT", 7, 0)
+    cb.label:SetText(label or "")
+    cb.label:SetTextColor(0.88, 0.90, 0.94)
+
+    -- Make the label text clickable too!
+    local textW = cb.label.GetStringWidth and cb.label:GetStringWidth() or 140
+    if cb.SetHitRectInsets then cb:SetHitRectInsets(0, -math.max(textW + 10, 40), -3, -3) end
+
+    local origSetChecked = cb.SetChecked
+    local function syncCheck(checked)
+        cb._checked = checked and true or false
+        fill:SetShown(cb._checked)
+        T.SetBorderColor(cb, cb._checked and T.C.ACCENT_BORDER or T.C.BORDER_MED)
+    end
+    function cb:SetChecked(v)
+        if origSetChecked then origSetChecked(self, v) end
+        syncCheck(v)
+    end
+
+    if get or set then
+        cb:SetScript("OnClick", function(self)
+            local v = self:GetChecked() and true or false
+            syncCheck(v)
+            if set then set(v) end
+            if not opts.noRefresh and FP.Refresh then FP:Refresh() end
+        end)
+        cb.refresh = function() cb:SetChecked(get and get() or false) end
+    else
+        cb:HookScript("OnClick", function(self) syncCheck(self:GetChecked()) end)
+    end
+    return cb
+end
+
+-- Flat dark text/number EditBox with emerald focus highlight and optional placeholder.
+function T.Input(parent, w, h, opts)
+    opts = opts or {}
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(w or 120, h or 22)
+    box:SetAutoFocus(false)
+    box:SetFontObject(opts.small and "GameFontHighlightSmall" or "GameFontHighlight")
+    box:SetTextInsets(6, 6, 0, 0)
+    if opts.numeric then box:SetNumeric(true) end
+    if opts.maxLetters then box:SetMaxLetters(opts.maxLetters) end
+    if opts.align then box:SetJustifyH(opts.align) end
+    T.Backdrop(box, T.C.INPUT_BG, T.C.BORDER_MED)
+
+    if opts.placeholder then
+        local ph = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        ph:SetPoint("LEFT", 7, 0)
+        ph:SetText(opts.placeholder)
+        box._ph = ph
+        box:HookScript("OnTextChanged", function(self)
+            ph:SetShown((self:GetText() or "") == "")
+        end)
+    end
+
+    box:HookScript("OnEditFocusGained", function(self) T.SetBorderColor(self, T.C.ACCENT_BORDER) end)
+    box:HookScript("OnEditFocusLost", function(self) T.SetBorderColor(self, T.C.BORDER_MED) end)
+    return box
+end
+
+-- Chunky emerald-forged progress bar with subtle metallic rim & segment ticks.
+function T.ProgressBar(parent, w, h)
+    local bar = CreateFrame("Frame", nil, parent)
+    local barH = (T.WindowSkin() == "forged") and math.max(h or 9, 10) or (h or 7)
+    bar:SetSize(w or 200, barH)
+    T.Backdrop(bar, { 0.04, 0.05, 0.08, 0.96 }, { 0.34, 0.42, 0.48, 0.75 })
+    local fill = bar:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMLEFT", 1, 1)
+    fill:SetWidth(1)
+    if T.WindowSkin() == "slate" then
+        setColor(fill, T.C.ACCENT)
+    else
+        fill:SetTexture(T.MEDIA.BAR_FILL)
+        fill:SetTexCoord(0, 1, 0, 1)
+    end
+    bar._fill = fill
+
+    -- Crisp forged metallic segment ticks at 25%, 50%, 75%
+    local bw = w or 200
+    if bw >= 120 and T.WindowSkin() ~= "slate" then
+        for _, frac in ipairs({ 0.25, 0.50, 0.75 }) do
+            local tk = bar:CreateTexture(nil, "OVERLAY")
+            tk:SetWidth(2)
+            tk:SetPoint("TOPLEFT", math.floor(bw * frac), -1)
+            tk:SetPoint("BOTTOMLEFT", math.floor(bw * frac), 1)
+            tk:SetColorTexture(0.32, 0.40, 0.46, 0.85)
+        end
+    end
+
+    function bar:SetProgress(cur, maxVal)
+        maxVal = math.max(maxVal or 1, 1)
+        local frac = math.max(0, math.min(1, (cur or 0) / maxVal))
+        local inner = math.max(1, (self:GetWidth() or w or 200) - 2)
+        if frac <= 0 then
+            fill:Hide()
+        else
+            fill:SetWidth(math.max(2, inner * frac))
+            fill:Show()
+        end
+    end
+    return bar
+end
+
+-- Subtle alternating row strip + hover highlight helper.
+function T.RowHighlight(row, index)
+    if index and index % 2 == 0 then
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        setColor(bg, T.C.ROW_EVEN)
+        row._fpRowBg = bg
+    end
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    setColor(hl, T.C.ROW_HOVER)
+    row._fpRowHl = hl
+end
+
+-- Clean dark forged scrollbar styling (hides dated tan Blizzard arrow buttons & bright knobs).
+function T.StyleScrollBar(scroll)
+    if not scroll then return end
+    local name = scroll.GetName and scroll:GetName()
+    local sb = scroll.ScrollBar or (name and _G[name .. "ScrollBar"])
+    if not sb then return end
+    if sb.SetAlpha then sb:SetAlpha(0.70) end
+    local up = sb.ScrollUpButton or (name and _G[name .. "ScrollBarScrollUpButton"])
+    local dn = sb.ScrollDownButton or (name and _G[name .. "ScrollBarScrollDownButton"])
+    if up and up.SetAlpha then up:SetAlpha(0.30) end
+    if dn and dn.SetAlpha then dn:SetAlpha(0.30) end
+    local thumb = sb.ThumbTexture or (sb.GetThumbTexture and sb:GetThumbTexture())
+    if thumb and thumb.SetVertexColor then
+        pcall(thumb.SetVertexColor, thumb, 0.45, 0.65, 0.60, 0.90)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Layout & WoW Edit Mode Integration (FP.Layout)
+-- Registers HUD elements so players can drag, scale (mouse wheel), and reset
+-- every EZGG HUD frame inside WoW's Edit Mode or via /ezgg move.
+---------------------------------------------------------------------------
+function L.RegisterHUD(spec)
+    if not (spec and spec.key) then return end
+    if not L.huds[spec.key] then L.order[#L.order + 1] = spec.key end
+    L.huds[spec.key] = spec
+end
+
+function L.GetHUD(key)
+    local db = FP.db and FP.db.layout and FP.db.layout.hud
+    return db and db[key] or nil
+end
+
+function L.ApplyHUD(key, frame)
+    if not frame then return end
+    local spec = L.huds[key]
+    local saved = L.GetHUD(key)
+    local scale = (saved and saved.scale) or 1
+    if frame.SetScale then frame:SetScale(scale) end
+    local p = (saved and saved.point) or (spec and spec.legacyPoint and spec.legacyPoint()) or (spec and spec.defaultPoint)
+    if p then
+        frame:ClearAllPoints()
+        frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    end
+end
+
+function L.SaveHUD(key, frame)
+    if not (key and frame) then return end
+    local p, _, rp, x, y = frame:GetPoint()
+    if not p then return end
+    local pt = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+    local hdb = layoutDB().hud
+    hdb[key] = hdb[key] or {}
+    hdb[key].point = pt
+    local spec = L.huds[key]
+    if spec and spec.onSave then spec.onSave(pt, hdb[key].scale) end
+end
+
+function L.SetHUDScale(key, frame, scale)
+    scale = math.floor(math.max(0.65, math.min(1.60, scale or 1)) * 100 + 0.5) / 100
+    if frame and frame.SetScale then frame:SetScale(scale) end
+    local hdb = layoutDB().hud
+    hdb[key] = hdb[key] or {}
+    hdb[key].scale = scale
+    local spec = L.huds[key]
+    if spec and spec.onSave then spec.onSave(hdb[key].point, scale) end
+    return scale
+end
+
+function L.ResetHUD(key)
+    local spec = L.huds[key]
+    if not spec then return end
+    local hdb = layoutDB().hud
+    hdb[key] = nil
+    if spec.onReset then spec.onReset() end
+    local f = spec.getFrame and spec.getFrame()
+    if f then L.ApplyHUD(key, f) end
+    local mv = L.movers[key]
+    if mv and f then mv:ClearAllPoints(); mv:SetAllPoints(f) end
+    if mv and mv._updateLabel then mv._updateLabel() end
+end
+
+function L.ResetAll()
+    local ldb = layoutDB()
+    ldb.hud = {}
+    ldb.windows = {}
+    if FP.db.counter then FP.db.counter.point = nil end
+    if FP.db.tracker then FP.db.tracker.point = nil; FP.db.tracker.size = nil end
+    for _, key in ipairs(L.order) do
+        L.ResetHUD(key)
+    end
+    for _, w in pairs(L.windows) do
+        w:SetScale(1)
+        w:ClearAllPoints()
+        w:SetPoint("CENTER")
+    end
+    FP:Print("Reset all EZGG HUD & window positions and scales to defaults.")
+end
+
+local moveBar
+local function ensureMoveBar()
+    if moveBar then return moveBar end
+    local bar = CreateFrame("Frame", "EZGGMoveBar", UIParent)
+    bar:SetSize(490, 36)
+    bar:SetPoint("TOP", UIParent, "TOP", 0, -24)
+    bar:SetFrameStrata("FULLSCREEN_DIALOG")
+    bar:SetMovable(true)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
+    T.Backdrop(bar, T.C.BG, T.C.ACCENT_BORDER, T.C.ACCENT)
+
+    local lbl = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("LEFT", 12, 0)
+    lbl:SetText("|cff33f29eMove HUD:|r Drag to move  ·  Wheel to scale  ·  Right-click to reset")
+
+    local doneBtn = T.Button(bar, 58, 22, "Done", { small = true, primary = true })
+    doneBtn:SetPoint("RIGHT", -8, 0)
+    doneBtn:SetScript("OnClick", function() L.SetEditMode(false, false) end)
+
+    local resetBtn = T.Button(bar, 72, 22, "Reset all", { small = true })
+    resetBtn:SetPoint("RIGHT", doneBtn, "LEFT", -6, 0)
+    resetBtn:SetScript("OnClick", function() L.ResetAll() end)
+
+    bar:Hide()
+    moveBar = bar
+    return bar
+end
+
+local function ensureMover(key, spec, target)
+    local mv = L.movers[key]
+    if not mv then
+        mv = CreateFrame("Button", nil, UIParent)
+        mv:SetFrameStrata("FULLSCREEN")
+        mv:SetFrameLevel(90)
+        mv:SetMovable(true)
+        mv:SetClampedToScreen(true)
+        mv:EnableMouse(true)
+        mv:EnableMouseWheel(true)
+        mv:RegisterForDrag("LeftButton")
+        mv:RegisterForClicks("RightButtonUp")
+        T.Backdrop(mv, { 0.08, 0.28, 0.20, 0.22 }, T.C.ACCENT)
+
+        local pill = mv:CreateTexture(nil, "ARTWORK")
+        pill:SetPoint("CENTER")
+        pill:SetColorTexture(0.06, 0.08, 0.11, 0.90)
+        mv._pill = pill
+
+        local fs = mv:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("CENTER")
+        mv._fs = fs
+
+        mv._updateLabel = function()
+            local curScale = (mv._target and mv._target.GetScale and mv._target:GetScale()) or 1
+            local pct = math.floor(curScale * 100 + 0.5)
+            local txt = pct == 100
+                and ("|cff33f29e" .. (spec.label or key) .. "|r")
+                or string.format("|cff33f29e%s|r |cffffffff(%d%%)|r", spec.label or key, pct)
+            fs:SetText(txt)
+            local pw = math.max((fs:GetStringWidth() or 80) + 14, 60)
+            local ph = math.max((fs:GetStringHeight() or 12) + 6, 18)
+            pill:SetSize(pw, ph)
+        end
+
+        mv:SetScript("OnDragStart", function(self)
+            local t = self._target
+            if not t then return end
+            self._dragging = true
+            local l, b = self:GetLeft(), self:GetBottom()
+            local w, h = self:GetWidth(), self:GetHeight()
+            self:ClearAllPoints()
+            self:SetSize(math.max(w or 80, 40), math.max(h or 24, 20))
+            if l and b then
+                self:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l, b)
+            end
+            self:StartMoving()
+            self:SetScript("OnUpdate", function(s)
+                if not s._dragging then return end
+                local curL, curB = s:GetLeft(), s:GetBottom()
+                if curL and curB and t then
+                    local sc = (t.GetScale and t:GetScale()) or 1
+                    t:ClearAllPoints()
+                    t:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", curL / sc, curB / sc)
+                end
+            end)
+        end)
+        mv:SetScript("OnDragStop", function(self)
+            if not self._dragging then return end
+            self._dragging = false
+            self:StopMovingOrSizing()
+            self:SetScript("OnUpdate", nil)
+            local t = self._target
+            if t then
+                local curL, curT = self:GetLeft(), self:GetTop()
+                local sc = (t.GetScale and t:GetScale()) or 1
+                local uTop = (UIParent and UIParent:GetTop() or 0)
+                if curL and curT then
+                    t:ClearAllPoints()
+                    t:SetPoint("TOPLEFT", UIParent, "TOPLEFT", curL / sc, (curT - uTop) / sc)
+                end
+                L.SaveHUD(key, t)
+                self:ClearAllPoints()
+                self:SetAllPoints(t)
+            end
+        end)
+        mv:SetScript("OnClick", function(self, btn)
+            if btn == "RightButton" then
+                L.ResetHUD(key)
+                if self._target then
+                    self:ClearAllPoints()
+                    self:SetAllPoints(self._target)
+                end
+                FP:Print("Reset " .. (spec.label or key) .. " to default position and scale.")
+            end
+        end)
+        mv:SetScript("OnMouseWheel", function(self, delta)
+            local t = self._target
+            if not t then return end
+            local cur = (t.GetScale and t:GetScale()) or 1
+            L.SetHUDScale(key, t, cur + delta * 0.05)
+            self:ClearAllPoints()
+            self:SetAllPoints(t)
+            self._updateLabel()
+        end)
+        mv:SetScript("OnEnter", function(self)
+            T.SetBorderColor(self, { 1, 1, 1, 0.95 })
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(spec.label or key, 0.2, 0.95, 0.62)
+            GameTooltip:AddLine("Left-drag: move anywhere on screen.", 1, 1, 1)
+            GameTooltip:AddLine("Mouse wheel: scale size (65% - 160%).", 1, 1, 1)
+            GameTooltip:AddLine("Right-click: reset to default position & 100%.", 0.75, 0.80, 0.88)
+            GameTooltip:Show()
+        end)
+        mv:SetScript("OnLeave", function(self)
+            T.SetBorderColor(self, T.C.ACCENT)
+            GameTooltip:Hide()
+        end)
+        L.movers[key] = mv
+    end
+    mv._target = target
+    mv:ClearAllPoints()
+    mv:SetAllPoints(target)
+    mv._updateLabel()
+    return mv
+end
+
+function L.SetEditMode(on, fromBlizzard)
+    on = on and true or false
+    if L.active == on then return end
+    L.active = on
+    if on then
+        for _, key in ipairs(L.order) do
+            local spec = L.huds[key]
+            if spec then
+                if spec.preview then pcall(spec.preview) end
+                local target = spec.getFrame and spec.getFrame()
+                if target then
+                    L.ApplyHUD(key, target)
+                    local mv = ensureMover(key, spec, target)
+                    mv:Show()
+                end
+            end
+        end
+        if not fromBlizzard then
+            ensureMoveBar():Show()
+        end
+    else
+        for _, mv in pairs(L.movers) do mv:Hide() end
+        if moveBar then moveBar:Hide() end
+        for _, key in ipairs(L.order) do
+            local spec = L.huds[key]
+            if spec and spec.endPreview then pcall(spec.endPreview) end
+        end
+    end
+end
+
+function L.ToggleMove()
+    L.SetEditMode(not L.active, false)
+end
+
+local editModeHooked = false
+local function hookBlizzardEditMode()
+    if editModeHooked then return end
+    editModeHooked = true
+    if EventRegistry and EventRegistry.RegisterCallback then
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Enter", function() L.SetEditMode(true, true) end, L)
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", function() L.SetEditMode(false, true) end, L)
+    end
+    if EditModeManagerFrame and hooksecurefunc then
+        if EditModeManagerFrame.EnterEditMode then
+            pcall(hooksecurefunc, EditModeManagerFrame, "EnterEditMode", function() L.SetEditMode(true, true) end)
+        end
+        if EditModeManagerFrame.ExitEditMode then
+            pcall(hooksecurefunc, EditModeManagerFrame, "ExitEditMode", function() L.SetEditMode(false, true) end)
+        end
+    end
+end
+FP:On("PLAYER_LOGIN", hookBlizzardEditMode)
+
+---------------------------------------------------------------------------
+-- Dedicated Movable Alert Banner (FP.ScreenAlert)
+-- Independent of Blizzard's RaidWarningFrame so players can position & scale
+-- EZGG alerts anywhere via WoW Edit Mode or /ezgg move.
+---------------------------------------------------------------------------
+local alertFrame
+local alertItems = {}
+local alertPreviewing = false
+local ALERT_HOLD, ALERT_FADE = 4.0, 0.8
+
+local function applyAlertStyle()
+    if not alertFrame then return end
+    local aStyle = (FP.db and FP.db.alertStyle) or "banner"
+    local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
+    if aStyle == "minimal" then
+        T.ApplyHUDStyle(alertFrame, "minimal")
+        T.ApplyHUDFont(alertFrame.text, "alert")
+        alertFrame.text:SetShadowOffset(2, -2)
+        alertFrame.text:SetShadowColor(0, 0, 0, 0.98)
+    elseif aStyle == "compact" then
+        T.ApplyHUDStyle(alertFrame, hudStyle == "minimal" and "glass" or hudStyle)
+        T.ApplyHUDFont(alertFrame.text, "alertCompact")
+    else
+        T.ApplyHUDStyle(alertFrame, hudStyle == "minimal" and "glass" or hudStyle)
+        T.ApplyHUDFont(alertFrame.text, "alert")
+    end
+end
+T.ApplyAlertStyle = applyAlertStyle
+
+local applyingStyles = false
+
+function FP.ApplyHUDStyles()
+    if applyingStyles then return end
+    applyingStyles = true
+    applyAlertStyle()
+    if T.ApplyAllWindowSkins then T.ApplyAllWindowSkins(true) end
+    if FP.Waypoint and FP.Waypoint.ApplyStyle then FP.Waypoint.ApplyStyle() end
+    if FP.Goals and FP.Goals.ApplyStyle then FP.Goals.ApplyStyle() end
+    if FP.UI and FP.UI.ApplyStyle then FP.UI.ApplyStyle() end
+    applyingStyles = false
+end
+
+local function updateAlertBanner()
+    if not alertFrame then return end
+    local aStyle = (FP.db and FP.db.alertStyle) or "banner"
+    local isComp = (aStyle == "compact")
+    local padX = isComp and 14 or 20
+    local padY = isComp and 8 or 12
+    local minW = isComp and 150 or 180
+    local maxW = isComp and 290 or 350
+    local minH = isComp and 22 or 28
+    alertFrame.text:SetWidth(maxW - padX)
+    if alertPreviewing then
+        alertFrame.text:SetText("|cff33f29eEZGG Alert|r\n|cffffd240Pickup: Hyjal Pinecone (3/10)|r")
+        local tw = math.min(alertFrame.text:GetStringWidth() or 220, maxW - padX)
+        local w = math.max(tw + padX, minW)
+        local h = math.max((alertFrame.text:GetStringHeight() or 28) + padY, minH + 6)
+        alertFrame:SetSize(math.min(w, maxW), h)
+        alertFrame:SetAlpha(1)
+        alertFrame:Show()
+        return
+    end
+    local nowT = GetTime()
+    local kept, lines, alpha = {}, {}, 0
+    for _, it in ipairs(alertItems) do
+        local age = nowT - it.at
+        if age < ALERT_HOLD + ALERT_FADE then
+            kept[#kept + 1] = it
+            lines[#lines + 1] = it.text
+            local a = age <= ALERT_HOLD and 1 or math.max(0, 1 - (age - ALERT_HOLD) / ALERT_FADE)
+            if a > alpha then alpha = a end
+        end
+    end
+    alertItems = kept
+    if #lines == 0 then
+        alertFrame:SetScript("OnUpdate", nil)
+        alertFrame:Hide()
+        return
+    end
+    alertFrame.text:SetText(table.concat(lines, "\n"))
+    local tw = math.min(alertFrame.text:GetStringWidth() or minW, maxW - padX)
+    local w = math.max(tw + padX, minW)
+    local h = math.max((alertFrame.text:GetStringHeight() or 18) + padY, minH)
+    alertFrame:SetSize(math.min(w, maxW), h)
+    alertFrame:SetAlpha(alpha)
+    alertFrame:Show()
+end
+
+local function ensureAlertBanner()
+    if alertFrame then return alertFrame end
+    if not (CreateFrame and UIParent) then return nil end
+    local f = CreateFrame("Frame", "EZGGAlertBanner", UIParent)
+    f:SetSize(280, 32)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(false)
+    T.Backdrop(f, { 0.05, 0.06, 0.09, 0.84 }, T.C.BORDER_MED, T.C.ACCENT)
+
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.text:SetPoint("CENTER", 0, 0)
+    f.text:SetJustifyH("CENTER")
+    f.text:SetWidth(330)
+    f.text:SetWordWrap(true)
+    f.text:SetTextColor(1, 0.88, 0.30)
+
+    L.ApplyHUD("alerts", f)
+    f:Hide()
+    alertFrame = f
+    applyAlertStyle()
+    return f
+end
+
+L.RegisterHUD({
+    key = "alerts",
+    label = "EZGG: Alert Banner",
+    defaultPoint = { "TOP", "TOP", 0, -145 },
+    getFrame = function() return ensureAlertBanner() end,
+    preview = function()
+        ensureAlertBanner()
+        applyAlertStyle()
+        alertPreviewing = true
+        updateAlertBanner()
+    end,
+    endPreview = function()
+        alertPreviewing = false
+        updateAlertBanner()
+    end,
+})
+
+function FP.ScreenAlert(msg)
+    if not msg or msg == "" then return end
+    if FP.db and FP.db.alertStyle == "chat" then return end
+    local f = ensureAlertBanner()
+    if not f then
+        if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
+            RaidNotice_AddMessage(RaidWarningFrame, msg, ChatTypeInfo["RAID_WARNING"])
+        end
+        return
+    end
+    applyAlertStyle()
+    alertItems[#alertItems + 1] = { text = msg, at = GetTime() }
+    while #alertItems > 3 do table.remove(alertItems, 1) end
+    f:SetScript("OnUpdate", updateAlertBanner)
+    updateAlertBanner()
+end
+
+---------------------------------------------------------------------------
+-- Unified Hub Navigation Bar (seamlessly links all main EZGG
+-- windows into one cohesive tabbed workspace at a shared screen position).
+---------------------------------------------------------------------------
+local hubWindows = {}
+T._hubWindows = hubWindows
+local hubSwitching = false
+
+local HUB_TABS = {
+    { key = "dungeons", label = "Dungeons",      icon = T.ICON.DUNGEON,  tip = "Lv 42-60 dungeon quest checklists, prereq chains, 23 Dungeon Sets, and Raid Attunements.", open = function() if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end end },
+    { key = "attune",   label = "Attunements",   icon = T.ICON.ATTUNE,   tip = "Step-by-step Onyxia's Lair, Tier 0.5, MC & BWL attunement chains.", open = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() end end },
+    { key = "secrets",  label = "Secrets",       icon = T.ICON.SECRETS,  tip = "Step-by-step WoW: Forever secrets, hidden pets (Excitable Slime, Gustjumper, Ta'shkal), and toys — pinnable to your Tracker.", open = function() if FP.Secrets and FP.Secrets.Show then FP.Secrets.Show() end end },
+    { key = "craft",    label = "Crafting",      icon = T.ICON.CRAFT,    tip = "Skill-up planner, known recipes with live stat/buff tags, craft queue, Writs, and Favor.", open = function() if FP.CraftUI and FP.CraftUI.Show then FP.CraftUI.Show() end end },
+    { key = "market",   label = "Market",        icon = T.ICON.MARKET,   tip = "Built-in Auction House scanner, 45-day price & volume stock charts, Buy Low deals, and Sell High bag alerts.", open = function() if FP.MarketUI and FP.MarketUI.Show then FP.MarketUI.Show() end end },
+    { key = "macros",   label = "Gear & Macros", icon = T.ICON.MACROS,   tip = "Auto Travel Mode mount-speed gear swap, Item Locking, Spell Rank Checker, and class macros.", open = function() if FP.Macros and FP.Macros.Show then FP.Macros.Show() end end },
+    { key = "tweaks",   label = "Tweaks",        icon = T.ICON.TWEAKS,   tip = "Curated safe WoW visual & questing console commands (/console) with 1-click Apply/Reset.", open = function() if FP.Tweaks and FP.Tweaks.Show then FP.Tweaks.Show() end end },
+    { key = "options",  label = "Settings",      icon = T.ICON.SETTINGS, tip = "1-click HUD Presets, Tracker & Alert styles, Restock & Auto-Buy, Quest Marks, and Mount button.", open = function() if FP.UI and FP.UI.ShowOptions then FP.UI.ShowOptions() end end },
+}
+
+local function saveHubPosition(win)
+    if not (win and win.GetLeft and win.GetTop) then return end
+    local l, t = win:GetLeft(), win:GetTop()
+    if not (l and t) then return end
+    local db = layoutDB()
+    db.hubPos = { math.floor(l + 0.5), math.floor(t + 0.5) }
+end
+
+local function applyHubPosition(win)
+    local pos = FP.db and FP.db.layout and FP.db.layout.hubPos
+    if not (pos and pos[1] and pos[2] and win and UIParent) then return end
+    win:ClearAllPoints()
+    win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+end
+
+function T.OpenHub(key)
+    for _, tab in ipairs(HUB_TABS) do
+        if tab.key == key then
+            -- Capture current visible hub window's position before switching.
+            for k, w in pairs(hubWindows) do
+                if w and w:IsShown() then
+                    saveHubPosition(w)
+                    if k ~= key then w:Hide() end
+                end
+            end
+            hubSwitching = true
+            tab.open()
+            hubSwitching = false
+            local target = hubWindows[key]
+            if target then applyHubPosition(target) end
+            return
+        end
+    end
+end
+
+function T.AttachHub(win, activeKey)
+    if not (win and activeKey) then return end
+    hubWindows[activeKey] = win
+    if win._fpHubBar then return win._fpHubBar end
+
+    -- Dock a sleek 28px navigation bar seamlessly along the top edge of the window.
+    local bar = CreateFrame("Frame", nil, win)
+    bar:SetPoint("BOTTOMLEFT", win, "TOPLEFT", 0, -1)
+    bar:SetPoint("BOTTOMRIGHT", win, "TOPRIGHT", 0, -1)
+    bar:SetHeight(30)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", function() win:StartMoving() end)
+    bar:SetScript("OnDragStop", function()
+        win:StopMovingOrSizing()
+        saveHubPosition(win)
+    end)
+    T.Backdrop(bar, { 0.05, 0.06, 0.09, 0.98 }, T.C.BORDER_MED, T.C.ACCENT, { noShadow = true })
+    -- Shift the primary emerald top accent to the Hub bar so the pair reads as one frame.
+    if win._fpAccent then win._fpAccent:Hide() end
+
+    -- Brand mark on the left (compact inline badge for Clean Slate; circular EZ GG Crest Medallion for Forged & Atmospheric)
+    local logoTex = bar:CreateTexture(nil, "OVERLAY")
+    logoTex:SetSize(20, 20)
+    logoTex:SetPoint("LEFT", 8, -1)
+    logoTex:SetTexture(T.ICON.LOGO)
+    logoTex:SetTexCoord(0, 1, 0, 1)
+    bar._fpLogoTex = logoTex
+
+    local brand = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    brand:SetPoint("LEFT", logoTex, "RIGHT", 5, 0)
+    brand:SetText("|cff33f29eEZGG|r")
+    bar._fpBrand = brand
+
+    local sep = bar:CreateTexture(nil, "ARTWORK")
+    sep:SetPoint("LEFT", brand, "RIGHT", 8, 0)
+    sep:SetSize(1, 14)
+    sep:SetColorTexture(1, 1, 1, 0.12)
+    bar._fpSep = sep
+
+    -- Proud Circular Forged EZ GG Crest Medallion overlapping top-left corner (70x70 like Concept 2!)
+    local medFrame = CreateFrame("Frame", nil, bar)
+    medFrame:SetSize(70, 70)
+    medFrame:SetPoint("TOPLEFT", bar, "TOPLEFT", -14, 18)
+    medFrame:SetFrameLevel((bar:GetFrameLevel() or 2) + 22)
+    medFrame:EnableMouse(false)
+    local medTex = medFrame:CreateTexture(nil, "OVERLAY")
+    medTex:SetAllPoints()
+    medTex:SetTexture(T.MEDIA.MEDALLION)
+    medTex:SetTexCoord(0, 1, 0, 1)
+    bar._fpMedallion = medFrame
+    bar._fpMedTex = medTex
+
+    local barSheen = bar:CreateTexture(nil, "BACKGROUND", nil, 2)
+    barSheen:SetAllPoints()
+    barSheen:SetTexture(T.MEDIA.HEADER_SHEEN)
+    bar._fpSheen = barSheen
+
+    -- Concept-2 swirling emerald filigree tucked into the right end of the Hub bar + warm bronze divider
+    local barFil = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    barFil:SetSize(184, 28)
+    barFil:SetPoint("RIGHT", bar, "RIGHT", -16, 0)
+    barFil:SetTexture(T.MEDIA.FILIGREE_BAR)
+    barFil:SetTexCoord(0, 1, 0, 1)
+    bar._fpFiligree = barFil
+
+    local barBronze = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+    barBronze:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 2, 0)
+    barBronze:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -2, 0)
+    barBronze:SetHeight(2)
+    barBronze:SetColorTexture(0.49, 0.45, 0.36, 0.85)
+    bar._fpBronzeLine = barBronze
+
+    local tabBtns = {}
+    local totalTextW = 0
+    for _, def in ipairs(HUB_TABS) do
+        local isCur = (def.key == activeKey)
+        local btn = CreateFrame("Button", nil, bar)
+        btn:SetHeight(24)
+        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("CENTER", 0, 0)
+        fs:SetWordWrap(false)
+        local ic = T.IconTag(def.icon, 12)
+        fs:SetText(ic .. " " .. def.label)
+        local textW = math.ceil((fs.GetStringWidth and fs:GetStringWidth() or 54))
+        totalTextW = totalTextW + textW
+
+        local bg = btn:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.07)
+
+        if isCur then
+            bg:SetColorTexture(0.11, 0.16, 0.22, 0.88)
+            local tGlow = btn:CreateTexture(nil, "ARTWORK")
+            tGlow:SetAllPoints()
+            tGlow:SetTexture(T.MEDIA.TAB_GLOW)
+            tGlow:SetTexCoord(0, 1, 0, 1)
+            fs:SetTextColor(1, 1, 1)
+            local ul = btn:CreateTexture(nil, "OVERLAY")
+            ul:SetPoint("BOTTOMLEFT", 2, 0)
+            ul:SetPoint("BOTTOMRIGHT", -2, 0)
+            ul:SetHeight(2)
+            setColor(ul, T.C.ACCENT)
+            bar._fpActiveBg = bg
+            bar._fpActiveGlow = tGlow
+            bar._fpActiveUL = ul
+            bar._fpActiveFs = fs
+        else
+            bg:SetColorTexture(0, 0, 0, 0)
+            fs:SetTextColor(0.68, 0.74, 0.82)
+            local k = def.key
+            btn:SetScript("OnClick", function() T.OpenHub(k) end)
+        end
+        local tabDef = def
+        btn:SetScript("OnEnter", function(self)
+            if not tabDef.tip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine("|cff33f29e" .. tabDef.label .. "|r", 1, 1, 1)
+            GameTooltip:AddLine(tabDef.tip, 0.84, 0.88, 0.94, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        tabBtns[#tabBtns + 1] = { btn = btn, textW = textW }
+    end
+
+    -- Auto-fit tab padding & gaps to the window width so the rightmost tab never clips.
+    local winW = (win.GetWidth and win:GetWidth()) or 680
+    local avail = math.max(winW - 92, 320)
+    local nTabs = #tabBtns
+    local gap = 2
+    local pad = 12
+    if totalTextW + nTabs * pad + (nTabs - 1) * gap > avail then
+        gap = 1
+        pad = math.max(4, math.floor((avail - totalTextW - (nTabs - 1) * gap) / nTabs))
+    end
+    local totalW = totalTextW + nTabs * pad + (nTabs - 1) * gap
+    local scale = (totalW > avail and totalW > 0) and (avail / totalW) or 1
+    local prev = sep
+    for idx, tb in ipairs(tabBtns) do
+        local w = math.floor((tb.textW + pad) * scale)
+        tb.btn:SetWidth(math.max(w, 40))
+        tb.btn:SetPoint("LEFT", prev, "RIGHT", idx == 1 and 6 or gap, 0)
+        prev = tb.btn
+    end
+
+    -- Sync position on drag & hide other Hub windows automatically when this one opens.
+    win:HookScript("OnDragStop", function(self) saveHubPosition(self) end)
+    win:HookScript("OnShow", function(self)
+        if not hubSwitching then
+            for k, w in pairs(hubWindows) do
+                if k ~= activeKey and w and w:IsShown() then
+                    saveHubPosition(w)
+                    w:Hide()
+                end
+            end
+        end
+        applyHubPosition(self)
+    end)
+
+    win._fpHubBar = bar
+    win._fpHubKey = activeKey
+    -- Extend forged overlay frame to wrap both the Hub bar and main window cleanly as one unified artifact!
+    if win._fpForged then
+        win._fpForged:ClearAllPoints()
+        win._fpForged:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+        win._fpForged:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", 0, 0)
+    end
+    if T.ApplyWindowSkin then T.ApplyWindowSkin(win) end
+    return bar
+end
+
+function T.ApplyWindowSkin(win)
+    if not win then return end
+    local skin = T.WindowSkin()
+    local isForged = (skin == "forged")
+    local isWow    = (skin == "warcraft")
+    local isAtmo   = (skin == "atmospheric")
+    local isRich   = isForged or isAtmo or isWow
+    local hasTrim  = isForged or isWow
+
+    -- Base window chrome colors (Warcraft Classic uses warm dark-oak stone + burnished gold trim)
+    if win._fpBg then setColor(win._fpBg, isWow and T.C.WOW_BG or T.C.BG) end
+    if win._fpHdrBg then setColor(win._fpHdrBg, isWow and T.C.WOW_HEADER_BG or T.C.HEADER_BG) end
+    if win._fpAccent then setColor(win._fpAccent, isWow and T.C.WOW_ACCENT or T.C.ACCENT) end
+    if win._fpBorder then
+        T.SetBorderColor(win, isWow and T.C.WOW_BORDER or T.C.BORDER_MED)
+    end
+    if win.title and win.title.SetTextColor then
+        if isWow then
+            win.title:SetTextColor(1.00, 0.82, 0.00)
+        else
+            win.title:SetTextColor(0.95, 0.96, 0.98)
+        end
+    end
+
+    if win._fpArtBg then
+        if isRich then
+            local tex = (isForged or isWow) and (HUB_BACKDROP[win._fpHubKey] or T.MEDIA.BG_AZEROTH) or T.MEDIA.BG_AZEROTH
+            win._fpArtBg:SetTexture(tex)
+            win._fpArtBg:SetAlpha(isWow and 0.45 or (isForged and 0.92 or 0.78))
+            if win._fpArtBg.SetVertexColor then
+                if isWow then
+                    win._fpArtBg:SetVertexColor(0.92, 0.78, 0.56, 1)
+                else
+                    win._fpArtBg:SetVertexColor(1, 1, 1, 1)
+                end
+            end
+            win._fpArtBg:Show()
+        else
+            win._fpArtBg:Hide()
+        end
+    end
+    if win._fpHdrSheen then
+        win._fpHdrSheen:SetShown(isRich and not isWow)
+    end
+
+    local fg = win._fpForged
+    if fg then
+        fg:SetShown(isRich)
+        if fg._glowTop then
+            fg._glowTop:SetShown(isRich and not isWow)
+            fg._glowTop:SetAlpha(isAtmo and 0.85 or 0.65)
+        end
+        for _, e in ipairs(fg._edges or {}) do
+            e:SetShown(hasTrim)
+            if e.SetVertexColor then
+                if isWow then e:SetVertexColor(1.00, 0.84, 0.42, 1) else e:SetVertexColor(1, 1, 1, 1) end
+            end
+        end
+        for _, e in ipairs(fg._innerEdges or {}) do e:SetShown(hasTrim) end
+        for _, c in ipairs({ fg._cTL, fg._cTR, fg._cBL, fg._cBR }) do
+            if c then
+                local showC = hasTrim and not (c == fg._cTL and win._fpHubBar)
+                c:SetShown(showC)
+                if c.SetVertexColor then
+                    if isWow then c:SetVertexColor(1.00, 0.80, 0.34, 1) else c:SetVertexColor(1, 1, 1, 1) end
+                end
+            end
+        end
+    end
+
+    local bar = win._fpHubBar
+    if bar then
+        if bar._fpBg then setColor(bar._fpBg, isWow and T.C.WOW_HEADER_BG or T.C.HEADER_BG) end
+        if bar._fpAccent then setColor(bar._fpAccent, isWow and T.C.WOW_ACCENT or T.C.ACCENT) end
+        if bar._fpBorder then T.SetBorderColor(bar, isWow and T.C.WOW_BORDER or T.C.BORDER_MED) end
+        if bar._fpMedallion then bar._fpMedallion:SetShown(isRich) end
+        if bar._fpMedTex and bar._fpMedTex.SetVertexColor then
+            if isWow then bar._fpMedTex:SetVertexColor(1.00, 0.90, 0.64, 1) else bar._fpMedTex:SetVertexColor(1, 1, 1, 1) end
+        end
+        if bar._fpLogoTex then bar._fpLogoTex:SetShown(not isRich) end
+        if bar._fpBrand then bar._fpBrand:SetShown(not isRich) end
+        if bar._fpSep then bar._fpSep:SetShown(not isRich) end
+        if bar._fpSheen then bar._fpSheen:SetShown(isRich and not isWow) end
+        if bar._fpFiligree then bar._fpFiligree:SetShown(isForged) end
+        if bar._fpBronzeLine then
+            bar._fpBronzeLine:SetShown(hasTrim)
+            if isWow then
+                bar._fpBronzeLine:SetColorTexture(0.84, 0.66, 0.24, 0.92)
+            else
+                bar._fpBronzeLine:SetColorTexture(0.49, 0.45, 0.36, 0.85)
+            end
+        end
+        if bar._fpActiveBg then
+            if isWow then
+                bar._fpActiveBg:SetColorTexture(0.32, 0.12, 0.08, 0.88)
+            else
+                bar._fpActiveBg:SetColorTexture(0.11, 0.16, 0.22, 0.88)
+            end
+        end
+        if bar._fpActiveGlow then bar._fpActiveGlow:SetShown(not isWow) end
+        if bar._fpActiveUL then setColor(bar._fpActiveUL, isWow and T.C.WOW_ACCENT or T.C.ACCENT) end
+        if bar._fpActiveFs and bar._fpActiveFs.SetTextColor then
+            if isWow then bar._fpActiveFs:SetTextColor(1.00, 0.85, 0.20) else bar._fpActiveFs:SetTextColor(1, 1, 1) end
+        end
+        if win.title then
+            win.title:ClearAllPoints()
+            win.title:SetPoint("LEFT", isRich and 58 or 14, 0)
+        end
+    end
+end
+
+function T.ApplyAllWindowSkins(fromHUD)
+    for _, w in pairs(L.windows or {}) do
+        T.ApplyWindowSkin(w)
+    end
+    for _, w in pairs(hubWindows or {}) do
+        T.ApplyWindowSkin(w)
+    end
+    for _, b in ipairs(forgedButtons) do
+        if b and b._fpSyncVisual then b._fpSyncVisual() end
+    end
+    if FP.UI and FP.UI.SyncMinimapSkin then FP.UI.SyncMinimapSkin() end
+    if not fromHUD and FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
+end

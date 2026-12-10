@@ -1,0 +1,3601 @@
+-- EZGG: craft goals, their shopping list and the on-screen tracker
+-- A goal is "craft recipe X, N times". The shopping list adds up every
+-- reagent, makes in-between items you can craft yourself (Cured Heavy Hide),
+-- and subtracts what's in your bags and bank.
+local _, FP = ...
+local G = {}
+FP.Goals = G
+
+local C = FP.Crafting
+local CALLER = "EZGG"
+local COOKING = 185
+local MAX_DEPTH = 4
+local tracker
+local layoutTracker
+local syncItemButtons
+local hideItemButtonsDuringDrag
+local linkQuestInChat
+local openQuestInLog
+local pendingCombatTracker = false
+
+local function goals()
+    FP.db.goals = FP.db.goals or {}
+    return FP.db.goals
+end
+G.List = goals
+
+local function itemName(id)
+    local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or GetItemInfo(id)
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return name
+end
+G.ItemName = function(id) return itemName(id) or ("item " .. id) end
+
+---------------------------------------------------------------------------
+-- Recipes
+---------------------------------------------------------------------------
+-- Find a recipe in any profession LibProfessionDB knows.
+function G.Recipe(profID, recipeID)
+    local lib = C.Lib()
+    local recipes = lib and lib:GetRecipes(profID)
+    return recipes and recipes[recipeID]
+end
+
+-- Items the shopping list never plans to make, even when you know the recipe:
+-- the leather upgrades (4 Light -> 1 Medium ... 6 Thick -> 1 Rugged, and Light
+-- Leather from scraps). Chaining those turns "30 Thick Leather" into thousands
+-- of scraps. You skin or buy these; a goal for one still works.
+local NOT_PLANNED = {
+    [2318] = true,   -- Light Leather (from Ruined Leather Scraps)
+    [2319] = true,   -- Medium Leather
+    [4234] = true,   -- Heavy Leather
+    [4304] = true,   -- Thick Leather
+    [8170] = true,   -- Rugged Leather
+}
+
+-- Learned recipes (any of your professions) that make an item.
+-- makers[itemID] = { prof, recipe, reagents, name }
+-- The second result holds the NOT_PLANNED recipes you know, so the planner can
+-- still say when converting is worth it.
+local function makers()
+    local out, conv = {}, {}
+    local lib = C.Lib()
+    if not lib then return out, conv end
+    for _, p in ipairs(C.Professions()) do
+        for id, r in pairs(lib:GetRecipes(p.id) or {}) do
+            local item = r.craftedItemId
+            if item and r.reagents and not out[item] and not conv[item] and C.IsLearned(p.id, id) then
+                local m = { prof = p.id, recipe = id, reagents = r.reagents, name = r.name, yield = r.yield or 1 }
+                if NOT_PLANNED[item] then conv[item] = m else out[item] = m end
+            end
+        end
+    end
+    return out, conv
+end
+
+-- For a leather you're short of: can you make it from the leather below it,
+-- and is that cheaper than buying it (Auctionator prices)?
+-- Returns { from, ratio, prof, recipe, have, canMake, cheaper, buy, convert } or nil.
+local function conversion(id, conv, pool)
+    local m = conv[id]
+    if not m then return nil end
+    local from, ratio = next(m.reagents)
+    if not from or next(m.reagents, from) then return nil end   -- single-material recipes only
+    local have = math.max(0, pool[from] or 0)   -- bags + bank not used by other goals
+    local c = { from = from, ratio = ratio, prof = m.prof, recipe = m.recipe, have = have,
+                canMake = math.floor(have / ratio) * (m.yield or 1) }
+    local buy, part = G.AHPrice(id), G.AHPrice(from)
+    if buy and part then
+        c.buy, c.convert = buy, part * ratio / (m.yield or 1)
+        c.cheaper = c.convert < buy
+    end
+    if c.canMake == 0 and not c.cheaper then return nil end
+    return c
+end
+
+---------------------------------------------------------------------------
+-- Goals
+---------------------------------------------------------------------------
+function G.Find(recipeID)
+    for i, g in ipairs(goals()) do
+        if g.recipe == recipeID then return g, i end
+    end
+end
+
+function G.Set(profID, recipeID, qty)
+    local g, i = G.Find(recipeID)
+    local addedOrUpdated = false
+    if not qty or qty <= 0 then
+        if i then table.remove(goals(), i) end
+    elseif g then
+        g.qty = qty
+        addedOrUpdated = true
+    else
+        local r = G.Recipe(profID, recipeID)
+        if not r then return end
+        table.insert(goals(), { prof = profID, recipe = recipeID, qty = qty, name = r.name, item = r.craftedItemId,
+                                seen = G.BagCount and G.BagCount(r.craftedItemId) or nil })
+        addedOrUpdated = true
+    end
+    if addedOrUpdated then
+        -- Make sure the tracker is visible, expanded, and scrolled to the top so the new goal pops right up!
+        FP.db.tracker = FP.db.tracker or {}
+        FP.db.tracker.hidden = false
+        FP.db.tracker.collapsed = false
+        if FP.db.tracker.collapsedSections then
+            FP.db.tracker.collapsedSections.goals = nil
+        end
+        if tracker and tracker.scroll then tracker.scroll:SetVerticalScroll(0) end
+    end
+    G.Changed()
+end
+
+function G.Remove(recipeID) G.Set(nil, recipeID, 0) end
+
+function G.Clear()
+    FP.db.goals = {}
+    G.Changed()
+end
+
+-- Ask for a quantity, then set the goal.
+StaticPopupDialogs["EZGG_GOAL_QTY"] = {
+    text = "How many %s do you want to make?\n|cff9d9d9dBonus results (Master Chef) count toward it.|r",
+    button1 = OKAY or "OK",
+    button2 = CANCEL or "Cancel",
+    hasEditBox = true,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+    OnShow = function(self, data)
+        local box = self.editBox or self.EditBox
+        if box then
+            box:SetNumeric(true)
+            box:SetText(tostring(data.qty or 1))
+            box:HighlightText()
+            box:SetFocus()
+        end
+    end,
+    OnAccept = function(self, data)
+        local box = self.editBox or self.EditBox
+        local n = box and tonumber(box:GetText())
+        if n then G.Set(data.prof, data.recipe, n) end
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local parent = self:GetParent()
+        local data = parent.data
+        local n = tonumber(self:GetText())
+        if n and data then G.Set(data.prof, data.recipe, n) end
+        parent:Hide()
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+
+function G.Prompt(profID, recipeID, name)
+    local g = G.Find(recipeID)
+    StaticPopup_Show("EZGG_GOAL_QTY", name or "", nil,
+        { prof = profID, recipe = recipeID, qty = g and g.qty or 1 })
+end
+
+-- Crafting counts a goal down by the items you actually got, so bonus results
+-- (Master Chef's extra cooking result, recipes that make several) count too.
+-- Recipes that make no item (enchants) count one per cast.
+local function bagCount(itemID)
+    if not itemID then return 0 end
+    local n = 0
+    for _, bag in ipairs(FP.Items.BagIDs()) do
+        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0
+        for slot = 1, slots do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == itemID then n = n + (info.stackCount or 1) end
+        end
+    end
+    return n
+end
+
+G.BagCount = bagCount
+
+local function finish(g)
+    if g.qty > 0 then return end
+    local _, i = G.Find(g.recipe)
+    if i then table.remove(goals(), i) end
+    FP:Print(string.format("Goal done: %s.", g.name or "craft"))
+end
+
+-- Settle crafts waiting for their items to land in the bags.
+local function settle(force)
+    local changed = false
+    for _, g in ipairs({ unpack(goals()) }) do
+        if g.pending and g.pending > 0 then
+            local now = bagCount(g.item)
+            local got = now - (g.seen or now)
+            if got > 0 then
+                g.qty = g.qty - got
+                -- Cooking procs (Master Chef). Other professions just count quietly,
+                -- since some recipes always make more than one.
+                if got > g.pending and g.prof == COOKING then
+                    FP:Print(string.format("Bonus! %d extra %s. Goal now %d to go.", got - g.pending, g.name or "", math.max(g.qty, 0)))
+                end
+                g.pending, g.seen, changed = 0, now, true
+            elseif force then
+                g.qty = g.qty - g.pending   -- item went somewhere we can't see: count the casts
+                g.pending, g.seen, changed = 0, now, true
+            end
+            finish(g)
+        end
+    end
+    if changed then G.Changed() end
+end
+
+FP:On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= "player" then return end
+    local g = G.Find(spellID)
+    if not g then return end
+    if not g.item then
+        g.qty = g.qty - 1
+        finish(g)
+        G.Changed()
+        return
+    end
+    if not g.pending or g.pending == 0 then g.seen = g.seen or bagCount(g.item) end
+    g.pending = (g.pending or 0) + 1
+    FP:Schedule("goalsettle", 3, function() settle(true) end)
+end, "player")
+
+-- Keep the "before" count current while you aren't crafting (eating food,
+-- banking), and settle crafts as their items arrive.
+FP:On("BAG_UPDATE_DELAYED", function()
+    if not FP.db then return end
+    local waiting = false
+    for _, g in ipairs(goals()) do
+        if g.pending and g.pending > 0 then waiting = true
+        elseif g.item then g.seen = bagCount(g.item) end
+    end
+    if waiting then settle(false) end
+end)
+
+---------------------------------------------------------------------------
+-- Shopping list
+---------------------------------------------------------------------------
+-- Returns lines in first-needed order:
+-- { id, need, have, short, craft, source, bags, bank }
+--   need  = how many the goals use in total
+--   have  = how many of those your bags + bank cover
+--   craft = how many you'll make yourself (its reagents are listed too)
+--   short = how many you still have to get
+function G.Shopping()
+    local bags, bank = C.Inventory()
+    local pool, lines, byID = {}, {}, {}
+    for id, n in pairs(bags) do pool[id] = n end
+    for id, n in pairs(bank) do pool[id] = (pool[id] or 0) + n end
+    local mk, conv = makers()
+    local craftedBy = {}
+    for id, m in pairs(mk) do craftedBy[id] = m.recipe end
+
+    local function line(id)
+        local l = byID[id]
+        if not l then
+            l = { id = id, need = 0, have = 0, short = 0, craft = 0, bags = bags[id] or 0, bank = bank[id] or 0 }
+            byID[id] = l
+            lines[#lines + 1] = l
+        end
+        return l
+    end
+
+    local function want(id, n, depth)
+        local l = line(id)
+        l.need = l.need + n
+        local use = math.min(pool[id] or 0, n)
+        pool[id] = (pool[id] or 0) - use
+        l.have = l.have + use
+        n = n - use
+        if n <= 0 then return end
+        local m = mk[id]
+        if m and depth < MAX_DEPTH then
+            -- n items from recipes that make several per craft (Cured Rugged Hide makes 2)
+            local crafts = math.ceil(n / m.yield)
+            l.craft = l.craft + n
+            l.maker = m
+            for rid, q in pairs(m.reagents) do want(rid, q * crafts, depth + 1) end
+            local spare = crafts * m.yield - n
+            if spare > 0 then pool[id] = (pool[id] or 0) + spare end
+        else
+            l.short = l.short + n
+        end
+    end
+
+    -- A goal counts items, so recipes that make several need fewer crafts.
+    for _, g in ipairs(goals()) do
+        local r = G.Recipe(g.prof, g.recipe)
+        local crafts = math.ceil(g.qty / ((r and r.yield) or 1))
+        for rid, q in pairs(r and r.reagents or {}) do want(rid, q * crafts, 0) end
+    end
+    for _, l in ipairs(lines) do
+        l.source = l.craft > 0 and "craft" or C.ReagentSource(l.id, craftedBy)
+        -- Of what you have, how much is in the bank (crafting only uses bags).
+        l.fromBank = math.max(0, l.have - l.bags)
+        if l.short > 0 then l.convert = conversion(l.id, conv, pool) end
+    end
+    return lines
+end
+
+---------------------------------------------------------------------------
+-- Craft buttons
+-- The game only crafts while that profession's window is open, and each
+-- craft must come from a click. So a click opens the profession at the recipe
+-- if it isn't open yet; the next click crafts (as many as the goal needs and
+-- your bags allow, in one go).
+---------------------------------------------------------------------------
+local function openProfession()
+    local T = C_TradeSkillUI
+    if not (T and T.GetBaseProfessionInfo) then return nil end
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return nil end
+    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil end
+    local ok, base = pcall(T.GetBaseProfessionInfo)
+    return ok and base and base.professionID or nil
+end
+
+-- How many crafts: { can = from bags now, want = still needed, bank = more in the bank }
+function G.CraftCount(profID, recipeID, wantCrafts)
+    local r = G.Recipe(profID, recipeID)
+    if not (r and C.Craftable(r) and r.reagents and next(r.reagents)) then return 0, wantCrafts or 0, false end
+    local bags, bank = C.Inventory()
+    local total, fromBags = C.MaxCrafts(r.reagents, bags, bank)
+    return math.min(wantCrafts, fromBags), wantCrafts, total > fromBags
+end
+
+-- Crafts still needed for a goal.
+function G.GoalCrafts(g)
+    local r = G.Recipe(g.prof, g.recipe)
+    return math.max(0, math.ceil(g.qty / ((r and r.yield) or 1)))
+end
+
+function G.CraftNow(profID, recipeID, wantCrafts, name)
+    name = name or "it"
+    if InCombatLockdown() then FP:Print("You can't craft in combat."); return end
+    if not C.IsLearned(profID, recipeID) then FP:Print("You haven't learned " .. name .. " yet."); return end
+    local can, _, inBank = G.CraftCount(profID, recipeID, wantCrafts)
+    if can <= 0 then
+        FP:Print(string.format("Not enough materials in your bags for %s.%s", name,
+            inBank and " Some are in your bank: take them out first." or ""))
+        return
+    end
+    local T = C_TradeSkillUI
+    if openProfession() ~= profID then
+        local opened = false
+        if T and T.OpenRecipe then opened = pcall(T.OpenRecipe, recipeID) end
+        if not opened and T and T.OpenTradeSkill then opened = pcall(T.OpenTradeSkill, profID) end
+        if opened then
+            FP:Print(string.format("Opened the profession. Click Craft again to make %s.", name))
+        else
+            FP:Print("Couldn't open the profession. Open it yourself, then click Craft.")
+        end
+        return
+    end
+    if not (T and T.CraftRecipe) then
+        FP:Print("This version of the game has no crafting call for add-ons. Craft from the profession window.")
+        return
+    end
+    local ok, err = pcall(T.CraftRecipe, recipeID, can)
+    if not ok then FP:Print("Couldn't craft: " .. tostring(err)) end
+end
+
+-- Totals for the tracker headline.
+function G.Summary(lines)
+    local total, short = 0, 0
+    for _, l in ipairs(lines) do
+        if l.craft == 0 then
+            total = total + 1
+            if l.short > 0 then short = short + 1 end
+        end
+    end
+    return total, short
+end
+
+-- Auction house price per item: EZGG built-in Market DB first, then Auctionator if installed.
+function G.AHPrice(id)
+    if FP.Market and FP.Market.Price then
+        local okM, p = pcall(FP.Market.Price, id)
+        if okM and p and p > 0 then return p end
+    end
+    local A = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not (A and A.GetAuctionPriceByItemID) then return nil end
+    local ok, price = pcall(A.GetAuctionPriceByItemID, CALLER, id)
+    return ok and price or nil
+end
+
+---------------------------------------------------------------------------
+-- Auction house: hand the list to Auctionator
+---------------------------------------------------------------------------
+function G.HasAuctionator()
+    local A = Auctionator and Auctionator.API and Auctionator.API.v1
+    return A and A.CreateShoppingList and A.ConvertToSearchString and true or false
+end
+
+local function ahOpen()
+    return (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown())
+end
+
+-- Writes an Auctionator shopping list "EZGG" with everything you're
+-- still short on (vendor items left out), and searches it if the AH is open.
+function G.SearchAH()
+    local list = {}
+    for _, l in ipairs(G.Shopping()) do
+        if l.short > 0 and l.source ~= "vendor" then
+            local name = itemName(l.id)
+            if name then list[#list + 1] = { name = name, qty = l.short } end
+        end
+    end
+    if #list == 0 then
+        FP:Print("Nothing to buy at the auction house for your goals.")
+        return
+    end
+    if ahOpen() and FP.MarketUI and FP.MarketUI.OpenShoppingDrawer then
+        FP.MarketUI.OpenShoppingDrawer(true)
+        FP:Print(string.format("|cff33f29eEZGG Shopping List:|r Opened %d crafting materials on the Auction House — click any row (or Next Item) to buy!", #list))
+        return
+    end
+    if not G.HasAuctionator() then
+        local names = {}
+        for _, it in ipairs(list) do names[#names + 1] = it.qty .. " " .. it.name end
+        FP:Print("Queued on EZGG's AH Shopping List (opens automatically at the Auction House): " .. table.concat(names, ", ") .. ".")
+        return
+    end
+    local A = Auctionator.API.v1
+    local strings, names = {}, {}
+    for _, it in ipairs(list) do
+        local ok, s = pcall(A.ConvertToSearchString, CALLER, { searchString = it.name, isExact = true, quantity = it.qty })
+        strings[#strings + 1] = ok and s or it.name
+        names[#names + 1] = it.name
+    end
+    local ok, err = pcall(A.CreateShoppingList, CALLER, "EZGG", strings)
+    if not ok then FP:Print("Auctionator refused the list: " .. tostring(err)); return end
+    if ahOpen() and A.MultiSearchExact then
+        pcall(A.MultiSearchExact, CALLER, names)
+        FP:Print(string.format("Searching the auction house for %d goal materials.", #names))
+    else
+        FP:Print(string.format("Saved %d items to Auctionator's \"EZGG\" shopping list. Open it at the auction house.", #names))
+    end
+end
+
+-- A button on the auction house window (superseded by EZGG Market's unified AH dock bar when loaded).
+local ahButton
+local function showAHButton()
+    if FP.MarketUI and FP.MarketUI.OpenShoppingDrawer then
+        if ahButton then ahButton:Hide() end
+        return
+    end
+    local parent = AuctionHouseFrame or AuctionFrame
+    if not parent or #goals() == 0 then
+        if ahButton then ahButton:Hide() end
+        return
+    end
+    if not ahButton then
+        local T = FP.Theme
+        ahButton = T and T.Button(parent, 178, 22, "EZGG: goal mats", { small = true, primary = true })
+            or CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        if not T then
+            ahButton:SetSize(170, 22)
+            ahButton:SetText("EZGG: goal mats")
+        end
+        ahButton:SetScript("OnClick", G.SearchAH)
+        ahButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Search for your goal materials")
+            GameTooltip:AddLine("Searches everything your craft goals still need, except vendor items.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        ahButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    ahButton:SetParent(parent)
+    ahButton:ClearAllPoints()
+    ahButton:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
+    ahButton:Show()
+end
+FP:On("AUCTION_HOUSE_SHOW", function() C_Timer.After(0.5, showAHButton) end)
+
+---------------------------------------------------------------------------
+-- Tracker: "Guardian Gloves 0/2 · Heavy Leather 12/40"
+---------------------------------------------------------------------------
+local enough = {}      -- itemID -> true once its need was met (for "enough" alerts)
+local allReady = false
+
+local TRACKER_MIN_W, TRACKER_MIN_H = 190, 70
+local TRACKER_MAX_W, TRACKER_MAX_H = 560, 620
+local TRACKER_AUTO_MAX_W, TRACKER_AUTO_MAX_H = 340, 310
+local TRACKER_HEADER_H = 23
+local TRACKER_COLLAPSED_H = 27
+local TRACKER_HEADER_H = 25
+local TRACKER_COLLAPSED_H = 29
+
+-- Always pin the tracker by its TOPLEFT corner so collapsing, expanding, or
+-- resizing grows/shrinks cleanly downward without the title bar ever jumping!
+local function saveTrackerTopLeft()
+    if not tracker then return end
+    local left, top = tracker:GetLeft(), tracker:GetTop()
+    if left and top then
+        local s = tracker:GetScale() or 1
+        local uTop = (UIParent and UIParent:GetTop() or 0) / s
+        local x = math.floor(left + 0.5)
+        local y = math.floor((top - uTop) + 0.5)
+        tracker:ClearAllPoints()
+        tracker:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
+        local pt = { "TOPLEFT", "TOPLEFT", x, y }
+        FP.db.tracker = FP.db.tracker or {}
+        FP.db.tracker.point = pt
+        if FP.Layout then FP.Layout.SaveHUD("tracker", tracker) end
+        if syncItemButtons then syncItemButtons() end
+        return
+    end
+    local p, _, rp, x, y = tracker:GetPoint()
+    if p then
+        FP.db.tracker = FP.db.tracker or {}
+        FP.db.tracker.point = { p, rp, x, y }
+        if FP.Layout then FP.Layout.SaveHUD("tracker", tracker) end
+    end
+end
+
+local function placeTracker()
+    if FP.Layout then
+        FP.Layout.ApplyHUD("tracker", tracker)
+        return
+    end
+    tracker:ClearAllPoints()
+    local p = FP.db.tracker and FP.db.tracker.point
+    if p then
+        tracker:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    else
+        tracker:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -220)
+    end
+end
+
+local function updateScrollbar()
+    if not (tracker and tracker.scroll and tracker.sbTrack) then return end
+    if FP.db.tracker and FP.db.tracker.collapsed then
+        tracker.sbTrack:Hide()
+        return
+    end
+    local frameH = tracker:GetHeight() or 0
+    local viewH = math.max(frameH - (TRACKER_HEADER_H + 13), 1)
+    local contentH = tracker._contentH or 0
+    local maxS = math.max(0, contentH - viewH)
+    local cur = math.min(maxS, math.max(0, tracker.scroll:GetVerticalScroll() or 0))
+    if math.abs(cur - (tracker.scroll:GetVerticalScroll() or 0)) > 0.5 then
+        tracker.scroll:SetVerticalScroll(cur)
+    end
+    if maxS <= 1 or viewH <= 1 then
+        tracker.sbTrack:Hide()
+        return
+    end
+    tracker.sbTrack:Show()
+    local trackH = math.max(frameH - (TRACKER_HEADER_H + 21), 1)
+    local thumbH = math.max(18, math.floor(trackH * (viewH / contentH) + 0.5))
+    thumbH = math.min(thumbH, trackH)
+    local travel = math.max(0, trackH - thumbH)
+    local offset = maxS > 0 and (cur / maxS) * travel or 0
+    tracker.sbThumb:SetHeight(thumbH)
+    tracker.sbThumb:ClearAllPoints()
+    tracker.sbThumb:SetPoint("TOPLEFT", tracker.sbTrack, "TOPLEFT", 0, -offset)
+    tracker.sbThumb:SetPoint("TOPRIGHT", tracker.sbTrack, "TOPRIGHT", 0, -offset)
+end
+
+local function scrollTrackerBy(delta)
+    if not (tracker and tracker.scroll) then return end
+    if FP.db.tracker and FP.db.tracker.collapsed then return end
+    local viewH = math.max((tracker:GetHeight() or 0) - (TRACKER_HEADER_H + 13), 1)
+    local maxS = math.max(0, (tracker._contentH or 0) - viewH)
+    if maxS <= 0 then return end
+    local cur = tracker.scroll:GetVerticalScroll() or 0
+    local nextS = math.min(maxS, math.max(0, cur - delta * 22))
+    tracker.scroll:SetVerticalScroll(nextS)
+    updateScrollbar()
+    if syncItemButtons then syncItemButtons(true) end
+end
+
+local function toggleTrackerCollapsed()
+    FP.db.tracker = FP.db.tracker or {}
+    FP.db.tracker.collapsed = not FP.db.tracker.collapsed
+    if layoutTracker then layoutTracker() end
+end
+
+local function zoneQuestsEnabled()
+    return not (FP.db and FP.db.tracker and FP.db.tracker.zoneQuests == false)
+end
+
+local function autoCollapseZonesEnabled()
+    return not (FP.db and FP.db.tracker and FP.db.tracker.autoCollapseZones == false)
+end
+
+local function groupByDestEnabled()
+    return not (FP.db and FP.db.tracker and FP.db.tracker.groupByDest == false)
+end
+
+local zoneManual = {}       -- session overrides when autoCollapseZones is on: secKey -> true (collapsed) | false (expanded)
+local lastPlayerZone = nil
+
+local function isSectionCollapsed(secKey, isZone, isCurZone)
+    if not secKey then return false end
+    if isZone and autoCollapseZonesEnabled() then
+        if zoneManual[secKey] ~= nil then return zoneManual[secKey] == true end
+        return not isCurZone
+    end
+    return FP.db and FP.db.tracker and FP.db.tracker.collapsedSections
+        and FP.db.tracker.collapsedSections[secKey] and true or false
+end
+
+local function toggleSectionCollapsed(secKey, isZone, isCurZone)
+    if not secKey then return end
+    if isZone and autoCollapseZonesEnabled() then
+        zoneManual[secKey] = not isSectionCollapsed(secKey, true, isCurZone)
+    else
+        FP.db.tracker = FP.db.tracker or {}
+        FP.db.tracker.collapsedSections = FP.db.tracker.collapsedSections or {}
+        if FP.db.tracker.collapsedSections[secKey] then
+            FP.db.tracker.collapsedSections[secKey] = nil
+        else
+            FP.db.tracker.collapsedSections[secKey] = true
+        end
+    end
+    if InCombatLockdown and InCombatLockdown() and syncItemButtons then syncItemButtons(true) end
+    G.Update()
+end
+
+local function setAllSectionsCollapsed(collapse)
+    FP.db.tracker = FP.db.tracker or {}
+    FP.db.tracker.collapsedSections = FP.db.tracker.collapsedSections or {}
+    if collapse then
+        for _, info in ipairs((tracker and tracker._collapsibleInfo) or {}) do
+            if info.isZone and autoCollapseZonesEnabled() then
+                zoneManual[info.key] = true
+            else
+                FP.db.tracker.collapsedSections[info.key] = true
+            end
+        end
+    else
+        FP.db.tracker.collapsedSections = {}
+        for _, info in ipairs((tracker and tracker._collapsibleInfo) or {}) do
+            if info.isZone and autoCollapseZonesEnabled() then
+                zoneManual[info.key] = false
+            end
+        end
+    end
+    if InCombatLockdown and InCombatLockdown() and syncItemButtons then syncItemButtons(true) end
+    G.Update()
+end
+
+-- Opt-in helper to hide Blizzard's default quest tracker & Questie's on-screen tracker
+-- while leaving Questie's world map / minimap pins untouched.
+local extTrackerHooked = {}
+local EXT_TRACKER_NAMES = { "QuestWatchFrame", "WatchFrame", "ObjectiveTrackerFrame", "Questie_BaseFrame" }
+
+local function shouldHideExternalTracker()
+    return FP.db and FP.db.tracker and FP.db.tracker.hideBlizzTracker
+        and not FP.db.tracker.hidden and zoneQuestsEnabled() and true or false
+end
+
+local function applyExternalTrackerHide()
+    local hide = shouldHideExternalTracker()
+    local inCombat = InCombatLockdown and InCombatLockdown()
+    for _, name in ipairs(EXT_TRACKER_NAMES) do
+        local f = _G[name]
+        if f and type(f) == "table" and f.Hide and f.Show then
+            if not extTrackerHooked[name] then
+                extTrackerHooked[name] = true
+                if f.HookScript then
+                    pcall(f.HookScript, f, "OnShow", function(self)
+                        if shouldHideExternalTracker() then
+                            if self.SetAlpha then pcall(self.SetAlpha, self, 0) end
+                            if InCombatLockdown and InCombatLockdown() then
+                                pendingCombatTracker = true
+                            else
+                                pcall(self.Hide, self)
+                            end
+                        end
+                    end)
+                end
+            end
+            if hide then
+                -- Alpha is never protected, so ObjectiveTrackerFrame stays invisible even if Blizzard shows it in combat.
+                if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
+                if inCombat then
+                    pendingCombatTracker = true
+                elseif f.IsShown and f:IsShown() then
+                    pcall(f.Hide, f)
+                end
+            else
+                if inCombat then
+                    pendingCombatTracker = true
+                else
+                    if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
+                    if name == "ObjectiveTrackerFrame" or name == "Questie_BaseFrame" then
+                        if not (f.IsShown and f:IsShown()) then pcall(f.Show, f) end
+                    elseif name == "QuestWatchFrame" and QuestWatch_Update then
+                        pcall(QuestWatch_Update)
+                    elseif name == "WatchFrame" and WatchFrame_Update then
+                        pcall(WatchFrame_Update)
+                    end
+                end
+            end
+        end
+    end
+end
+G.ApplyExternalTrackerHide = applyExternalTrackerHide
+
+local function countHiddenQuests()
+    local h = FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests
+    if not h then return 0 end
+    local n = 0
+    for _ in pairs(h) do n = n + 1 end
+    return n
+end
+
+local function showTrackerOptions(anchor, opts)
+    if not (FP.UI and FP.UI.PickList) then return end
+    local target = anchor or tracker
+    local reopen = function() showTrackerOptions(target, { forceOpen = true }) end
+    local collapsed = FP.db.tracker and FP.db.tracker.collapsed
+    local locked = FP.db.counter and FP.db.counter.locked
+    local autoSized = not (FP.db.tracker and FP.db.tracker.size)
+    local showQItems = not (FP.db.tracker and FP.db.tracker.hideQuestItems)
+    local showZones = zoneQuestsEnabled()
+    local groupByDest = groupByDestEnabled()
+    local autoCol = autoCollapseZonesEnabled()
+    local hideExt = FP.db.tracker and FP.db.tracker.hideBlizzTracker and true or false
+    local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
+    local dot = function(on) return on and "|cff33f29e•|r " or "|cff586070•|r " end
+    local logoIc = (FP.Theme and FP.Theme.ICON and FP.Theme.ICON.LOGO)
+        and ("|T" .. FP.Theme.ICON.LOGO .. ":13:13:0:0|t ") or ""
+    local entries = {
+        { text = logoIc .. "|cff33f29eOpen EZGG Hub|r  |cff707c90(Dungeons · Craft · Gear · Settings)|r",
+          tip = "Opens the main EZGG Hub window with tabs for Dungeons, Attunements, Crafting, Gear & Macros, Tweaks, and Settings.",
+          value = function()
+              if FP.UI and FP.UI.ToggleHub then FP.UI.ToggleHub()
+              elseif FP.UI and FP.UI.ToggleOptions then FP.UI.ToggleOptions() end
+          end },
+        { divider = true },
+        { header = "View" },
+        { text = collapsed and "|cff33f29eExpand tracker|r" or "Collapse to 1 row",
+          value = toggleTrackerCollapsed },
+    }
+    local secInfo = tracker and tracker._collapsibleInfo
+    if secInfo and #secInfo > 0 then
+        local anyCollapsed = false
+        for _, info in ipairs(secInfo) do
+            if isSectionCollapsed(info.key, info.isZone, info.isCurZone) then anyCollapsed = true; break end
+        end
+        entries[#entries + 1] = {
+            text = anyCollapsed and "|cff33f29eExpand all sections|r" or "Collapse all sections",
+            keepOpen = true,
+            value = function() setAllSectionsCollapsed(not anyCollapsed); reopen() end,
+        }
+    end
+    entries[#entries + 1] = { divider = true }
+    entries[#entries + 1] = { header = "Quests" }
+    entries[#entries + 1] = { text = dot(showZones) .. "Active quests by zone", keepOpen = true,
+          tip = "Shows your active Quest Log quests inside the EZGG Tracker, grouped by zone.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.zoneQuests = not showZones
+              applyExternalTrackerHide()
+              G.Update()
+              reopen()
+          end }
+    if showZones then
+        entries[#entries + 1] = { text = dot(groupByDest) .. "Group by destination zone", keepOpen = true,
+              tip = "Groups quests under where your current objective (or turn-in NPC) actually is — e.g. a Tanaris quest sending you to Winterspring shows under Winterspring with '(from Tanaris)'. Turn off to group by Quest Log zone instead.",
+              value = function()
+                  FP.db.tracker = FP.db.tracker or {}
+                  FP.db.tracker.groupByDest = not groupByDest
+                  zoneManual = {}
+                  G.Update()
+                  reopen()
+              end }
+        entries[#entries + 1] = { text = dot(autoCol) .. "Auto-collapse other zones", keepOpen = true,
+              tip = "Keeps your current zone expanded and collapses other zones automatically so the tracker stays compact. Click any collapsed zone header to peek inside.",
+              value = function()
+                  FP.db.tracker = FP.db.tracker or {}
+                  FP.db.tracker.autoCollapseZones = not autoCol
+                  zoneManual = {}
+                  G.Update()
+                  reopen()
+              end }
+        entries[#entries + 1] = { text = dot(hideExt) .. "Hide Blizzard / Questie tracker", keepOpen = true,
+              tip = "Hides Blizzard's default & Questie's on-screen quest tracker so only EZGG's tracker shows (keeps all Questie world map & minimap pins intact!).",
+              value = function()
+                  FP.db.tracker = FP.db.tracker or {}
+                  FP.db.tracker.hideBlizzTracker = not hideExt
+                  applyExternalTrackerHide()
+                  reopen()
+              end }
+        local hidN = countHiddenQuests()
+        if hidN > 0 then
+            entries[#entries + 1] = { text = string.format("|cff33f29eUnhide %d hidden quest%s|r", hidN, hidN == 1 and "" or "s"),
+                  keepOpen = true,
+                  tip = "Restores quests you previously hid via right-click -> Hide from tracker.",
+                  value = function()
+                      FP.db.tracker.hiddenQuests = {}
+                      G.Update()
+                      reopen()
+                  end }
+        end
+    end
+    entries[#entries + 1] = { text = dot(showQItems) .. "Usable quest items", keepOpen = true,
+          tip = "Shows clickable quest-item icons (like vials, flares, or totems) right beside active quests.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.hideQuestItems = showQItems and true or nil
+              G.Update()
+              reopen()
+          end }
+
+    entries[#entries + 1] = { divider = true }
+    entries[#entries + 1] = { header = "Appearance  (click to cycle)" }
+    local styleLabel = hudStyle == "minimal" and "Minimal" or (hudStyle == "solid" and "Solid Dark" or "Dark Glass")
+    entries[#entries + 1] = { text = "Style: |cff33f29e" .. styleLabel .. "|r  |cff707c90›|r", keepOpen = true,
+          tip = "Cycles HUD background between Dark Glass, Minimal (transparent), and Solid Dark.",
+          value = function()
+              local nextStyle = hudStyle == "glass" and "minimal" or (hudStyle == "minimal" and "solid" or "glass")
+              FP.db.hudStyle = nextStyle
+              if FP.ApplyHUDStyles then FP.ApplyHUDStyles() else G.ApplyStyle() end
+              reopen()
+          end }
+    local curFont = (FP.db and FP.db.hudFont) or "classic_outline"
+    local fontLbl = (FP.Theme and FP.Theme.HUDFontLabel and FP.Theme.HUDFontLabel(curFont)) or "Classic Bold"
+    entries[#entries + 1] = { text = "Font: |cff33f29e" .. fontLbl .. "|r  |cff707c90›|r", keepOpen = true,
+          tip = "Cycles tracker typography between Classic Bold, Classic WoW, Clean Sans + Outline, and Clean Sans.",
+          value = function()
+              local order = { "classic_outline", "classic", "sans_outline", "sans" }
+              local nextFont = order[1]
+              for idx, k in ipairs(order) do
+                  if k == curFont then nextFont = order[(idx % #order) + 1]; break end
+              end
+              FP.db.hudFont = nextFont
+              if FP.ApplyHUDStyles then FP.ApplyHUDStyles() else G.ApplyStyle() end
+              reopen()
+          end }
+    local curSize = (FP.db and FP.db.hudFontSize) or "normal"
+    local sizeLbl = (FP.Theme and FP.Theme.HUDFontSizeLabel and FP.Theme.HUDFontSizeLabel(curSize)) or "Normal"
+    entries[#entries + 1] = { text = "Text size: |cff33f29e" .. sizeLbl .. "|r  |cff707c90›|r", keepOpen = true,
+          tip = "Cycles tracker text size between Small, Normal, Large, and Extra Large.",
+          value = function()
+              local order = { "small", "normal", "large", "xlarge" }
+              local nextSize = order[2]
+              for idx, k in ipairs(order) do
+                  if k == curSize then nextSize = order[(idx % #order) + 1]; break end
+              end
+              FP.db.hudFontSize = nextSize
+              if FP.ApplyHUDStyles then FP.ApplyHUDStyles() else G.ApplyStyle() end
+              reopen()
+          end }
+
+    entries[#entries + 1] = { divider = true }
+    entries[#entries + 1] = { header = "Layout" }
+    entries[#entries + 1] = { text = dot(autoSized) .. "Auto-size tracker", keepOpen = true,
+          tip = "Automatically sizes the tracker to fit your quests. Drag the bottom-right corner to set a custom size.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.size = nil
+              if layoutTracker then layoutTracker() end
+              reopen()
+          end }
+    entries[#entries + 1] = { text = dot(locked) .. "Lock HUD position", keepOpen = true,
+          tip = "Prevents accidental dragging or resizing of the tracker and restock counter.",
+          value = function()
+              FP.db.counter = FP.db.counter or {}
+              FP.db.counter.locked = not locked
+              if layoutTracker then layoutTracker() end
+              reopen()
+          end }
+    entries[#entries + 1] = { text = "Move / scale HUD (Edit Mode)",
+          value = function() if FP.Layout then FP.Layout.ToggleMove() end end }
+    entries[#entries + 1] = { text = "Hide tracker  |cff707c90(/ezgg tracker)|r",
+          value = function() G.ToggleTracker() end }
+
+    entries[#entries + 1] = { divider = true }
+    entries[#entries + 1] = { text = "|cff33f29eAll settings & HUD options...|r",
+          value = function() if FP.UI and FP.UI.ToggleOptions then FP.UI.ToggleOptions() end end }
+    entries[#entries + 1] = { text = "EZGG menu...",
+          value = function() if FP.UI and FP.UI.ShowMenu then FP.UI.ShowMenu(tracker) end end }
+    FP.UI.PickList(target, entries, function(fn) fn() end, opts)
+end
+
+local function questLogCount()
+    local cur, maxQ = 0, 40
+    local QL = C_QuestLog
+    if QL and QL.GetNumQuestLogEntries then
+        local ok, nEntries, nQuests = pcall(QL.GetNumQuestLogEntries)
+        if ok then
+            if type(nQuests) == "number" then
+                cur = nQuests
+            elseif type(nEntries) == "number" and QL.GetInfo then
+                for i = 1, nEntries do
+                    local okI, info = pcall(QL.GetInfo, i)
+                    if okI and info and not info.isHeader and not info.isHidden and info.questID and info.questID > 0 then
+                        cur = cur + 1
+                    end
+                end
+            end
+        end
+    elseif GetNumQuestLogEntries then
+        local ok, _, nQuests = pcall(GetNumQuestLogEntries)
+        if ok and type(nQuests) == "number" then cur = nQuests end
+    end
+    if QL and QL.GetMaxNumQuestsCanAccept then
+        local okM, m = pcall(QL.GetMaxNumQuestsCanAccept)
+        if okM and type(m) == "number" and m > 0 then maxQ = m end
+    end
+    return cur, maxQ
+end
+
+local function questCountTag()
+    local cur, maxQ = questLogCount()
+    local col = "|cff9aa4b4"
+    if cur >= maxQ then col = "|cffff5050"
+    elseif cur >= maxQ - 3 then col = "|cffffd240" end
+    return string.format("%s%d/%d|r", col, cur, maxQ), cur, maxQ
+end
+
+local function buildTracker()
+    local T = FP.Theme
+    tracker = CreateFrame("Frame", "EZGGGoalTracker", UIParent)
+    tracker:SetSize(240, 60)
+    tracker:SetFrameStrata("MEDIUM")
+    tracker:SetClampedToScreen(true)
+    tracker:SetMovable(true)
+    tracker:SetResizable(true)
+    if tracker.SetResizeBounds then
+        tracker:SetResizeBounds(TRACKER_MIN_W, TRACKER_MIN_H, TRACKER_MAX_W, TRACKER_MAX_H)
+    elseif tracker.SetMinResize then
+        tracker:SetMinResize(TRACKER_MIN_W, TRACKER_MIN_H)
+        tracker:SetMaxResize(TRACKER_MAX_W, TRACKER_MAX_H)
+    end
+    tracker:EnableMouse(true)
+    tracker:EnableMouseWheel(true)
+    tracker:RegisterForDrag("LeftButton")
+    if T then
+        T.Backdrop(tracker, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
+    else
+        local bg = tracker:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0, 0, 0, 0.55)
+    end
+
+    -- Slim header bar with vector collapse (-/+) and options (3-bar) icon buttons.
+    local hdr = CreateFrame("Button", nil, tracker)
+    hdr:SetPoint("TOPLEFT", 1, -3)
+    hdr:SetPoint("TOPRIGHT", -1, -3)
+    hdr:SetHeight(TRACKER_HEADER_H)
+    hdr:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    hdr:RegisterForDrag("LeftButton")
+    local hbg = hdr:CreateTexture(nil, "BACKGROUND")
+    hbg:SetAllPoints()
+    hbg:SetColorTexture(0.08, 0.10, 0.14, 0.72)
+    tracker.hdrBg = hbg
+    local hdiv = T and T.Divider(hdr) or hdr:CreateTexture(nil, "ARTWORK")
+    if not T then hdiv:SetHeight(1); hdiv:SetColorTexture(1, 1, 1, 0.08) end
+    hdiv:SetPoint("BOTTOMLEFT"); hdiv:SetPoint("BOTTOMRIGHT")
+    tracker.hdrDiv = hdiv
+
+    -- Clickable 1-click EZGG Hub logo button on the top-left of the tracker header!
+    local hubBtn = CreateFrame("Button", nil, hdr)
+    hubBtn:SetSize(18, 18)
+    hubBtn:SetPoint("LEFT", 4, 0)
+    hubBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local hLogo = hubBtn:CreateTexture(nil, "ARTWORK")
+    hLogo:SetAllPoints()
+    if T and T.ICON and T.ICON.LOGO then
+        hLogo:SetTexture(T.ICON.LOGO)
+        hLogo:SetTexCoord(0, 1, 0, 1)
+    else
+        hLogo:SetColorTexture(0.20, 0.95, 0.62, 0.90)
+    end
+    local hGlow = hubBtn:CreateTexture(nil, "HIGHLIGHT")
+    hGlow:SetAllPoints()
+    hGlow:SetColorTexture(0.20, 0.95, 0.62, 0.25)
+    hubBtn:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" and FP.UI and FP.UI.ShowMenu then
+            FP.UI.ShowMenu(self)
+        elseif FP.UI and FP.UI.ToggleHub then
+            FP.UI.ToggleHub()
+        elseif FP.UI and FP.UI.ToggleOptions then
+            FP.UI.ToggleOptions()
+        end
+    end)
+    hubBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Open EZGG Hub", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Left-click: Open main Hub (Dungeons · Attunements · Crafting · Gear · Tweaks · Settings)", 0.88, 0.91, 0.96, true)
+        GameTooltip:AddLine("Right-click: Quick jump menu", 0.65, 0.70, 0.78)
+        GameTooltip:Show()
+    end)
+    hubBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    tracker.hubBtn = hubBtn
+
+    local hTitle = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    hTitle:SetPoint("LEFT", hubBtn, "RIGHT", 5, 0)
+    hTitle:SetPoint("RIGHT", -46, 0)
+    hTitle:SetJustifyH("LEFT")
+    hTitle:SetWordWrap(false)
+    tracker.hdrTitle = hTitle
+
+    hdr:SetScript("OnDragStart", function()
+        if not (FP.db.counter and FP.db.counter.locked) then
+            tracker._hdrDragging = true
+            hideItemButtonsDuringDrag()
+            tracker:StartMoving()
+        end
+    end)
+    hdr:SetScript("OnDragStop", function()
+        if not tracker._hdrDragging then return end
+        tracker._hdrDragging = nil
+        tracker._dragAt = GetTime and GetTime() or 0
+        tracker:StopMovingOrSizing()
+        saveTrackerTopLeft()
+    end)
+    hdr:SetScript("OnClick", function(self, btn)
+        if tracker._dragAt and GetTime and (GetTime() - tracker._dragAt) < 0.2 then return end
+        if btn == "RightButton" then
+            showTrackerOptions(self)
+        else
+            toggleTrackerCollapsed()
+        end
+    end)
+    hdr:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        local _, curQ, maxQ = questCountTag()
+        GameTooltip:AddLine(string.format("EZGG: tracker  (%d/%d quests)", curQ, maxQ), 0.2, 0.95, 0.62)
+        if FP.db.tracker and FP.db.tracker.collapsed then
+            GameTooltip:AddLine("Left-click: expand  ·  Right-click: options  ·  Drag: move.", 0.85, 0.88, 0.94, true)
+        else
+            GameTooltip:AddLine("Left-click: shrink to 1 row  ·  Right-click: options  ·  Drag: move.", 0.85, 0.88, 0.94, true)
+        end
+        GameTooltip:Show()
+    end)
+    hdr:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    tracker.hdr = hdr
+
+    -- Vector 3-bar options button (compact 14x14 top-right).
+    local menuBtn = CreateFrame("Button", nil, hdr)
+    menuBtn:SetSize(14, 14)
+    menuBtn:SetPoint("RIGHT", -4, 0)
+    menuBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local mBars = {}
+    for idx, oy in ipairs({ 3, 0, -3 }) do
+        local bar = menuBtn:CreateTexture(nil, "ARTWORK")
+        bar:SetSize(8, 1)
+        bar:SetPoint("CENTER", 0, oy)
+        bar:SetColorTexture(0.66, 0.72, 0.82, 0.85)
+        mBars[idx] = bar
+    end
+    menuBtn:SetScript("OnEnter", function(self)
+        for _, b in ipairs(mBars) do b:SetColorTexture(0.20, 0.95, 0.62, 1) end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Tracker options & menu", 1, 1, 1)
+        GameTooltip:AddLine("Left-click: tracker options (collapse, auto-size, lock, hide).\nRight-click: main EZGG menu.", 0.75, 0.80, 0.88, true)
+        GameTooltip:Show()
+    end)
+    menuBtn:SetScript("OnLeave", function()
+        for _, b in ipairs(mBars) do b:SetColorTexture(0.66, 0.72, 0.82, 0.85) end
+        GameTooltip:Hide()
+    end)
+    menuBtn:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" and FP.UI and FP.UI.ShowMenu then
+            FP.UI.ShowMenu(tracker)
+        else
+            showTrackerOptions(self)
+        end
+    end)
+    tracker.menuBtn = menuBtn
+
+    -- Vector collapse/expand (- / +) button (compact 14x14 right next to menu).
+    local minBtn = CreateFrame("Button", nil, hdr)
+    minBtn:SetSize(14, 14)
+    minBtn:SetPoint("RIGHT", menuBtn, "LEFT", -2, 0)
+    minBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local minH = minBtn:CreateTexture(nil, "ARTWORK")
+    minH:SetSize(7, 2)
+    minH:SetPoint("CENTER", 0, 0)
+    minH:SetColorTexture(0.66, 0.72, 0.82, 0.90)
+    local minV = minBtn:CreateTexture(nil, "ARTWORK")
+    minV:SetSize(2, 7)
+    minV:SetPoint("CENTER", 0, 0)
+    minV:SetColorTexture(0.66, 0.72, 0.82, 0.90)
+    minV:Hide()
+    tracker.minH, tracker.minV = minH, minV
+    minBtn:SetScript("OnEnter", function(self)
+        minH:SetColorTexture(0.20, 0.95, 0.62, 1)
+        minV:SetColorTexture(0.20, 0.95, 0.62, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        local col = FP.db.tracker and FP.db.tracker.collapsed
+        GameTooltip:AddLine(col and "Expand tracker" or "Shrink tracker to 1 row", 1, 1, 1)
+        GameTooltip:AddLine("Left-click: toggle compact bar (keeps everything pinned).\nRight-click: tracker options.", 0.75, 0.80, 0.88, true)
+        GameTooltip:Show()
+    end)
+    minBtn:SetScript("OnLeave", function()
+        minH:SetColorTexture(0.66, 0.72, 0.82, 0.90)
+        minV:SetColorTexture(0.66, 0.72, 0.82, 0.90)
+        GameTooltip:Hide()
+    end)
+    minBtn:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" then showTrackerOptions(self) else toggleTrackerCollapsed() end
+    end)
+    tracker.minBtn = minBtn
+
+    -- Scroll viewport + content container (mouse-wheel + slim right-edge thumb).
+    local scroll = CreateFrame("ScrollFrame", nil, tracker)
+    scroll:SetPoint("TOPLEFT", 4, -(TRACKER_HEADER_H + 5))
+    scroll:SetPoint("BOTTOMRIGHT", -12, 8)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(220, 1)
+    scroll:SetScrollChild(content)
+    tracker.scroll = scroll
+    tracker.content = content
+    tracker.rows = {}
+
+    -- Slim scrollbar track & draggable thumb (hidden unless content overflows).
+    local sbTrack = CreateFrame("Frame", nil, tracker)
+    sbTrack:SetPoint("TOPRIGHT", -4, -(TRACKER_HEADER_H + 6))
+    sbTrack:SetPoint("BOTTOMRIGHT", -4, 15)
+    sbTrack:SetWidth(5)
+    local trackBg = sbTrack:CreateTexture(nil, "BACKGROUND")
+    trackBg:SetAllPoints()
+    trackBg:SetColorTexture(1, 1, 1, 0.06)
+    sbTrack:Hide()
+    tracker.sbTrack = sbTrack
+
+    local sbThumb = CreateFrame("Button", nil, sbTrack)
+    sbThumb:SetWidth(5)
+    sbThumb:SetHeight(24)
+    local thumbTex = sbThumb:CreateTexture(nil, "ARTWORK")
+    thumbTex:SetAllPoints()
+    thumbTex:SetColorTexture(0.62, 0.68, 0.78, 0.55)
+    sbThumb:SetScript("OnEnter", function() thumbTex:SetColorTexture(0.20, 0.95, 0.62, 0.85) end)
+    sbThumb:SetScript("OnLeave", function()
+        if not sbThumb._dragging then thumbTex:SetColorTexture(0.62, 0.68, 0.78, 0.55) end
+    end)
+    sbThumb:SetScript("OnMouseDown", function(self, btn)
+        if btn ~= "LeftButton" then return end
+        self._dragging = true
+        self._startY = select(2, GetCursorPosition()) / (self:GetEffectiveScale() or 1)
+        self._startScroll = scroll:GetVerticalScroll() or 0
+        thumbTex:SetColorTexture(0.20, 0.95, 0.62, 1.0)
+        self:SetScript("OnUpdate", function(s)
+            if not s._dragging then return end
+            local viewH = scroll:GetHeight() or 1
+            local maxS = math.max(0, (tracker._contentH or 0) - viewH)
+            local trackH = math.max(sbTrack:GetHeight() or viewH, 1)
+            local travel = math.max(1, trackH - s:GetHeight())
+            local curY = select(2, GetCursorPosition()) / (s:GetEffectiveScale() or 1)
+            local dy = s._startY - curY
+            local target = math.min(maxS, math.max(0, s._startScroll + (dy / travel) * maxS))
+            scroll:SetVerticalScroll(target)
+            updateScrollbar()
+            if syncItemButtons then syncItemButtons() end
+        end)
+    end)
+    sbThumb:SetScript("OnMouseUp", function(self)
+        self._dragging = false
+        self:SetScript("OnUpdate", nil)
+        thumbTex:SetColorTexture(0.62, 0.68, 0.78, 0.55)
+    end)
+    tracker.sbThumb = sbThumb
+
+    -- Bottom-right resize grip (drag to resize, right-click to reset to auto-size).
+    local grip = CreateFrame("Button", nil, tracker)
+    grip:SetSize(14, 14)
+    grip:SetPoint("BOTTOMRIGHT", -1, 1)
+    grip:SetFrameLevel(tracker:GetFrameLevel() + 5)
+    grip:RegisterForClicks("RightButtonUp")
+    local gripBars = {}
+    for idx, spec in ipairs({ { -3, 3, 2, 2 }, { -6, 3, 2, 2 }, { -3, 6, 2, 2 }, { -9, 3, 2, 2 }, { -6, 6, 2, 2 }, { -3, 9, 2, 2 } }) do
+        local dot = grip:CreateTexture(nil, "OVERLAY")
+        dot:SetSize(spec[3], spec[4])
+        dot:SetPoint("BOTTOMRIGHT", spec[1], spec[2])
+        dot:SetColorTexture(0.62, 0.68, 0.78, 0.45)
+        gripBars[idx] = dot
+    end
+    local function setGripColor(r, g, b, a)
+        for _, dot in ipairs(gripBars) do dot:SetColorTexture(r, g, b, a) end
+    end
+    grip:SetScript("OnEnter", function(self)
+        setGripColor(0.20, 0.95, 0.62, 0.95)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Resize tracker", 1, 1, 1)
+        GameTooltip:AddLine("Drag to resize. Right-click to snap back to auto-size.", 0.75, 0.80, 0.88, true)
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function()
+        if not tracker._resizing then setGripColor(0.62, 0.68, 0.78, 0.45) end
+        GameTooltip:Hide()
+    end)
+    grip:SetScript("OnMouseDown", function(_, btn)
+        if btn ~= "LeftButton" then return end
+        if FP.db.counter and FP.db.counter.locked then return end
+        tracker._resizing = true
+        tracker:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function(_, btn)
+        if btn == "LeftButton" and tracker._resizing then
+            tracker._resizing = false
+            tracker:StopMovingOrSizing()
+            setGripColor(0.62, 0.68, 0.78, 0.45)
+            FP.db.tracker = FP.db.tracker or {}
+            FP.db.tracker.size = {
+                math.floor(tracker:GetWidth() + 0.5),
+                math.floor(tracker:GetHeight() + 0.5),
+            }
+            saveTrackerTopLeft()
+            if layoutTracker then layoutTracker() end
+        elseif btn == "RightButton" then
+            FP.db.tracker = FP.db.tracker or {}
+            FP.db.tracker.size = nil
+            if layoutTracker then layoutTracker() end
+        end
+    end)
+    tracker.grip = grip
+
+    tracker:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
+    tracker:SetScript("OnSizeChanged", function()
+        if not tracker._layingOut and tracker._out and layoutTracker then layoutTracker() end
+    end)
+    tracker:SetScript("OnDragStart", function(self)
+        if not (FP.db.counter and FP.db.counter.locked) then
+            self._dragging = true
+            hideItemButtonsDuringDrag()
+            self:StartMoving()
+        end
+    end)
+    tracker:SetScript("OnDragStop", function(self)
+        if not self._dragging then return end
+        self._dragging = nil
+        self._dragAt = GetTime and GetTime() or 0
+        self:StopMovingOrSizing()
+        saveTrackerTopLeft()
+    end)
+    tracker:SetScript("OnHide", function()
+        if syncItemButtons then syncItemButtons() end
+    end)
+    placeTracker()
+end
+
+local RAIL_COLORS = {
+    done   = { 0.20, 0.95, 0.62, 0.92 }, -- emerald: turn in / ready / upgrade ready
+    active = { 1.00, 0.82, 0.20, 0.88 }, -- gold: in log / need base piece
+    inside = { 0.42, 0.69, 1.00, 0.88 }, -- blue: inside dungeon
+    prereq = { 0.72, 0.58, 1.00, 0.88 }, -- lavender: prerequisite step
+    ready  = { 0.78, 0.84, 0.92, 0.62 }, -- slate-white: get now / need
+    failed = { 0.96, 0.30, 0.30, 0.95 }, -- crimson: failed quest
+}
+
+-- Quest-item buttons are parented & anchored to UIParent (never to tracker or tracker.content)
+-- so WoW's combat protection never propagates onto the tracker — moving, resizing, scrolling,
+-- collapsing/expanding sections, and live kill-count updates all work freely during combat!
+local function ensureRowItemButton(r)
+    if r.item or (InCombatLockdown and InCombatLockdown()) then return r.item end
+    local T = FP.Theme
+    local ib = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    ib:SetSize(22, 22)
+    ib:SetFrameStrata("MEDIUM")
+    ib:RegisterForClicks("AnyUp", "AnyDown")
+    if T then T.Backdrop(ib, T.C.INPUT_BG, T.C.ACCENT_BORDER) end
+    ib.icon = ib:CreateTexture(nil, "ARTWORK")
+    ib.icon:SetPoint("TOPLEFT", 2, -2)
+    ib.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    ib.icon:SetTexCoord(0.09, 0.91, 0.09, 0.91)
+    ib.hl = ib:CreateTexture(nil, "HIGHLIGHT")
+    ib.hl:SetPoint("TOPLEFT", 1, -1)
+    ib.hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    ib.hl:SetColorTexture(0.20, 0.95, 0.62, 0.22)
+    ib.cd = CreateFrame("Cooldown", nil, ib, "CooldownFrameTemplate")
+    ib.cd:SetAllPoints(ib.icon)
+    ib.count = ib:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    ib.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    ib:EnableMouseWheel(true)
+    ib:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
+    ib:SetScript("OnEnter", function(self)
+        if T and T.SetBorderColor then T.SetBorderColor(self, T.C.ACCENT) end
+        if not self.itemID then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.itemID) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click to use quest item.", 0.2, 0.95, 0.62)
+        GameTooltip:Show()
+    end)
+    ib:SetScript("OnLeave", function(self)
+        if T and T.SetBorderColor then T.SetBorderColor(self, T.C.ACCENT_BORDER) end
+        GameTooltip:Hide()
+    end)
+    ib:Hide()
+    r.item = ib
+    return ib
+end
+
+-- One text line per row, with an optional click target, Craft button, item button, and X button.
+local function trackerRow(i)
+    local r = tracker.rows[i]
+    if r then
+        ensureRowItemButton(r)
+        return r
+    end
+    local T = FP.Theme
+    local parent = tracker.content
+    r = {}
+    r.hit = CreateFrame("Button", nil, parent)
+    r.hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.hit:RegisterForDrag("LeftButton")
+    r.hit:EnableMouseWheel(true)
+    r.hit:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
+    r.hit:SetScript("OnDragStart", function()
+        if not (FP.db.counter and FP.db.counter.locked) then
+            tracker._rowDragging = true
+            hideItemButtonsDuringDrag()
+            tracker:StartMoving()
+        end
+    end)
+    r.hit:SetScript("OnDragStop", function()
+        if not tracker._rowDragging then return end
+        tracker._rowDragging = nil
+        tracker._dragAt = GetTime and GetTime() or 0
+        tracker:StopMovingOrSizing()
+        saveTrackerTopLeft()
+    end)
+    -- Tinted section header band + left emerald accent + thin progress bar.
+    r.secBg = r.hit:CreateTexture(nil, "BACKGROUND")
+    r.secBg:SetAllPoints()
+    r.secBg:SetColorTexture(0.11, 0.16, 0.22, 0.80)
+    r.secBg:Hide()
+
+    r.secTop = r.hit:CreateTexture(nil, "ARTWORK")
+    r.secTop:SetPoint("TOPLEFT"); r.secTop:SetPoint("TOPRIGHT"); r.secTop:SetHeight(1)
+    r.secTop:SetColorTexture(1, 1, 1, 0.08)
+    r.secTop:Hide()
+
+    r.secAccent = r.hit:CreateTexture(nil, "ARTWORK")
+    r.secAccent:SetPoint("TOPLEFT", 0, 0)
+    r.secAccent:SetPoint("BOTTOMLEFT", 0, 0)
+    r.secAccent:SetWidth(2)
+    r.secAccent:SetColorTexture(0.20, 0.95, 0.62, 0.90)
+    r.secAccent:Hide()
+
+    -- Crisp native WoW chevron collapse indicator on collapsible section headers.
+    if T and T.Chevron then
+        r.secChevron = T.Chevron(r.hit, 11)
+        r.secChevron:SetPoint("LEFT", 4, 0)
+        r.secChevron:Hide()
+    end
+
+    r.progBg = r.hit:CreateTexture(nil, "ARTWORK")
+    r.progBg:SetPoint("BOTTOMLEFT", 2, 0)
+    r.progBg:SetPoint("BOTTOMRIGHT", 0, 0)
+    r.progBg:SetHeight(2)
+    r.progBg:SetColorTexture(1, 1, 1, 0.08)
+    r.progBg:Hide()
+
+    r.progFill = r.hit:CreateTexture(nil, "OVERLAY")
+    r.progFill:SetPoint("BOTTOMLEFT", 2, 0)
+    r.progFill:SetHeight(2)
+    r.progFill:SetColorTexture(0.20, 0.95, 0.62, 0.88)
+    r.progFill:Hide()
+
+    -- Thin 2px colored left status rail for quest / set / material rows.
+    r.rail = r.hit:CreateTexture(nil, "ARTWORK")
+    r.rail:SetPoint("TOPLEFT", 4, -2)
+    r.rail:SetPoint("BOTTOMLEFT", 4, 2)
+    r.rail:SetWidth(2)
+    r.rail:Hide()
+
+    r.hl = r.hit:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.hl:SetColorTexture(0.20, 0.95, 0.62, 0.12)
+    r.hit:SetScript("OnClick", function(self, btn)
+        if tracker._dragAt and GetTime and (GetTime() - tracker._dragAt) < 0.2 then return end
+        if btn == "RightButton" then
+            if self.onRightClick then self.onRightClick(self) end
+        else
+            if self.questID and IsShiftKeyDown and IsShiftKeyDown() and linkQuestInChat then
+                linkQuestInChat(self.questID, self.tip)
+                return
+            elseif self.questID and IsControlKeyDown and IsControlKeyDown() and openQuestInLog then
+                local logIdx
+                if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+                    local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, self.questID)
+                    if ok then logIdx = idx end
+                elseif GetQuestLogIndexByID then
+                    logIdx = GetQuestLogIndexByID(self.questID)
+                end
+                openQuestInLog(logIdx, self.questID)
+                return
+            end
+            if self.onClick then self.onClick() end
+        end
+    end)
+    r.hit:SetScript("OnEnter", function(self)
+        if r.x and r.x:IsShown() then r.x:SetAlpha(0.92) end
+        if r.secChevron and r.secChevron:IsShown() and r.secChevron.SetVertexColor then
+            r.secChevron:SetVertexColor(0.20, 0.95, 0.62, 1)
+        end
+        if self.itemID and GameTooltip.SetItemByID then
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetItemByID(self.itemID)
+            if self.tipBody then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(self.tipBody, 0.86, 0.90, 0.96, true)
+            end
+            GameTooltip:Show()
+        elseif self.tip then
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:AddLine(self.tip, 1, 1, 1)
+            if self.tipBody then GameTooltip:AddLine(self.tipBody, 0.86, 0.90, 0.96, true) end
+            GameTooltip:Show()
+        end
+    end)
+    r.hit:SetScript("OnLeave", function(self)
+        if r.x and r.x:IsShown() and not r.x._hover then r.x:SetAlpha(0.28) end
+        if r.secChevron and r.secChevron:IsShown() then
+            r.secChevron:SetExpanded(not self.secCollapsed)
+        end
+        GameTooltip:Hide()
+    end)
+
+    r.text = r.hit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetJustifyH("LEFT")
+    r.text:SetWordWrap(true)
+    r.text:SetShadowOffset(1, -1)
+    r.text:SetShadowColor(0, 0, 0, 0.92)
+    r.sub = r.hit:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(true)
+    r.sub:SetShadowOffset(1, -1)
+    r.sub:SetShadowColor(0, 0, 0, 0.90)
+    r.sub:Hide()
+    if T then
+        r.btn = T.Button(parent, 58, 16, "", { small = true, primary = true })
+    else
+        r.btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        r.btn:SetSize(58, 16)
+        r.btn:SetNormalFontObject("GameFontNormalSmall")
+        r.btn:SetHighlightFontObject("GameFontHighlightSmall")
+    end
+    r.btn:EnableMouseWheel(true)
+    r.btn:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
+    r.btn:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r.btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self.tip or "", 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Sleek frameless hover-revealed 16x16 "x" button (quiet until hovered).
+    r.x = CreateFrame("Button", nil, parent)
+    r.x:SetSize(16, 16)
+    r.x:SetFrameLevel(r.hit:GetFrameLevel() + 3)
+    local xhl = r.x:CreateTexture(nil, "HIGHLIGHT")
+    xhl:SetAllPoints()
+    xhl:SetColorTexture(0.95, 0.25, 0.25, 0.35)
+    local xfs = r.x:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    xfs:SetPoint("CENTER", 0, 1)
+    xfs:SetText("|cffb0b6c4x|r")
+    r.x._label = xfs
+    r.x:EnableMouseWheel(true)
+    r.x:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
+    r.x:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+    r.x:SetScript("OnEnter", function(self)
+        self._hover = true
+        self:SetAlpha(1)
+        self._label:SetText("|cffffffffx|r")
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self.tip or "", 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.x:SetScript("OnLeave", function(self)
+        self._hover = false
+        self._label:SetText("|cffb0b6c4x|r")
+        self:SetAlpha(0.28)
+        GameTooltip:Hide()
+    end)
+
+    ensureRowItemButton(r)
+
+    tracker.rows[i] = r
+    return r
+end
+
+local function updateItemCooldown(ib)
+    if not (ib and ib.itemID and ib.cd) then return end
+    local getCD = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+    if not getCD then return end
+    local ok, start, dur, enable = pcall(getCD, ib.itemID)
+    if ok and start and dur and dur > 0 and enable ~= 0 then
+        ib.cd:SetCooldown(start, dur)
+    elseif ib.cd.Clear then
+        ib.cd:Clear()
+    end
+end
+
+local function refreshTrackerCooldowns()
+    if not (tracker and tracker.rows and tracker:IsShown()) then return end
+    for _, r in ipairs(tracker.rows) do
+        if r.item and r.item:IsShown() and r.item.itemID then
+            updateItemCooldown(r.item)
+        end
+    end
+end
+
+hideItemButtonsDuringDrag = function()
+    if not (tracker and tracker.rows) then return end
+    local inCombat = InCombatLockdown and InCombatLockdown()
+    for _, r in ipairs(tracker.rows) do
+        if r.item then
+            if inCombat then
+                r.item:SetAlpha(0)
+                pendingCombatTracker = true
+            else
+                r.item:Hide()
+            end
+        end
+    end
+end
+
+syncItemButtons = function(fadeInCombat)
+    if not (tracker and tracker.rows) then return end
+    if InCombatLockdown and InCombatLockdown() then
+        pendingCombatTracker = true
+        if fadeInCombat then
+            -- Alpha is allowed during combat: fade detached secure buttons invisible when scrolling/collapsing mid-fight.
+            for _, r in ipairs(tracker.rows) do
+                if r.item and r.item:IsShown() then r.item:SetAlpha(0) end
+            end
+        end
+        return
+    end
+    local collapsed = FP.db.tracker and FP.db.tracker.collapsed and true or false
+    local visible = tracker:IsShown() and not collapsed and tracker.scroll and tracker.scroll:IsShown()
+    local sTop = visible and tracker.scroll:GetTop()
+    local sBot = visible and tracker.scroll:GetBottom()
+    local cRight = visible and tracker.content and tracker.content:GetRight()
+    if visible and (not sTop or not cRight) then
+        if C_Timer and C_Timer.After then C_Timer.After(0, syncItemButtons) end
+        return
+    end
+    local tScale = tracker:GetScale() or 1
+    local tLevel = (tracker:GetFrameLevel() or 1) + 12
+
+    for _, r in ipairs(tracker.rows) do
+        local ib = r.item
+        if ib then
+            local itemID = visible and r.hit and r.hit:IsShown() and r._useItemID
+            local rTop = itemID and r.hit:GetTop()
+            local rH = itemID and (r.hit:GetHeight() or 22) or 0
+            if itemID and cRight and rTop and sTop and sBot then
+                local yTop = r._useIsSec and (rTop - math.floor((rH - 22) / 2)) or rTop
+                local yBot = yTop - 22
+                if yTop <= sTop + 3 and yBot >= sBot - 3 then
+                    ib:SetScale(tScale)
+                    ib:SetFrameLevel(tLevel)
+                    ib:SetAlpha(1)
+                    ib.itemID = itemID
+                    ib:SetAttribute("type", "item")
+                    ib:SetAttribute("item", "item:" .. itemID)
+                    local iconTex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
+                        or (GetItemIcon and GetItemIcon(itemID))
+                        or "Interface\\Icons\\INV_Misc_QuestionMark"
+                    ib.icon:SetTexture(iconTex)
+                    local cnt = (C_Item and C_Item.GetItemCount and select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))
+                        or (GetItemCount and GetItemCount(itemID, false)) or 0
+                    ib.count:SetText(cnt > 1 and tostring(cnt) or "")
+                    local xRight = cRight + (r._useXOff or -2)
+                    ib:ClearAllPoints()
+                    ib:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", xRight, yTop)
+                    ib:Show()
+                    updateItemCooldown(ib)
+                else
+                    ib:Hide()
+                end
+            else
+                ib.itemID = nil
+                ib:Hide()
+            end
+        end
+    end
+end
+
+layoutTracker = function()
+    if not (tracker and tracker._out) then return end
+    local out = tracker._out
+    tracker._layingOut = true
+
+    local customSize = FP.db.tracker and FP.db.tracker.size
+    local collapsed = FP.db.tracker and FP.db.tracker.collapsed and true or false
+    local locked = FP.db.counter and FP.db.counter.locked
+
+    -- Update header title + minus/plus icon + HUD style.
+    local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
+    local isMinimal = hudStyle == "minimal"
+    local isSolid = hudStyle == "solid"
+    if FP.Theme and FP.Theme.ApplyHUDStyle then
+        FP.Theme.ApplyHUDStyle(tracker, hudStyle)
+    end
+    if tracker.hdrBg then
+        if isMinimal then
+            tracker.hdrBg:SetColorTexture(0.04, 0.05, 0.08, collapsed and 0.45 or 0.0)
+        elseif isSolid then
+            tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.96)
+        else
+            tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.72)
+        end
+    end
+    if tracker.minV then tracker.minV:SetShown(collapsed) end
+    if tracker.hdrDiv then tracker.hdrDiv:SetShown((not collapsed) and (not isMinimal)) end
+    if tracker.hdrTitle then
+        if FP.Theme and FP.Theme.ApplyHUDFont then
+            FP.Theme.ApplyHUDFont(tracker.hdrTitle, "header")
+        else
+            tracker.hdrTitle:SetShadowOffset(1, -1)
+            tracker.hdrTitle:SetShadowColor(0, 0, 0, 0.95)
+        end
+        local qTag = questCountTag()
+        if collapsed then
+            local summary = (out[1] and out[1].text) or "|cff33f29eEZGG|r |cff8a909eTracker|r"
+            tracker.hdrTitle:SetText(summary .. "  " .. qTag)
+        else
+            tracker.hdrTitle:SetText("|cff33f29eEZGG|r |cff8a909eTracker|r  " .. qTag)
+        end
+    end
+
+    if collapsed then
+        tracker.scroll:Hide()
+        if tracker.sbTrack then tracker.sbTrack:Hide() end
+        if tracker.grip then tracker.grip:Hide() end
+        tracker:SetResizable(false)
+        local frameW
+        if customSize and customSize[1] then
+            frameW = math.min(math.max(customSize[1], TRACKER_MIN_W), TRACKER_MAX_W)
+        else
+            local tw = tracker.hdrTitle and (tracker.hdrTitle:GetStringWidth() or 120) or 120
+            frameW = math.min(math.max(tw + 76, TRACKER_MIN_W), TRACKER_AUTO_MAX_W)
+        end
+        tracker:SetSize(frameW, TRACKER_COLLAPSED_H)
+        tracker._layingOut = false
+        syncItemButtons(true)
+        return
+    end
+
+    tracker.scroll:Show()
+    tracker:SetResizable(true)
+    if tracker.grip then tracker.grip:SetShown(not locked) end
+
+    -- Decide frame width: while dragging use live width; if saved use saved; otherwise auto-fit up to TRACKER_AUTO_MAX_W.
+    local anyButton, anyX, anyItem = false, false, false
+    for _, line in ipairs(out) do
+        if line.craft then anyButton = true end
+        if line.remove then anyX = true end
+        if line.useItem then anyItem = true end
+    end
+    local frameW
+    if tracker._resizing then
+        frameW = math.max(tracker:GetWidth(), TRACKER_MIN_W)
+    elseif customSize and customSize[1] then
+        frameW = math.min(math.max(customSize[1], TRACKER_MIN_W), TRACKER_MAX_W)
+    else
+        local naturalW = 0
+        for i, line in ipairs(out) do
+            local r = trackerRow(i)
+            local indent = line.indent or 0
+            local txt = line.text or ""
+            if indent == 0 and txt:sub(1, 2) == "  " then
+                indent = 10
+                txt = txt:sub(3)
+            end
+            if FP.Theme and FP.Theme.ApplyHUDFont then
+                FP.Theme.ApplyHUDFont(r.text, line.section and "section" or "row")
+                FP.Theme.ApplyHUDFont(r.sub, "sub")
+            else
+                r.text:SetFontObject(line.section and "GameFontHighlight" or "GameFontHighlightSmall")
+            end
+            r.text:SetWidth(0)
+            r.text:SetText(txt)
+            local secExtra = (line.section and line.secCollapsible) and 8 or 0
+            naturalW = math.max(naturalW, indent + secExtra + (r.text:GetStringWidth() or 0))
+            if line.sub and line.sub ~= "" then
+                r.sub:SetWidth(0)
+                r.sub:SetText(line.sub)
+                naturalW = math.max(naturalW, indent + 8 + (r.sub:GetStringWidth() or 0))
+            end
+        end
+        local pad = 28 + (anyButton and 82 or anyX and 24 or 0)
+        frameW = math.min(math.max(naturalW + pad, TRACKER_MIN_W), TRACKER_AUTO_MAX_W)
+    end
+
+    local contentW = math.max(frameW - 18, 120)
+    tracker.content:SetWidth(contentW)
+    -- Keep a uniform right edge across every row so wrapped lines align cleanly.
+    local baseRightPad = (anyItem and 28) or (anyX and 22) or 4
+
+    local y = -5
+    for i, line in ipairs(out) do
+        local r = trackerRow(i)
+        local isSec = line.section and true or false
+        if isSec and i > 1 then y = y - 4 end
+
+        local indent = line.indent or 0
+        local txt = line.text or ""
+        if indent == 0 and txt:sub(1, 2) == "  " then
+            indent = 10
+            txt = txt:sub(3)
+        end
+        local leftX = isSec and (line.secCollapsible and 16 or 8) or (line.rail and 11 or (4 + indent))
+        local rightPad = isSec and (20 + (line.craft and 62 or 0) + (line.useItem and 26 or 0)) or (baseRightPad + (line.craft and 62 or 0))
+        local textW = math.max(contentW - leftX - rightPad, 80)
+        local topPad = isSec and 4 or 1
+
+        if FP.Theme and FP.Theme.ApplyHUDFont then
+            FP.Theme.ApplyHUDFont(r.text, isSec and "section" or "row")
+            FP.Theme.ApplyHUDFont(r.sub, "sub")
+        else
+            r.text:SetFontObject(isSec and "GameFontHighlight" or "GameFontHighlightSmall")
+        end
+        r.text:ClearAllPoints()
+        r.text:SetPoint("TOPLEFT", r.hit, "TOPLEFT", leftX, -topPad)
+        r.text:SetWidth(textW)
+        r.text:SetText(txt)
+        r.text:Show()
+
+        local h = math.max(r.text:GetStringHeight() or (isSec and 14 or 12), isSec and 14 or 12)
+        if line.sub and line.sub ~= "" then
+            local subLeft = isSec and leftX or (line.rail and (leftX + 2) or (leftX + 8))
+            local subW = math.max(contentW - subLeft - rightPad, 72)
+            r.sub:ClearAllPoints()
+            r.sub:SetPoint("TOPLEFT", r.hit, "TOPLEFT", subLeft, -(topPad + h + 2))
+            r.sub:SetWidth(subW)
+            r.sub:SetText(line.sub)
+            r.sub:Show()
+            h = h + 2 + math.max(r.sub:GetStringHeight() or 11, 11)
+        else
+            r.sub:Hide()
+        end
+        if isSec then
+            local hasProg = line.progMax and line.progMax > 0
+            h = math.max(h + topPad + (hasProg and 6 or 4), hasProg and 25 or 23)
+        elseif line.useItem then
+            h = math.max(h + 2, 24)
+        elseif line.remove or line.craft then
+            h = math.max(h + 2, 18)
+        else
+            h = h + 2
+        end
+
+        local hitW = isSec and contentW or math.max(contentW - rightPad, 84)
+        r.hit:ClearAllPoints()
+        r.hit:SetPoint("TOPLEFT", tracker.content, "TOPLEFT", 0, y)
+        r.hit:SetSize(hitW, h)
+        r.hit.onClick = line.onClick
+        r.hit.onRightClick = line.onRightClick
+        r.hit.secCollapsed = line.secCollapsed
+        r.hit.questID = line.questID
+        r.hit.tip = line.tip
+        r.hit.tipBody = line.tipBody
+        r.hit.itemID = line.itemID
+        r.hit:EnableMouse((line.onClick or line.onRightClick or isSec) and true or false)
+        r.hit:Show()
+
+        -- Section header band, collapse indicator & progress bar
+        if r.secBg then
+            if isSec then
+                if isMinimal then
+                    r.secBg:SetColorTexture(0.04, 0.06, 0.09, 0.24)
+                elseif isSolid then
+                    r.secBg:SetColorTexture(0.11, 0.16, 0.22, 0.94)
+                else
+                    r.secBg:SetColorTexture(0.11, 0.16, 0.22, 0.80)
+                end
+                r.secBg:Show()
+            else
+                r.secBg:Hide()
+            end
+        end
+        if r.secTop then r.secTop:SetShown(isSec and not isMinimal) end
+        if r.secAccent then r.secAccent:SetShown(isSec) end
+        if r.secChevron then
+            if isSec and line.secCollapsible then
+                r.secChevron:SetExpanded(not line.secCollapsed)
+                r.secChevron:Show()
+            else
+                r.secChevron:Hide()
+            end
+        end
+        if r.progBg and r.progFill then
+            if isSec and line.progMax and line.progMax > 0 then
+                local frac = math.max(0, math.min(1, (line.progCur or 0) / line.progMax))
+                local barW = math.max(contentW - 2, 1)
+                r.progBg:Show()
+                if frac > 0 then
+                    r.progFill:SetWidth(math.max(2, math.floor(barW * frac + 0.5)))
+                    r.progFill:Show()
+                else
+                    r.progFill:Hide()
+                end
+            else
+                r.progBg:Hide()
+                r.progFill:Hide()
+            end
+        end
+
+        -- Colored 2px left status rail
+        if r.rail then
+            local rc = (not isSec) and line.rail and RAIL_COLORS[line.rail]
+            if rc then
+                r.rail:SetColorTexture(rc[1], rc[2], rc[3], rc[4])
+                r.rail:Show()
+            else
+                r.rail:Hide()
+            end
+        end
+
+        if line.remove then
+            r.x:ClearAllPoints()
+            local xOff = isSec and -3 or (anyItem and -5 or -2)
+            local yOff = isSec and (y - math.floor((h - 16) / 2)) or y
+            r.x:SetPoint("TOPRIGHT", tracker.content, "TOPRIGHT", xOff, yOff)
+            r.x.fn, r.x.tip = line.remove, line.removeTip
+            r.x:SetAlpha(r.x._hover and 1 or 0.28)
+            r.x:Show()
+        else
+            r.x.fn = nil
+            r.x:Hide()
+        end
+        if line.craft then
+            r.btn:ClearAllPoints()
+            r.btn:SetFrameLevel(r.hit:GetFrameLevel() + 3)
+            r.btn:SetPoint("TOPRIGHT", tracker.content, "TOPRIGHT", line.remove and -22 or -2, isSec and (y - math.floor((h - 16) / 2)) or y)
+            r.btn:SetText(line.craft.text)
+            r.btn.fn, r.btn.tip = line.craft.fn, line.craft.tip
+            r.btn:Show()
+        else
+            r.btn.fn = nil
+            r.btn:Hide()
+        end
+        r._useItemID = line.useItem or nil
+        r._useIsSec = isSec
+        r._useXOff = (isSec and line.remove) and -22 or -2
+        y = y - h - (isSec and 5 or 4)
+    end
+    for i = #out + 1, #tracker.rows do
+        tracker.rows[i].hit:Hide()
+        tracker.rows[i].text:Hide()
+        tracker.rows[i].sub:Hide()
+        tracker.rows[i].btn:Hide()
+        tracker.rows[i].x:Hide()
+        tracker.rows[i]._useItemID = nil
+        if tracker.rows[i].secBg then tracker.rows[i].secBg:Hide() end
+        if tracker.rows[i].secTop then tracker.rows[i].secTop:Hide() end
+        if tracker.rows[i].secAccent then tracker.rows[i].secAccent:Hide() end
+        if tracker.rows[i].secMinus then tracker.rows[i].secMinus:Hide() end
+        if tracker.rows[i].secPlus then tracker.rows[i].secPlus:Hide() end
+        if tracker.rows[i].progBg then tracker.rows[i].progBg:Hide() end
+        if tracker.rows[i].progFill then tracker.rows[i].progFill:Hide() end
+        if tracker.rows[i].rail then tracker.rows[i].rail:Hide() end
+    end
+
+    local contentH = math.max(-y + 4, 1)
+    tracker._contentH = contentH
+    tracker.content:SetHeight(contentH)
+
+    if not tracker._resizing then
+        local frameH
+        if customSize and customSize[2] then
+            frameH = math.min(math.max(customSize[2], TRACKER_MIN_H), TRACKER_MAX_H)
+        else
+            frameH = math.min(math.max(contentH + TRACKER_HEADER_H + 16, TRACKER_MIN_H), TRACKER_AUTO_MAX_H)
+        end
+        tracker:SetSize(frameW, frameH)
+    end
+
+    tracker._layingOut = false
+    updateScrollbar()
+    syncItemButtons()
+end
+
+-- A Craft button for the tracker, only when your bags allow at least one craft.
+local function trackerCraft(profID, recipeID, crafts, name)
+    if crafts <= 0 or not C.IsLearned(profID, recipeID) then return nil end
+    local can = G.CraftCount(profID, recipeID, crafts)
+    if can <= 0 then return nil end
+    return { text = "Craft " .. can,
+             tip = string.format("Craft %d %s.\n|cff9d9d9dOpens the profession first if it isn't open; then click again.|r", can, name),
+             fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
+end
+
+---------------------------------------------------------------------------
+-- Zone Quest Tracker (Questie-tracker parity + smart cross-zone promotion)
+---------------------------------------------------------------------------
+local function formatNum(n)
+    local s = tostring(math.floor((n or 0) + 0.5))
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (out:gsub("^,", ""))
+end
+
+local function normZone(z)
+    if type(z) ~= "string" then return nil end
+    z = z:match("^%s*(.-)%s*$")
+    return z ~= "" and z:lower() or nil
+end
+
+local function currentZoneName()
+    local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
+    if z == "" and GetSubZoneText then z = GetSubZoneText() or "" end
+    return z ~= "" and z or nil
+end
+
+local function currentAreaAndPos()
+    local areaID = FP.Merchant and FP.Merchant.CurrentArea and FP.Merchant.CurrentArea() or nil
+    local px, py
+    if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local okM, uiMap = pcall(C_Map.GetBestMapForUnit, "player")
+        if okM and uiMap then
+            local okP, pos = pcall(C_Map.GetPlayerMapPosition, uiMap, "player")
+            if okP and pos and pos.GetXY then
+                local x, y = pos:GetXY()
+                local sec = issecretvalue and (issecretvalue(x) or issecretvalue(y))
+                if not sec and x and y and (x > 0 or y > 0) then px, py = x * 100, y * 100 end
+            end
+        end
+    end
+    return areaID, px, py
+end
+
+local function safeCall(fn, ...)
+    if not fn then return nil end
+    local ok, res = pcall(fn, ...)
+    return ok and res or nil
+end
+
+local areaNameCache = {}
+local function zoneNameForArea(areaID)
+    if not areaID then return nil end
+    local cached = areaNameCache[areaID]
+    if cached ~= nil then return cached ~= false and cached or nil end
+    local name
+    if FP.ZONES and FP.ZONES[areaID] and FP.ZONES[areaID][2] then
+        name = FP.ZONES[areaID][2]
+    elseif FP.Merchant and FP.Merchant.MapForArea and C_Map and C_Map.GetMapInfo then
+        local uiMap = FP.Merchant.MapForArea(areaID)
+        local info = uiMap and safeCall(C_Map.GetMapInfo, uiMap)
+        if info and info.name then name = info.name end
+    end
+    areaNameCache[areaID] = name or false
+    return name
+end
+
+local function pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, py)
+    if type(spawns) ~= "table" then return nil end
+    local best, bestScore, bestDist = nil, -1, math.huge
+    for areaID, pts in pairs(spawns) do
+        if type(pts) == "table" and #pts > 0 then
+            local zName = zoneNameForArea(areaID)
+            local zNorm = normZone(zName)
+            local inCur = (curAreaID and areaID == curAreaID) or (curZoneNorm and zNorm == curZoneNorm)
+            local inLog = (logZoneNorm and zNorm == logZoneNorm)
+            local score = inCur and 3 or (inLog and 2 or 1)
+            for _, pt in ipairs(pts) do
+                if type(pt) == "table" and pt[1] and pt[2] and pt[1] > 0 and pt[2] > 0 then
+                    local dist = 0
+                    if inCur and px and py then
+                        local dx, dy = pt[1] - px, pt[2] - py
+                        dist = dx * dx + dy * dy
+                    end
+                    if score > bestScore or (score == bestScore and dist < bestDist) then
+                        bestScore, bestDist = score, dist
+                        best = { areaID = areaID, x = pt[1], y = pt[2], zoneName = zName, inCurZone = inCur }
+                    end
+                    if not (inCur and px and py) then break end
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- Resolve a quest's turn-in NPC or active objective spawns via optional QuestieDB.
+-- Cached per (qid, isComplete, unfinishedKey) during the session to keep tracker updates instant.
+local questStaticCache = {}
+local function getQuestStaticDB(qid)
+    local cached = questStaticCache[qid]
+    if cached ~= nil then return cached ~= false and cached or nil end
+    local LDB = _G.LibQuestieDB
+    local Q = LDB and LDB.Quest
+    if not Q then questStaticCache[qid] = false; return nil end
+    local data = {}
+    if Q.finishedBy then
+        local ok, fb = pcall(Q.finishedBy, qid)
+        if ok and type(fb) == "table" then data.finishedBy = fb end
+    end
+    if Q.objectives then
+        local ok, objs = pcall(Q.objectives, qid)
+        if ok and type(objs) == "table" then data.objectives = objs end
+    end
+    if Q.objectivesText then
+        local ok, txt = pcall(Q.objectivesText, qid)
+        if ok and type(txt) == "table" and txt[1] then data.objectivesText = txt[1]
+        elseif ok and type(txt) == "string" and txt ~= "" then data.objectivesText = txt end
+    end
+    questStaticCache[qid] = data
+    return data
+end
+
+local function questNavInfo(qid, isComplete, liveObjs, curAreaID, curZoneNorm, logZoneNorm, px, py)
+    local data = getQuestStaticDB(qid)
+    if not data then return nil end
+    local LDB = _G.LibQuestieDB
+    local NPC = LDB and LDB.Npc
+    local OBJ = LDB and LDB.Object
+    local ITEM = LDB and LDB.Item
+
+    local best = nil
+    local function consider(spawns, label, kind)
+        local p = pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, py)
+        if not p then return end
+        if not best or (p.inCurZone and not best.inCurZone) then
+            p.label = label
+            p.kind = kind
+            best = p
+        end
+    end
+
+    if isComplete then
+        local fb = data.finishedBy
+        if fb then
+            if type(fb[1]) == "table" and NPC and NPC.spawns then
+                for _, npcID in ipairs(fb[1]) do
+                    local sp = safeCall(NPC.spawns, npcID)
+                    if sp then
+                        local nm = safeCall(NPC.name, npcID)
+                        consider(sp, nm or "Turn-in NPC", "Turn in")
+                        if best and best.inCurZone then return best end
+                    end
+                end
+            end
+            if type(fb[2]) == "table" and OBJ and OBJ.spawns then
+                for _, objID in ipairs(fb[2]) do
+                    local sp = safeCall(OBJ.spawns, objID)
+                    if sp then
+                        local nm = safeCall(OBJ.name, objID)
+                        consider(sp, nm or "Turn-in object", "Turn in")
+                        if best and best.inCurZone then return best end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    -- Build a lowercase lookup of finished objective texts so we skip completed objectives.
+    local finishedText = {}
+    for _, o in ipairs(liveObjs or {}) do
+        if o.finished and type(o.text) == "string" then
+            local base = o.text:gsub(":%s*%d+/%d+.*$", ""):gsub("%s+slain$", ""):lower()
+            finishedText[base] = true
+        end
+    end
+    local function isDoneLabel(lbl)
+        if type(lbl) ~= "string" then return false end
+        local k = lbl:gsub(":%s*%d+/%d+.*$", ""):gsub("%s+slain$", ""):lower()
+        return finishedText[k] == true
+    end
+
+    local qobjs = data.objectives
+    if not qobjs then return nil end
+
+    -- Creature objectives
+    if type(qobjs[1]) == "table" and NPC and NPC.spawns then
+        for _, entry in ipairs(qobjs[1]) do
+            local npcID = type(entry) == "table" and entry[1]
+            local lbl = type(entry) == "table" and entry[2]
+            if npcID and not isDoneLabel(lbl) then
+                local sp = safeCall(NPC.spawns, npcID)
+                if sp then
+                    local nm = safeCall(NPC.name, npcID)
+                    consider(sp, lbl or nm or "Objective", "Objective")
+                    if best and best.inCurZone then return best end
+                end
+            end
+        end
+    end
+    -- Object objectives
+    if type(qobjs[2]) == "table" and OBJ and OBJ.spawns then
+        for _, entry in ipairs(qobjs[2]) do
+            local objID = type(entry) == "table" and entry[1]
+            local lbl = type(entry) == "table" and entry[2]
+            if objID and not isDoneLabel(lbl) then
+                local sp = safeCall(OBJ.spawns, objID)
+                if sp then
+                    local nm = safeCall(OBJ.name, objID)
+                    consider(sp, lbl or nm or "Object", "Objective")
+                    if best and best.inCurZone then return best end
+                end
+            end
+        end
+    end
+    -- Item drop objectives
+    if type(qobjs[3]) == "table" and ITEM then
+        for _, entry in ipairs(qobjs[3]) do
+            local itemID = type(entry) == "table" and entry[1]
+            local lbl = type(entry) == "table" and entry[2]
+            if itemID and not isDoneLabel(lbl) then
+                local droppers = safeCall(ITEM.npcDrops, itemID)
+                if type(droppers) == "table" and NPC and NPC.spawns then
+                    for idx = 1, math.min(#droppers, 10) do
+                        local npcID = droppers[idx]
+                        local sp = safeCall(NPC.spawns, npcID)
+                        if sp then
+                            local nm = safeCall(NPC.name, npcID)
+                            consider(sp, lbl or nm or "Drop", "Objective")
+                            if best and best.inCurZone then return best end
+                        end
+                    end
+                end
+                local objs = safeCall(ITEM.objectDrops, itemID)
+                if type(objs) == "table" and OBJ and OBJ.spawns then
+                    for idx = 1, math.min(#objs, 6) do
+                        local objID = objs[idx]
+                        local sp = safeCall(OBJ.spawns, objID)
+                        if sp then
+                            local nm = safeCall(OBJ.name, objID)
+                            consider(sp, lbl or nm or "Object", "Objective")
+                            if best and best.inCurZone then return best end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    -- Kill-credit groups
+    if type(qobjs[5]) == "table" and NPC and NPC.spawns then
+        for _, entry in ipairs(qobjs[5]) do
+            local list = type(entry) == "table" and entry[1]
+            local lbl = type(entry) == "table" and entry[3]
+            if type(list) == "table" and not isDoneLabel(lbl) then
+                for idx = 1, math.min(#list, 8) do
+                    local npcID = list[idx]
+                    local sp = safeCall(NPC.spawns, npcID)
+                    if sp then
+                        local nm = safeCall(NPC.name, npcID)
+                        consider(sp, lbl or nm or "Objective", "Objective")
+                        if best and best.inCurZone then return best end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function questColorHex(level)
+    if level and level > 0 and GetQuestDifficultyColor then
+        local ok, c = pcall(GetQuestDifficultyColor, level)
+        if ok and c and c.r then
+            return string.format("|cff%02x%02x%02x",
+                math.floor(c.r * 255 + 0.5),
+                math.floor(c.g * 255 + 0.5),
+                math.floor(c.b * 255 + 0.5))
+        end
+    end
+    return "|cffffd200"
+end
+
+local function questTagSuffix(qid, suggestedGroup)
+    local tagID, tagName
+    -- Midnight 12.0 / Forever 1.60.1: C_QuestLog.GetQuestTagInfo returns a table { tagID, tagName, ... }.
+    if C_QuestLog and C_QuestLog.GetQuestTagInfo then
+        local ok, info = pcall(C_QuestLog.GetQuestTagInfo, qid)
+        if ok and type(info) == "table" then
+            tagID, tagName = info.tagID, info.tagName
+        end
+    end
+    if not tagID and not tagName and GetQuestTagInfo then
+        local ok, id, nm = pcall(GetQuestTagInfo, qid)
+        if ok then tagID, tagName = id, nm end
+    end
+    if tagID == 81 or tagName == "Dungeon" or tagName == "Heroic" then return "D" end
+    if tagID == 62 or tagName == "Raid" or tagName == "Raid (10)" or tagName == "Raid (25)" then return "R" end
+    if tagID == 41 or tagName == "PvP" then return "P" end
+    if tagID == 1 or tagName == "Group" or tagName == "Elite" then return "+" end
+    -- Fallback via QuestieDB questType (81 = Dungeon, 62 = Raid, 1 = Elite/Group, 41 = PvP).
+    local Q = _G.LibQuestieDB and _G.LibQuestieDB.Quest
+    if Q and Q.questType then
+        local ok, qt = pcall(Q.questType, qid)
+        if ok and type(qt) == "number" then
+            if qt == 81 then return "D" end
+            if qt == 62 then return "R" end
+            if qt == 41 then return "P" end
+            if qt == 1 then return "+" end
+        end
+    end
+    if suggestedGroup and suggestedGroup > 0 then return "+" end
+    return ""
+end
+
+openQuestInLog = function(logIdx, qid)
+    -- WoW: Forever 1.60.1 (Midnight 12.0): QuestMapFrame_OpenToQuestDetails mutates WorldMapFrame
+    -- from addon code and triggers "Interface action failed because of an AddOn" taint.
+    -- Instead, select the quest and let the native C++ client open the map/quest log via C_Map.OpenWorldMap!
+    if C_Map and C_Map.OpenWorldMap then
+        if InCombatLockdown and InCombatLockdown() then
+            FP:Print("Can't open Quest Log while in combat. Press L to open it manually.")
+            return
+        end
+        if qid and C_QuestLog and C_QuestLog.SetSelectedQuest then
+            pcall(C_QuestLog.SetSelectedQuest, qid)
+        end
+        local uiMapId
+        if qid and GetQuestUiMapID then
+            local ok, m = pcall(GetQuestUiMapID, qid)
+            if ok and m and m ~= 0 then uiMapId = m end
+        end
+        if not uiMapId and qid and C_QuestLog and C_QuestLog.GetNextWaypoint then
+            local ok, m = pcall(C_QuestLog.GetNextWaypoint, qid)
+            if ok and m and m ~= 0 then uiMapId = m end
+        end
+        if not uiMapId and C_Map.GetBestMapForUnit then
+            local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
+            if ok and m and m ~= 0 then uiMapId = m end
+        end
+        if uiMapId then
+            pcall(C_Map.OpenWorldMap, uiMapId)
+            return
+        end
+    end
+    if QuestLog_OpenToQuest and logIdx then
+        pcall(QuestLog_OpenToQuest, logIdx)
+        return
+    end
+    if QuestLogFrame then
+        if ShowUIPanel then pcall(ShowUIPanel, QuestLogFrame) else QuestLogFrame:Show() end
+        if SelectQuestLogEntry and logIdx then pcall(SelectQuestLogEntry, logIdx) end
+        if QuestLog_Update then pcall(QuestLog_Update) end
+        if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
+    elseif ToggleQuestLog then
+        pcall(ToggleQuestLog)
+    end
+end
+
+StaticPopupDialogs["EZGG_ABANDON_QUEST"] = {
+    text = "Abandon \"%s\"?\n|cff9d9d9dAny progress on this quest will be lost.|r",
+    button1 = YES or "Yes",
+    button2 = NO or "No",
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+    OnAccept = function(_, data)
+        if not data then return end
+        if C_QuestLog and C_QuestLog.SetSelectedQuest and C_QuestLog.SetAbandonQuest and C_QuestLog.AbandonQuest then
+            pcall(C_QuestLog.SetSelectedQuest, data.id)
+            pcall(C_QuestLog.SetAbandonQuest)
+            pcall(C_QuestLog.AbandonQuest)
+        elseif SelectQuestLogEntry and SetAbandonQuest and AbandonQuest and data.logIdx then
+            pcall(SelectQuestLogEntry, data.logIdx)
+            pcall(SetAbandonQuest)
+            pcall(AbandonQuest)
+        end
+        FP:Schedule("goals", 0.3, G.Update)
+    end,
+}
+
+linkQuestInChat = function(qid, title)
+    local link = GetQuestLink and select(2, pcall(GetQuestLink, qid))
+    if not link then link = "[" .. (title or ("Quest " .. tostring(qid))) .. "]" end
+    if ChatEdit_InsertLink then
+        if not ChatEdit_InsertLink(link) and ChatFrame_OpenChat then
+            ChatFrame_OpenChat(link)
+        end
+    end
+end
+
+local function specialItemForLogIdx(logIdx)
+    if not (logIdx and logIdx > 0 and GetQuestLogSpecialItemInfo) then return nil end
+    local ok, link = pcall(GetQuestLogSpecialItemInfo, logIdx)
+    if ok and type(link) == "string" then
+        local itemID = tonumber(link:match("item:(%d+)"))
+        if itemID then
+            local cnt = (C_Item and C_Item.GetItemCount and select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))
+                or (GetItemCount and GetItemCount(itemID, false)) or 0
+            if cnt > 0 then return itemID end
+        end
+    end
+    return nil
+end
+
+local function showQuestContextMenu(q, nav, anchor)
+    if not (FP.UI and FP.UI.PickList) then return end
+    local entries = {}
+    if nav and nav.areaID and nav.x and nav.y then
+        entries[#entries + 1] = {
+            text = string.format("|cff33f29eSet arrow:|r %s (%s)", nav.label or nav.kind or "Target", nav.zoneName or ""),
+            value = function()
+                if FP.Trade and FP.Trade.Waypoint then
+                    FP.Trade.Waypoint(q.title, nav.label or nav.kind or "", nav.areaID, nav.x, nav.y, nav.zoneName)
+                else
+                    FP:Print(string.format("%s — %s (%s %.1f, %.1f)", q.title, nav.label or "", nav.zoneName or "", nav.x, nav.y))
+                end
+            end,
+        }
+    end
+    entries[#entries + 1] = {
+        text = "Open in Quest Log",
+        value = function() openQuestInLog(q.logIdx, q.id) end,
+    }
+    entries[#entries + 1] = {
+        text = "Link in chat",
+        value = function() linkQuestInChat(q.id, q.title) end,
+    }
+    local pushable = false
+    if C_QuestLog and C_QuestLog.IsPushableQuest then
+        local ok, p = pcall(C_QuestLog.IsPushableQuest, q.id)
+        pushable = ok and p and true or false
+    end
+    if pushable and ((IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid())) then
+        entries[#entries + 1] = {
+            text = "Share quest with party",
+            value = function()
+                if C_QuestLog and C_QuestLog.SetSelectedQuest and QuestLogPushQuest then
+                    pcall(C_QuestLog.SetSelectedQuest, q.id)
+                    pcall(QuestLogPushQuest)
+                elseif SelectQuestLogEntry and QuestLogPushQuest and q.logIdx then
+                    pcall(SelectQuestLogEntry, q.logIdx)
+                    pcall(QuestLogPushQuest)
+                end
+            end,
+        }
+    end
+    entries[#entries + 1] = { divider = true }
+    entries[#entries + 1] = {
+        text = "Hide from tracker",
+        value = function()
+            FP.db.tracker = FP.db.tracker or {}
+            FP.db.tracker.hiddenQuests = FP.db.tracker.hiddenQuests or {}
+            FP.db.tracker.hiddenQuests[q.id] = true
+            G.Update()
+        end,
+    }
+    entries[#entries + 1] = {
+        text = "|cffff6b6bAbandon quest...|r",
+        value = function()
+            if StaticPopup_Show then
+                StaticPopup_Show("EZGG_ABANDON_QUEST", q.title or "", nil, { id = q.id, logIdx = q.logIdx })
+            end
+        end,
+    }
+    FP.UI.PickList(anchor or tracker, entries, function(fn) fn() end)
+end
+
+local function buildZoneQuestRows(showQItems)
+    local rows = {}
+    if not zoneQuestsEnabled() then return rows end
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return rows end
+
+    local okN, numEntries = pcall(QL.GetNumQuestLogEntries)
+    if not okN or not numEntries or numEntries <= 0 then return rows end
+
+    -- Smart de-dup: skip main quests already shown in tracked Dungeon / Attunement sections,
+    -- while keeping active open-world Dungeon prereqs in their Zone section with a "[Dungeon pre]" badge.
+    local dgMain, dgPre = {}, {}
+    if FP.Dungeons and FP.Dungeons.TrackedQuestRoles then dgMain, dgPre = FP.Dungeons.TrackedQuestRoles() end
+    local attMain = {}
+    if FP.Attune and FP.Attune.TrackedQuestRoles then attMain = FP.Attune.TrackedQuestRoles() end
+    local hiddenQ = FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests or {}
+
+    local curZone = currentZoneName()
+    local curZoneNorm = normZone(curZone)
+    local curAreaID, px, py = currentAreaAndPos()
+
+    local groups, groupOrder = {}, {}
+    local function ensureGroup(zName, isCur)
+        local key = normZone(zName) or "other"
+        local g = groups[key]
+        if not g then
+            g = { name = zName or "Other Quests", key = key, isCur = isCur and true or false, order = #groupOrder + 1, quests = {}, ready = 0, xpTotal = 0 }
+            groups[key] = g
+            groupOrder[#groupOrder + 1] = g
+        elseif isCur then
+            g.isCur = true
+        end
+        return g
+    end
+
+    local headerZone = "Quests"
+    for i = 1, numEntries do
+        local okI, info = pcall(QL.GetInfo, i)
+        if okI and info then
+            if info.isHeader then
+                if info.title and info.title ~= "" then headerZone = info.title end
+            elseif not info.isHidden and info.questID and info.questID > 0 then
+                local qid = info.questID
+                if not dgMain[qid] and not attMain[qid] and not hiddenQ[qid] then
+                    local isComplete = safeCall(QL.IsComplete, qid) and true or false
+                    local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
+                    local objs = safeCall(QL.GetQuestObjectives, qid)
+                    objs = type(objs) == "table" and objs or {}
+                    local xp = 0
+                    if GetQuestLogRewardXP then
+                        local okX, val = pcall(GetQuestLogRewardXP, qid)
+                        if okX and type(val) == "number" and val > 0 then xp = val end
+                    end
+                    if xp == 0 and FP.Dungeons and FP.Dungeons.QuestXP then
+                        xp = FP.Dungeons.QuestXP(qid) or 0
+                    end
+
+                    local logZone = headerZone
+                    local logZoneNorm = normZone(logZone)
+                    local nav = questNavInfo(qid, isComplete, objs, curAreaID, curZoneNorm, logZoneNorm, px, py)
+
+                    -- Smart destination grouping:
+                    -- When Group by Destination Zone is ON (default), file every quest under the zone
+                    -- of its current objective (or turn-in NPC once complete), so a Tanaris quest
+                    -- sending you to Winterspring shows right under Winterspring before you even fly!
+                    local inCurByLog = (curZoneNorm ~= nil and logZoneNorm == curZoneNorm)
+                    local inCurByNav = nav and nav.inCurZone and true or false
+                    local inCurByText = false
+                    if not inCurByLog and not inCurByNav and curZoneNorm and #curZoneNorm >= 4 then
+                        for _, o in ipairs(objs) do
+                            if not o.finished and type(o.text) == "string" and o.text:lower():find(curZoneNorm, 1, true) then
+                                inCurByText = true
+                                break
+                            end
+                        end
+                    end
+                    local byDest = groupByDestEnabled()
+                    local groupName, promoted, isCurGroup
+                    if byDest and nav and nav.zoneName and nav.zoneName ~= "" then
+                        local destNorm = normZone(nav.zoneName)
+                        groupName = nav.zoneName
+                        promoted = (destNorm ~= logZoneNorm)
+                        isCurGroup = (curZoneNorm ~= nil and destNorm == curZoneNorm)
+                    else
+                        promoted = (not inCurByLog) and (inCurByNav or inCurByText) and (curZone ~= nil)
+                        groupName = promoted and curZone or logZone
+                        isCurGroup = inCurByLog or promoted
+                    end
+
+                    local g = ensureGroup(groupName, isCurGroup)
+                    if isComplete then g.ready = g.ready + 1 end
+                    g.xpTotal = g.xpTotal + xp
+                    g.quests[#g.quests + 1] = {
+                        id = qid,
+                        logIdx = i,
+                        title = info.title or ("Quest " .. qid),
+                        level = info.level or 0,
+                        suggestedGroup = info.suggestedGroup or 0,
+                        isComplete = isComplete,
+                        isFailed = isFailed,
+                        objs = objs,
+                        xp = xp,
+                        logZone = logZone,
+                        promoted = promoted,
+                        prereqOf = dgPre[qid],
+                        nav = nav,
+                        useItem = showQItems and specialItemForLogIdx(i) or nil,
+                    }
+                end
+            end
+        end
+    end
+
+    if #groupOrder == 0 then return rows end
+
+    -- Float the player's current zone to the very top; sort remaining destination zones alphabetically when grouping by destination.
+    local byDestSort = groupByDestEnabled()
+    table.sort(groupOrder, function(a, b)
+        if a.isCur ~= b.isCur then return a.isCur end
+        if byDestSort then return (a.name or "") < (b.name or "") end
+        return a.order < b.order
+    end)
+
+    local maxXP = (UnitXPMax and UnitXPMax("player")) or 0
+    for _, g in ipairs(groupOrder) do
+        -- Sort quests inside each zone: ready to turn in first, then level ascending.
+        table.sort(g.quests, function(a, b)
+            if a.isComplete ~= b.isComplete then return a.isComplete end
+            if a.level ~= b.level then return a.level < b.level end
+            return a.title < b.title
+        end)
+
+        local total = #g.quests
+        local countStr = g.ready > 0
+            and string.format("|cff33f29e%d|r/%d ready", g.ready, total)
+            or string.format("%d active", total)
+        local hereTag = g.isCur and "  |cff6e7888· here|r" or ""
+        local secKey = "zone:" .. g.name
+        local tipLines = {
+            string.format("%d active quest%s (%d ready to turn in).", total, total == 1 and "" or "s", g.ready),
+        }
+        if byDestSort then
+            tipLines[#tipLines + 1] = "|cff4de6c8Grouped by destination zone:|r shows quests whose current step or turn-in is in " .. g.name .. " (toggle in ≡ menu -> Quests)."
+        else
+            tipLines[#tipLines + 1] = "|cff9aa4b4Grouped by Quest Log zone.|r Enable 'Group by destination zone' in ≡ menu -> Quests to group by where your next step is."
+        end
+        if g.xpTotal > 0 then
+            local pct = maxXP > 0 and string.format(" (%.0f%% of lvl)", (g.xpTotal / maxXP) * 100) or ""
+            tipLines[#tipLines + 1] = "Zone quest XP: |cffb48eff" .. formatNum(g.xpTotal) .. " XP" .. pct .. "|r"
+        end
+        tipLines[#tipLines + 1] = "|cff8a909eLeft-click: expand/collapse  ·  Right-click: open Quest Log.|r"
+
+        local grpRef = g
+        local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
+            and (FP.Theme.IconTag(FP.Theme.ICON.ZONE, 12) .. " ") or ""
+        rows[#rows + 1] = {
+            text = string.format("%s|cff33f29e%s|r  |cff9aa4b4%s|r%s", zIcon, g.name, countStr, hereTag),
+            section = true,
+            secKey = secKey,
+            secIsZone = true,
+            secIsCurZone = g.isCur,
+            progCur = g.ready,
+            progMax = total,
+            tip = g.name .. " quests",
+            tipBody = table.concat(tipLines, "\n"),
+            onClick = function()
+                openQuestInLog(grpRef.quests[1] and grpRef.quests[1].logIdx, grpRef.quests[1] and grpRef.quests[1].id)
+            end,
+        }
+
+        for _, q in ipairs(g.quests) do
+            local tag = questTagSuffix(q.id, q.suggestedGroup)
+            local lvlBadge = q.level > 0 and string.format("%s[%d%s]|r ", questColorHex(q.level), q.level, tag) or ""
+            local failBadge = q.isFailed and "|cffff4d4d[FAILED]|r " or ""
+            local donePip = (q.isComplete and not q.isFailed and FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
+                and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_TURN, 12) .. " ") or ""
+            local titleStr = q.isFailed and ("|cffff6b6b" .. q.title .. "|r")
+                or (q.isComplete and ("|cff33f29e" .. q.title .. "|r") or ("|cffffd200" .. q.title .. "|r"))
+            local preBadge = q.prereqOf and (" |cff9d85d6[" .. q.prereqOf .. " pre]|r") or ""
+            local xpShort = FP.ShortXP and FP.ShortXP(q.xp)
+            local xpBadge = xpShort and (" |cff8892a8" .. xpShort .. "|r") or ""
+
+            local subParts = {}
+            if q.isFailed then
+                subParts[#subParts + 1] = "|cffff6b6bQuest failed — abandon & retake|r"
+            elseif q.isComplete then
+                if q.nav and q.nav.label then
+                    local whereWord = q.nav.inCurZone and "Turn in here" or "Turn in"
+                    local zBit = (not q.nav.inCurZone and q.nav.zoneName) and (" · |cffe5a95c" .. q.nav.zoneName .. "|r") or ""
+                    subParts[#subParts + 1] = string.format("|cff33f29e%s:|r |cffdce3ee%s|r%s", whereWord, q.nav.label, zBit)
+                else
+                    subParts[#subParts + 1] = "|cff33f29eQuest Complete!|r"
+                end
+            else
+                for _, o in ipairs(q.objs) do
+                    local line = FP.FormatObjective and FP.FormatObjective(o)
+                    if line then subParts[#subParts + 1] = line end
+                end
+                if #subParts == 0 then
+                    local dbQ = getQuestStaticDB(q.id)
+                    if dbQ and dbQ.objectivesText and dbQ.objectivesText ~= "" then
+                        subParts[#subParts + 1] = "|cffdce3ee" .. dbQ.objectivesText .. "|r"
+                    end
+                end
+                if q.nav and q.nav.zoneName and not q.nav.inCurZone and normZone(q.nav.zoneName) ~= normZone(g.name) then
+                    subParts[#subParts + 1] = "|cffe5a95c-> " .. q.nav.zoneName .. "|r"
+                end
+            end
+            if q.promoted then
+                subParts[#subParts + 1] = "|cff6bb0ff(from " .. q.logZone .. ")|r"
+            end
+
+            local tipBodyParts = {}
+            if q.prereqOf then
+                tipBodyParts[#tipBodyParts + 1] = "|cffb894ffPrerequisite for " .. q.prereqOf .. " dungeon quests.|r"
+            end
+            if q.promoted then
+                local whyHere = q.isComplete and "your turn-in NPC is in " or "your current objective is in "
+                tipBodyParts[#tipBodyParts + 1] = "|cff6bb0ffOrigin:|r " .. q.logZone .. " (Quest Log)"
+                tipBodyParts[#tipBodyParts + 1] = "|cff33f29eShown under " .. g.name .. "|r because " .. whyHere .. g.name .. " (toggle in ≡ menu -> Group by destination zone)."
+            end
+            if q.xp > 0 then
+                tipBodyParts[#tipBodyParts + 1] = "Reward XP: |cffb48eff" .. formatNum(q.xp) .. " XP|r"
+            end
+            if q.nav and q.nav.areaID and q.nav.x and q.nav.y then
+                tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
+                    q.nav.kind or "Target", q.nav.label or "", q.nav.zoneName or "", q.nav.x, q.nav.y)
+                tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
+            else
+                tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: open Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
+            end
+
+            local qRef, navRef = q, q.nav
+            rows[#rows + 1] = {
+                text = failBadge .. donePip .. lvlBadge .. titleStr .. preBadge .. xpBadge,
+                sub = #subParts > 0 and table.concat(subParts, "\n") or nil,
+                indent = 8,
+                questID = q.id,
+                rail = q.isFailed and "failed" or (q.isComplete and "done" or (q.prereqOf and "prereq" or "active")),
+                useItem = q.useItem,
+                tip = q.title,
+                tipBody = table.concat(tipBodyParts, "\n"),
+                onClick = function()
+                    if IsShiftKeyDown and IsShiftKeyDown() then
+                        linkQuestInChat(qRef.id, qRef.title)
+                    elseif IsControlKeyDown and IsControlKeyDown() then
+                        openQuestInLog(qRef.logIdx, qRef.id)
+                    elseif navRef and navRef.areaID and navRef.x and navRef.y and FP.Trade and FP.Trade.Waypoint then
+                        FP.Trade.Waypoint(qRef.title, navRef.label or navRef.kind or "", navRef.areaID, navRef.x, navRef.y, navRef.zoneName)
+                    else
+                        openQuestInLog(qRef.logIdx, qRef.id)
+                    end
+                end,
+                onRightClick = function(anchor) showQuestContextMenu(qRef, navRef, anchor) end,
+            }
+        end
+    end
+    return rows
+end
+
+function G.ApplyStyle()
+    if tracker and tracker._out and layoutTracker then
+        layoutTracker()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Party Quest Sync (FP.PartySync)
+-- Syncs active quest progress across party/raid members using EZGG
+-- over WoW's lightweight addon channel ("EZGGQSync"). Surfaces on the HUD tracker,
+-- mob tooltips, and /ezgg dungeons (with 1-click Share missing quests).
+---------------------------------------------------------------------------
+local PS = {}
+FP.PartySync = PS
+
+local SYNC_PREFIX = "EZGGQSync"
+local peers = {}        -- [shortName] = { quests = { [qid] = { complete = bool, objs = { {cur,req}, ... } } }, seenAt = t }
+local lastSent = {}     -- [qid] = encoded string last broadcast
+local lastFullAt = 0
+local lastReqAt = 0
+local lastRosterSize = 0
+
+local function syncEnabled()
+    return not (FP.db and FP.db.partySync == false)
+end
+
+local function shortName(name)
+    if type(name) ~= "string" then return nil end
+    local s = name:match("^([^%-]+)") or name
+    return s ~= "" and s or nil
+end
+
+local function myShortName()
+    return UnitName and shortName(UnitName("player")) or nil
+end
+
+local function syncChannel()
+    if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        return "INSTANCE_CHAT"
+    elseif IsInRaid and IsInRaid() then
+        return "RAID"
+    elseif IsInGroup and IsInGroup() then
+        return "PARTY"
+    end
+    return nil
+end
+
+local function sendSync(msg)
+    if not (syncEnabled() and msg and C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false end
+    local ch = syncChannel()
+    if not ch then return false end
+    pcall(C_ChatInfo.SendAddonMessage, SYNC_PREFIX, msg, ch)
+    return true
+end
+
+local function rosterSet()
+    local set, count = {}, 0
+    local inRaid = IsInRaid and IsInRaid()
+    local prefix = inRaid and "raid" or "party"
+    local limit = inRaid and 40 or 4
+    if UnitExists and UnitName then
+        for i = 1, limit do
+            local u = prefix .. i
+            if UnitExists(u) then
+                local nm = shortName(UnitName(u))
+                if nm then
+                    set[nm] = u
+                    count = count + 1
+                end
+            end
+        end
+    end
+    return set, count
+end
+
+local function peerColorHex(name)
+    local set = rosterSet()
+    local u = set[name]
+    if u and UnitClass and RAID_CLASS_COLORS then
+        local _, cls = UnitClass(u)
+        local c = cls and RAID_CLASS_COLORS[cls]
+        if c and c.r then
+            return string.format("|cff%02x%02x%02x",
+                math.floor(c.r * 255 + 0.5),
+                math.floor(c.g * 255 + 0.5),
+                math.floor(c.b * 255 + 0.5))
+        end
+    end
+    return "|cffa8d4ff"
+end
+
+local function encodeQuest(qid, st)
+    local parts = {}
+    for _, o in ipairs(st.objs or {}) do
+        parts[#parts + 1] = string.format("%d/%d", o[1] or 0, o[2] or 0)
+    end
+    return string.format("%d=%d:%s", qid, st.complete and 1 or 0, table.concat(parts, ","))
+end
+
+local function decodeQuest(token)
+    local qidStr, doneStr, objStr = token:match("^(%d+)=(%d):(.*)$")
+    local qid = tonumber(qidStr)
+    if not qid then return nil end
+    local objs = {}
+    if objStr and objStr ~= "" then
+        for c, r in objStr:gmatch("(%d+)/(%d+)") do
+            objs[#objs + 1] = { tonumber(c) or 0, tonumber(r) or 0 }
+        end
+    end
+    return qid, { complete = (doneStr == "1"), objs = objs }
+end
+
+local function scanMyQuests()
+    local out = {}
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return out end
+    local n = safeCall(QL.GetNumQuestLogEntries) or 0
+    for i = 1, n do
+        local info = safeCall(QL.GetInfo, i)
+        local qid = info and not info.isHeader and not info.isHidden and info.questID
+        if qid and qid > 0 then
+            local comp = safeCall(QL.IsComplete, qid) and true or false
+            local rawObjs = safeCall(QL.GetQuestObjectives, qid)
+            local objs = {}
+            for _, o in ipairs(type(rawObjs) == "table" and rawObjs or {}) do
+                local req = o.numRequired or 0
+                local cur = o.numFulfilled or (o.finished and math.max(req, 1) or 0)
+                if req > 0 or o.finished then
+                    objs[#objs + 1] = { cur, req > 0 and req or 1 }
+                end
+            end
+            out[qid] = { complete = comp, objs = objs }
+        end
+    end
+    return out
+end
+
+function PS.BroadcastFull(force)
+    if not syncEnabled() or not syncChannel() then return end
+    local now = GetTime and GetTime() or 0
+    if not force and (now - lastFullAt) < 8 then return end
+    lastFullAt = now
+    local mine = scanMyQuests()
+    local tokens = {}
+    lastSent = {}
+    for qid, st in pairs(mine) do
+        local enc = encodeQuest(qid, st)
+        lastSent[qid] = enc
+        tokens[#tokens + 1] = enc
+    end
+    table.sort(tokens)
+    -- Pack into <= 220-byte chunks to stay comfortably inside WoW's 255-byte addon message cap.
+    local chunks, cur = {}, ""
+    for _, tok in ipairs(tokens) do
+        local sep = (cur == "") and "" or ";"
+        if #cur + #sep + #tok > 215 then
+            chunks[#chunks + 1] = cur
+            cur = tok
+        else
+            cur = cur .. sep .. tok
+        end
+    end
+    if cur ~= "" or #chunks == 0 then chunks[#chunks + 1] = cur end
+    local tot = #chunks
+    for idx, body in ipairs(chunks) do
+        sendSync(string.format("B:%d/%d:%s", idx, tot, body))
+    end
+end
+
+function PS.BroadcastDiff()
+    if not syncEnabled() or not syncChannel() then return end
+    local mine = scanMyQuests()
+    for qid, st in pairs(mine) do
+        local enc = encodeQuest(qid, st)
+        if lastSent[qid] ~= enc then
+            lastSent[qid] = enc
+            sendSync("Q:" .. enc)
+        end
+    end
+    for qid in pairs(lastSent) do
+        if not mine[qid] then
+            lastSent[qid] = nil
+            sendSync("R:" .. tostring(qid))
+        end
+    end
+end
+
+function PS.RequestSync(verbose)
+    if not syncEnabled() then
+        if verbose then FP:Print("Party quest sync is off (turn it on in /ezgg options).") end
+        return
+    end
+    if not syncChannel() then
+        if verbose then FP:Print("Party quest sync: join a party or raid to sync quest progress with teammates running EZGG.") end
+        return
+    end
+    local now = GetTime and GetTime() or 0
+    if verbose or (now - lastReqAt) >= 8 then
+        lastReqAt = now
+        sendSync("REQ")
+        PS.BroadcastFull(true)
+    end
+    if verbose then
+        local n = PS.PeerCount()
+        FP:Print(string.format("Synced quests with party (%d teammate%s running EZGG seen so far).", n, n == 1 and "" or "s"))
+    end
+end
+
+-- Handle incoming EZGGQSync addon messages (also callable directly by offline unit tests).
+function PS.OnMessage(msg, sender)
+    if not syncEnabled() or type(msg) ~= "string" then return end
+    local who = shortName(sender)
+    local me = myShortName()
+    if not who or (me and who == me) then return end
+    if msg == "REQ" then
+        FP:Schedule("ps_reply", 0.6, function() PS.BroadcastFull(false) end)
+        return
+    end
+    local now = GetTime and GetTime() or 0
+    local changed = false
+    if msg:sub(1, 2) == "B:" then
+        local idxStr, _, body = msg:match("^B:(%d+)/(%d+):(.*)$")
+        local idx = tonumber(idxStr)
+        if idx then
+            local p = peers[who]
+            if not p or idx == 1 then
+                p = { quests = {}, seenAt = now }
+                peers[who] = p
+            else
+                p.seenAt = now
+            end
+            if body and body ~= "" then
+                for tok in body:gmatch("[^;]+") do
+                    local qid, st = decodeQuest(tok)
+                    if qid and st then p.quests[qid] = st end
+                end
+            end
+            changed = true
+        end
+    elseif msg:sub(1, 2) == "Q:" then
+        local qid, st = decodeQuest(msg:sub(3))
+        if qid and st then
+            peers[who] = peers[who] or { quests = {}, seenAt = now }
+            peers[who].quests[qid] = st
+            peers[who].seenAt = now
+            changed = true
+        end
+    elseif msg:sub(1, 2) == "R:" then
+        local qid = tonumber(msg:sub(3))
+        if qid and peers[who] and peers[who].quests then
+            peers[who].quests[qid] = nil
+            peers[who].seenAt = now
+            changed = true
+        end
+    end
+    if changed then
+        FP:Schedule("ps_ui", 0.25, function()
+            G.Update()
+            if FP.Dungeons and FP.Dungeons.Update then FP.Dungeons.Update() end
+        end)
+    end
+end
+
+function PS.Peers() return peers end
+
+function PS.PeerCount()
+    local n = 0
+    for _ in pairs(peers) do n = n + 1 end
+    return n
+end
+
+local function summarizePeerQuest(st)
+    if st.complete then return "|cff33f29eDone|r", true end
+    local objs = st.objs or {}
+    if #objs == 0 then return "|cffffd200In log|r", false end
+    local unfinished, totalDone = {}, 0
+    for _, o in ipairs(objs) do
+        local cur, req = o[1] or 0, o[2] or 1
+        if cur >= req then
+            totalDone = totalDone + 1
+        else
+            unfinished[#unfinished + 1] = string.format("%d/%d", cur, req)
+        end
+    end
+    if #unfinished == 0 then return "|cff33f29eDone|r", true end
+    if #unfinished == 1 then return "|cffffffff" .. unfinished[1] .. "|r", false end
+    return string.format("|cffffffff%d/%d obj|r", totalDone, #objs), false
+end
+
+-- Returns sorted array of synced party members who have quest `qid` in their log.
+function PS.ForQuest(qid)
+    if not (syncEnabled() and qid) then return nil end
+    local out = {}
+    for who, p in pairs(peers) do
+        local st = p.quests and p.quests[qid]
+        if st then
+            local sum, isDone = summarizePeerQuest(st)
+            out[#out + 1] = {
+                name = who,
+                color = peerColorHex(who),
+                complete = isDone,
+                objs = st.objs,
+                summary = sum,
+            }
+        end
+    end
+    if #out == 0 then return nil end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+-- Compact single-line party summary for Tracker rows & mob tooltips.
+function PS.FormatPartyLine(qid)
+    local list = PS.ForQuest(qid)
+    if not list then return nil end
+    local parts, allDone = {}, true
+    for _, m in ipairs(list) do
+        if not m.complete then allDone = false end
+        parts[#parts + 1] = string.format("%s%s|r %s", m.color, m.name, m.summary)
+    end
+    local hdr = allDone and "|cff33f29eParty:|r " or "|cff6bb0ffParty:|r "
+    return hdr .. table.concat(parts, " |cff586070·|r ")
+end
+
+-- For a dungeon quest ID: returns { have = { "Bob", ... }, missing = { "Alice", ... } } among synced peers.
+function PS.QuestPresence(qid)
+    if not (syncEnabled() and qid) or PS.PeerCount() == 0 then return nil end
+    local have, missing = {}, {}
+    for who, p in pairs(peers) do
+        if p.quests and p.quests[qid] then
+            have[#have + 1] = peerColorHex(who) .. who .. "|r"
+        else
+            missing[#missing + 1] = peerColorHex(who) .. who .. "|r"
+        end
+    end
+    table.sort(have); table.sort(missing)
+    return { have = have, missing = missing }
+end
+
+-- Share all shareable quests from dungeon `dg` that you have in your log and at least one synced peer lacks
+-- (or all shareable quests from `dg` if no peers are running EZGG sync).
+function PS.ShareMissing(dg)
+    if not syncChannel() then
+        FP:Print("Join a party or raid first to share dungeon quests.")
+        return 0
+    end
+    if not (dg and dg.quests and C_QuestLog and QuestLogPushQuest) then return 0 end
+    local peerN = PS.PeerCount()
+    local mine = scanMyQuests()
+    local toShare, seen = {}, {}
+    local function consider(qid, title)
+        if not qid or seen[qid] or not mine[qid] then return end
+        seen[qid] = true
+        local pushable = safeCall(C_QuestLog.IsPushableQuest, qid)
+        if not pushable then return end
+        if peerN > 0 then
+            local anyMissing = false
+            for _, p in pairs(peers) do
+                if not (p.quests and p.quests[qid]) then anyMissing = true; break end
+            end
+            if not anyMissing then return end
+        end
+        toShare[#toShare + 1] = { id = qid, title = title or ("Quest " .. qid) }
+    end
+    for _, q in ipairs(dg.quests) do
+        consider(q.id, q.title)
+        if q.prereqs then
+            for _, st in ipairs(q.prereqs) do consider(st.id, st.title) end
+        end
+    end
+    if #toShare == 0 then
+        FP:Print(peerN > 0
+            and ("Everyone synced in your party already has your shareable " .. dg.name .. " quests!")
+            or ("No shareable " .. dg.name .. " quests in your quest log right now."))
+        return 0
+    end
+    local names = {}
+    for idx, q in ipairs(toShare) do
+        names[#names + 1] = q.title
+        local qid = q.id
+        local doShare = function()
+            if C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, qid) end
+            pcall(QuestLogPushQuest)
+        end
+        if idx == 1 or not (C_Timer and C_Timer.After) then
+            doShare()
+        else
+            C_Timer.After((idx - 1) * 0.35, doShare)
+        end
+    end
+    FP:Print(string.format("Sharing %d %s quest%s with party: %s.",
+        #toShare, dg.name, #toShare == 1 and "" or "s", table.concat(names, ", ")))
+    return #toShare
+end
+
+local function onRosterUpdate()
+    if not syncChannel() then
+        local had = next(peers) ~= nil
+        peers, lastSent, lastRosterSize = {}, {}, 0
+        if had then
+            G.Update()
+            if FP.Dungeons and FP.Dungeons.Update then FP.Dungeons.Update() end
+        end
+        return
+    end
+    local active, count = rosterSet()
+    local pruned = false
+    for who in pairs(peers) do
+        if not active[who] then peers[who] = nil; pruned = true end
+    end
+    if count > lastRosterSize then
+        FP:Schedule("ps_join", 2.0, function() PS.RequestSync(false) end)
+    end
+    lastRosterSize = count
+    if pruned then
+        G.Update()
+        if FP.Dungeons and FP.Dungeons.Update then FP.Dungeons.Update() end
+    end
+end
+
+FP:On("CHAT_MSG_ADDON", function(_, prefix, msg, _, sender)
+    if prefix == SYNC_PREFIX then PS.OnMessage(msg, sender) end
+end)
+FP:On("GROUP_ROSTER_UPDATE", onRosterUpdate)
+FP:On("QUEST_LOG_UPDATE", function()
+    if syncChannel() and syncEnabled() then
+        FP:Schedule("ps_diff", 0.6, PS.BroadcastDiff)
+    end
+end)
+FP:On("PLAYER_LOGIN", function()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+        pcall(C_ChatInfo.RegisterAddonMessagePrefix, SYNC_PREFIX)
+    end
+    FP:Schedule("ps_login", 6, onRosterUpdate)
+end)
+
+-- Scan bags for unaccepted quest-starting items (letters, notes, journals, dropped items).
+-- Uses WoW's live C_Container.GetContainerItemQuestInfo plus optional QuestieDB Item.startQuest.
+local seenBagStarters, bagStarterReady = {}, false
+local function scanBagQuestStarters()
+    local list, byQuest, seenItem = {}, {}, {}
+    local C = C_Container
+    if not (C and C.GetContainerNumSlots) then return list, byQuest end
+    local QL = C_QuestLog
+    local LDB = _G.LibQuestieDB
+    local ITEM, QDB = LDB and LDB.Item, LDB and LDB.Quest
+
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        local slots = safeCall(C.GetContainerNumSlots, bag) or 0
+        for slot = 1, slots do
+            local itemID = C.GetContainerItemID and safeCall(C.GetContainerItemID, bag, slot)
+            if itemID and not seenItem[itemID] then
+                local qid, isActive = nil, false
+                if C.GetContainerItemQuestInfo then
+                    local qinfo = safeCall(C.GetContainerItemQuestInfo, bag, slot)
+                    if type(qinfo) == "table" and qinfo.questID and qinfo.questID > 0 then
+                        qid = qinfo.questID
+                        isActive = qinfo.isActive and true or false
+                    end
+                end
+                if not qid and ITEM and ITEM.startQuest then
+                    local sq = safeCall(ITEM.startQuest, itemID)
+                    if type(sq) == "number" and sq > 0 then qid = sq end
+                end
+                if qid and qid > 0 and not isActive then
+                    local done = (QL and QL.IsQuestFlaggedCompleted and safeCall(QL.IsQuestFlaggedCompleted, qid))
+                        or (IsQuestFlaggedCompleted and safeCall(IsQuestFlaggedCompleted, qid))
+                    local inLog = (QL and QL.GetLogIndexForQuestID and (safeCall(QL.GetLogIndexForQuestID, qid) or 0) > 0)
+                        or (GetQuestLogIndexByID and (GetQuestLogIndexByID(qid) or 0) > 0)
+                    if not done and not inLog then
+                        seenItem[itemID] = true
+                        local itemName = (FP.Items and FP.Items.Name and FP.Items.Name(itemID))
+                            or (C_Item and C_Item.GetItemNameByID and safeCall(C_Item.GetItemNameByID, itemID))
+                            or (GetItemInfo and select(1, GetItemInfo(itemID)))
+                            or ("Item " .. itemID)
+                        local qTitle = (QDB and QDB.name and safeCall(QDB.name, qid)) or nil
+                        local entry = { itemID = itemID, name = itemName, qid = qid, qTitle = qTitle }
+                        list[#list + 1] = entry
+                        if not byQuest[qid] then byQuest[qid] = entry end
+                        if bagStarterReady and not seenBagStarters[itemID] then
+                            seenBagStarters[itemID] = true
+                            local qBit = qTitle and (" to start |cffffd200" .. qTitle .. "|r") or " to accept the quest"
+                            FP:Print(string.format("|cff33f29eQuest item in bags:|r |cffffd240%s|r — right-click in bags%s!", itemName, qBit))
+                            if FP.ScreenAlert then
+                                FP.ScreenAlert("|cff33f29eOpen in bags:|r " .. itemName .. (qTitle and (" (" .. qTitle .. ")") or ""))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for _, st in ipairs(list) do seenBagStarters[st.itemID] = true end
+    bagStarterReady = true
+    return list, byQuest
+end
+
+local function updateTracker(lines)
+    local shown = not (FP.db.tracker and FP.db.tracker.hidden)
+    local cdLines, cdKeys, cdMeta = {}, {}, {}
+    if FP.Crafting and FP.Crafting.TrackerCooldownLines then cdLines, cdKeys, cdMeta = FP.Crafting.TrackerCooldownLines() end
+    local attune, attuneKeys, attuneMeta = {}, {}, {}
+    if FP.Attune then attune, attuneKeys, attuneMeta = FP.Attune.TrackerLines() end
+    local secLines, secKeys, secMeta = {}, {}, {}
+    if FP.Secrets and FP.Secrets.TrackerLines then secLines, secKeys, secMeta = FP.Secrets.TrackerLines() end
+    local dgLines, dgKeys, dgMeta = {}, {}, {}
+    if FP.Dungeons then dgLines, dgKeys, dgMeta = FP.Dungeons.TrackerLines() end
+    local setLines, setKeys, setMeta = {}, {}, {}
+    if FP.Dungeons and FP.Dungeons.SetTrackerLines then setLines, setKeys, setMeta = FP.Dungeons.SetTrackerLines() end
+    local showQItems = not (FP.db.tracker and FP.db.tracker.hideQuestItems)
+    local zoneRows = buildZoneQuestRows(showQItems)
+    local bagStarters, bagByQuest = scanBagQuestStarters()
+
+    if (#bagStarters == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
+        if tracker then tracker:Hide() end
+        applyExternalTrackerHide()
+        return
+    end
+    applyExternalTrackerHide()
+    if not tracker then buildTracker() end
+    local raw = {}
+    -- Pinned Profession Cooldowns (Salt Shaker, Mooncloth, Transmutes) right at top alongside Craft Goals.
+    for i, l in ipairs(cdLines) do
+        local row = { text = l }
+        local key = cdKeys and cdKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "cd:" .. tostring(key)
+            row.remove = function() FP.Crafting.SetTrackedCooldown(key, false) end
+            row.removeTip = "Stop tracking this profession cooldown.\n|cff9d9d9dPin it again in Crafting (/ezgg craft).|r"
+        end
+        local m = cdMeta and cdMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.section = row.section or m.section
+            row.rail = m.rail
+            if showQItems and m.useItem then row.useItem = m.useItem end
+        end
+        raw[#raw + 1] = row
+    end
+    -- Put active Craft Goals first at the top of the Tracker so setting a goal
+    -- always pops up immediately in view (never buried below long dungeon quest lists).
+    for _, g in ipairs(goals()) do
+        local name, recipe = g.name or "?", g.recipe
+        raw[#raw + 1] = { text = string.format("|cffffd200%s|r x%d", name, g.qty),
+                          section = true,
+                          secKey = "goals",
+                          onClick = function() if FP.CraftUI and FP.CraftUI.ShowGoals then FP.CraftUI.ShowGoals() end end,
+                          tip = name,
+                          tipBody = "Click to open Craft Goals (/ezgg goals).",
+                          craft = trackerCraft(g.prof, g.recipe, G.GoalCrafts(g), name),
+                          remove = function()
+                              G.Remove(recipe)
+                              FP:Print(string.format("Removed the goal: %s. Add it again with + in the planner (/ezgg craft).", name))
+                          end,
+                          removeTip = "Remove this craft goal." }
+    end
+    for _, l in ipairs(lines) do
+        local name = G.ItemName(l.id)
+        local row = { rail = (l.short == 0 and "done") or (l.craft > 0 and "prereq") or "ready" }
+        if l.craft > 0 then
+            row.text = string.format("  |cff9d9d9dmake %d %s|r", l.craft, name)
+            local m = l.maker
+            if m then row.craft = trackerCraft(m.prof, m.recipe, math.ceil(l.craft / (m.yield or 1)), name) end
+        elseif l.short == 0 then
+            row.text = string.format("  |cff33ff99%s %d/%d|r", name, l.need, l.need)
+        else
+            local tag = l.source == "vendor" and " |cff9d9d9dvendor|r" or ""
+            row.text = string.format("  %s |cffffffff%d|r/%d |cffff9e3d(need %d)|r%s", name, l.have, l.need, l.short, tag)
+            local c = l.convert
+            if c and c.canMake > 0 then
+                local n = math.min(c.canMake, l.short)
+                row.text = row.text .. string.format(" |cff33ff99(make %d from %s)|r", n, G.ItemName(c.from))
+                row.craft = trackerCraft(c.prof, c.recipe, n, name)
+            elseif c and c.cheaper then
+                row.text = row.text .. string.format(" |cffffd100(cheaper from %s)|r", G.ItemName(c.from))
+            end
+        end
+        if l.craft == 0 and l.fromBank > 0 then
+            row.text = row.text .. string.format(" |cff66bbff(%d in bank)|r", l.fromBank)
+        end
+        raw[#raw + 1] = row
+    end
+    for i, l in ipairs(attune) do
+        local row = { text = l }
+        local key = attuneKeys and attuneKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "attune:" .. tostring(key)
+            row.remove = function() FP.Attune.SetTracked(key, false) end
+            row.removeTip = "Stop tracking this attunement.\n|cff9d9d9dTurn it back on in Attunements (/ezgg attune).|r"
+        end
+        local m = attuneMeta and attuneMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.section = row.section or m.section
+            row.progCur = m.progCur
+            row.progMax = m.progMax
+            row.rail = m.rail
+            row.questID = m.questID
+        elseif key then
+            row.onClick = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() elseif FP.Attune and FP.Attune.Toggle then FP.Attune.Toggle() end end
+            row.tip = "Open attunements"
+            row.tipBody = "Click to open the attunement checklist."
+        else
+            row.rail = "ready"
+        end
+        raw[#raw + 1] = row
+    end
+    for i, l in ipairs(secLines) do
+        local row = { text = l }
+        local key = secKeys and secKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "secret:" .. tostring(key)
+            row.remove = function() if FP.Secrets then FP.Secrets.SetTracked(key, false) end end
+            row.removeTip = "Unpin this secret from the tracker.\n|cff9d9d9dPin it again anytime in Secrets (/ezgg secrets).|r"
+        end
+        local m = secMeta and secMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.section = row.section or m.section
+            row.progCur = m.progCur
+            row.progMax = m.progMax
+            row.rail = m.rail
+            row.questID = m.questID
+        elseif key then
+            row.onClick = function() if FP.Secrets then FP.Secrets.Show(key) end end
+            row.tip = "Open Secrets guide"
+            row.tipBody = "Click to open step-by-step secret instructions."
+        end
+        raw[#raw + 1] = row
+    end
+    for i, l in ipairs(dgLines) do
+        local row = { text = l }
+        local key = dgKeys and dgKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "dg:" .. tostring(key)
+            row.remove = function() FP.Dungeons.SetTracked(key, false) end
+            row.removeTip = "Stop tracking this dungeon.\n|cff9d9d9dTurn it back on in Dungeon quests (/ezgg dungeons).|r"
+        end
+        local m = dgMeta and dgMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.section = row.section or m.section
+            row.progCur = m.progCur
+            row.progMax = m.progMax
+            row.rail = m.rail
+            row.questID = m.questID
+            if showQItems and m.useItem then row.useItem = m.useItem end
+        end
+        raw[#raw + 1] = row
+    end
+    for i, l in ipairs(setLines) do
+        local row = { text = l }
+        local key = setKeys and setKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "set:" .. tostring(key)
+            row.remove = function() FP.Dungeons.SetTrackedSet(key, false) end
+            row.removeTip = "Stop tracking this dungeon set.\n|cff9d9d9dTurn it back on in Dungeon Sets (/ezgg sets).|r"
+        end
+        local m = setMeta and setMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.itemID = m.itemID
+            row.section = row.section or m.section
+            row.progCur = m.progCur
+            row.progMax = m.progMax
+            row.rail = m.rail
+            row.questID = m.questID
+        end
+        raw[#raw + 1] = row
+    end
+
+    for _, zrow in ipairs(zoneRows) do
+        raw[#raw + 1] = zrow
+    end
+
+    -- Highlight unaccepted quest-starting items in bags!
+    -- 1) If an item matches a tracked Attunement or Dungeon row, enrich that row directly + attach clickable item icon.
+    for _, row in ipairs(raw) do
+        if not row.section and row.questID and bagByQuest[row.questID] then
+            local st = bagByQuest[row.questID]
+            st.matched = true
+            local bagNote = "|cff33f29eOpen in bags:|r |cffffd240" .. st.name .. "|r"
+            row.sub = (row.sub and row.sub ~= "") and (bagNote .. "\n" .. row.sub) or bagNote
+            row.rail = "done"
+            if showQItems then row.useItem = st.itemID end
+            local tipNote = "|cff33f29eQuest item in your bags:|r " .. st.name .. " — click the item button (or right-click in bags) to proceed!"
+            row.tipBody = (row.tipBody and row.tipBody ~= "") and (tipNote .. "\n" .. row.tipBody) or tipNote
+        end
+    end
+    -- 2) Any other unaccepted quest-starting item in bags gets a compact 'Quest Items in Bags' strip at the top of the tracker.
+    local unmatchedStarters = {}
+    for _, st in ipairs(bagStarters) do
+        if not st.matched then unmatchedStarters[#unmatchedStarters + 1] = st end
+    end
+    if #unmatchedStarters > 0 then
+        local bagIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
+            and (FP.Theme.IconTag(FP.Theme.ICON.BAG, 12) .. " ") or ""
+        local pipGet = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
+            and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_GET, 12) .. " ") or ""
+        local insertRows = {
+            {
+                text = string.format("%s|cff33f29eQuest Items in Bags|r  |cffffd240%d to open|r", bagIcon, #unmatchedStarters),
+                section = true,
+                secKey = "bagstarters",
+                tip = "Quest-starting items in your bags",
+                tipBody = "These items in your inventory start quests you haven't accepted yet. Click the item icon (or right-click in bags) to open them.",
+            },
+        }
+        for _, st in ipairs(unmatchedStarters) do
+            insertRows[#insertRows + 1] = {
+                text = pipGet .. "|cff33f29eOpen in bags:|r |cffffd240" .. st.name .. "|r",
+                sub = st.qTitle and ("|cffdce3eeStarts: " .. st.qTitle .. "|r") or "|cff9aa4b4Right-click in bags to accept quest|r",
+                indent = 8,
+                rail = "done",
+                itemID = st.itemID,
+                useItem = showQItems and st.itemID or nil,
+                tip = st.name,
+                tipBody = (st.qTitle and ("Starts quest: |cffffd200" .. st.qTitle .. "|r\n") or "")
+                    .. "|cff33f29eClick the item icon on the right (or right-click in your bags) to open & accept.|r",
+            }
+        end
+        for idx = #insertRows, 1, -1 do
+            table.insert(raw, 1, insertRows[idx])
+        end
+    end
+
+    -- Append live party quest progress on any quest row (Zone, Dungeon, or Attunement) when teammates share the quest.
+    for _, row in ipairs(raw) do
+        if not row.section and row.questID then
+            local pLine = PS.FormatPartyLine(row.questID)
+            if pLine then
+                row.sub = (row.sub and row.sub ~= "") and (row.sub .. "\n" .. pLine) or pLine
+                if row.tipBody and row.tipBody ~= "" then
+                    row.tipBody = pLine .. "\n" .. row.tipBody
+                else
+                    row.tipBody = pLine
+                end
+            end
+        end
+    end
+
+    -- Apply per-section left-click collapse/expand (with auto-collapse for non-current zones).
+    local childCounts, collapsibleInfo, seenKey = {}, {}, {}
+    local curSec = nil
+    for _, row in ipairs(raw) do
+        if row.section and row.secKey then
+            curSec = row.secKey
+        elseif curSec then
+            row._parentSec = curSec
+            childCounts[curSec] = (childCounts[curSec] or 0) + 1
+        end
+    end
+    local secFlags = {}
+    for _, row in ipairs(raw) do
+        if row.section and row.secKey then
+            secFlags[row.secKey] = { isZone = row.secIsZone, isCurZone = row.secIsCurZone }
+        end
+    end
+    local out = {}
+    for _, row in ipairs(raw) do
+        if row.section and row.secKey then
+            local secKey = row.secKey
+            local isZone, isCurZone = row.secIsZone, row.secIsCurZone
+            local count = childCounts[secKey] or 0
+            if count > 0 then
+                local secCollapsed = isSectionCollapsed(secKey, isZone, isCurZone)
+                local openFn = row.onClick
+                row.secCollapsible = true
+                row.secCollapsed = secCollapsed
+                -- Match the top tracker bar: Left-click collapses/expands, Right-click opens its window.
+                row.onClick = function() toggleSectionCollapsed(secKey, isZone, isCurZone) end
+                if openFn then row.onRightClick = openFn end
+                if not seenKey[secKey] then
+                    seenKey[secKey] = true
+                    collapsibleInfo[#collapsibleInfo + 1] = { key = secKey, isZone = isZone, isCurZone = isCurZone }
+                end
+                local hint = secCollapsed
+                    and string.format("|cff33f29eLeft-click: expand (%d hidden)|r", count)
+                    or "|cff8a909eLeft-click: collapse section|r"
+                if row.tipBody and row.tipBody ~= "" then
+                    row.tipBody = row.tipBody:gsub("Click to open ", "Right-click to open ") .. "\n" .. hint
+                else
+                    row.tip = row.tip or (row.text and row.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) or "Section"
+                    row.tipBody = hint
+                end
+            end
+            out[#out + 1] = row
+        elseif row._parentSec then
+            local sf = secFlags[row._parentSec]
+            if not isSectionCollapsed(row._parentSec, sf and sf.isZone, sf and sf.isCurZone) then
+                out[#out + 1] = row
+            end
+        else
+            out[#out + 1] = row
+        end
+    end
+
+    tracker._collapsibleInfo = collapsibleInfo
+    tracker._out = out
+    tracker:Show()
+    layoutTracker()
+end
+
+if FP.Layout then
+    FP.Layout.RegisterHUD({
+        key = "tracker",
+        label = "EZGG: Goal & Dungeon Tracker",
+        defaultPoint = { "TOPRIGHT", "TOPRIGHT", -220, -220 },
+        legacyPoint = function() return FP.db and FP.db.tracker and FP.db.tracker.point end,
+        getFrame = function()
+            if not tracker then buildTracker() end
+            return tracker
+        end,
+        onSave = function(pt)
+            if FP.db and pt then
+                FP.db.tracker = FP.db.tracker or {}
+                FP.db.tracker.point = pt
+            end
+        end,
+        onReset = function()
+            if FP.db and FP.db.tracker then
+                FP.db.tracker.point = nil
+                FP.db.tracker.size = nil
+            end
+            if tracker and tracker._out and layoutTracker then layoutTracker() end
+        end,
+        preview = function()
+            if not tracker then buildTracker() end
+            if not tracker:IsShown() then
+                tracker._out = {
+                    { text = "|cff33f29eGoal & Dungeon Tracker|r" },
+                    { text = "Get: Sample Dungeon Quest", indent = 8, sub = "|cffe5a95cDesolace|r" },
+                    { text = "|cffffd200Craft Goal|r x5", indent = 8, sub = "Heavy Leather 12/20" },
+                }
+                tracker:Show()
+                layoutTracker()
+            end
+        end,
+        endPreview = function() G.Update() end,
+    })
+end
+
+-- "Thick Leather x30, Salt x6": goal materials sitting in the bank.
+local function inBank(lines)
+    local parts = {}
+    for _, l in ipairs(lines) do
+        if l.craft == 0 and l.fromBank > 0 then
+            parts[#parts + 1] = string.format("%s x%d", G.ItemName(l.id), l.fromBank)
+        end
+    end
+    return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+-- At the banker: say what to take out for your goals.
+local function bankReminder()
+    if not FP.db or #goals() == 0 or not FP.Restock then return end
+    local list = inBank(G.Shopping())
+    if list then
+        FP.Restock.Alert("goal:bank", "Take out for your craft goals: " .. list .. ".", "Goal materials in your bank", false)
+    end
+end
+local BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker or 8
+FP:On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind)
+    if kind == BANKER then FP:Schedule("goalbank", 1.5, bankReminder) end
+end)
+FP:On("BANKFRAME_OPENED", function() FP:Schedule("goalbank", 1.5, bankReminder) end)
+
+-- "You have enough Heavy Hide" and "Ready to craft" alerts.
+local function checkEnough(lines)
+    local total, short = G.Summary(lines)
+    for _, l in ipairs(lines) do
+        local ok = l.short == 0 and l.craft == 0
+        if ok and enough[l.id] == false and FP.Restock then
+            FP.Restock.Alert("goal:" .. l.id, string.format("You have enough %s for your goals (%d%s).", G.ItemName(l.id), l.need,
+                l.fromBank > 0 and string.format(", %d of them in the bank", l.fromBank) or ""),
+                "Enough " .. G.ItemName(l.id), false)
+        end
+        enough[l.id] = ok
+    end
+    local ready = total > 0 and short == 0
+    if ready and not allReady and FP.Restock and #goals() > 0 then
+        local bank = inBank(lines)
+        FP.Restock.Alert("goal:ready", "You have every material for your craft goals. " ..
+            (bank and ("Take these out of the bank first: " .. bank .. ".") or "Time to craft!"),
+            bank and "Goal materials complete (some in bank)" or "Goal materials complete", false)
+    end
+    allReady = ready
+end
+
+function G.Update()
+    if not FP.db then return end
+    local lines = G.Shopping()
+    updateTracker(lines)
+    checkEnough(lines)
+    if FP.CraftUI then FP.CraftUI.Update() end
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+-- Goal list changed: forget old alert state so new needs start fresh.
+function G.Changed()
+    enough, allReady = {}, false
+    local lines = G.Shopping()
+    for _, l in ipairs(lines) do enough[l.id] = l.short == 0 and l.craft == 0 end
+    allReady = select(2, G.Summary(lines)) == 0
+    updateTracker(lines)
+    if FP.CraftUI then FP.CraftUI.Update() end
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    if FP.Merchant then FP.Merchant.Update() end
+end
+
+function G.ToggleTracker()
+    FP.db.tracker = FP.db.tracker or {}
+    FP.db.tracker.hidden = not FP.db.tracker.hidden
+    G.Update()
+end
+
+local function soon() FP:Schedule("goals", 0.5, G.Update) end
+local function onZoneChanged()
+    local z = currentZoneName()
+    if z and z ~= lastPlayerZone then
+        lastPlayerZone = z
+        zoneManual = {}
+    end
+    soon()
+end
+FP:On("BAG_UPDATE_DELAYED", soon)
+FP:On("QUEST_LOG_UPDATE", soon)
+FP:On("ZONE_CHANGED_NEW_AREA", onZoneChanged)
+FP:On("ZONE_CHANGED", soon)
+FP:On("PLAYER_ENTERING_WORLD", onZoneChanged)
+FP:On("BAG_UPDATE_COOLDOWN", refreshTrackerCooldowns)
+FP:On("SPELL_UPDATE_COOLDOWN", refreshTrackerCooldowns)
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if pendingCombatTracker then
+        pendingCombatTracker = false
+        G.Update()
+    end
+end)
+FP:On("GET_ITEM_INFO_RECEIVED", function() if tracker and tracker:IsShown() then soon() end end)
+FP:On("PLAYER_LOGIN", function() C_Timer.After(4, G.Changed) end)

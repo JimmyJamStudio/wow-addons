@@ -1,0 +1,153 @@
+-- Offline unit tests for EZGG Waypoint.lua (built-in Emerald Waypoint Arrow).
+--   luajit tools/test-waypoint.lua addon/EZGG
+local dir = arg[1] or "addon/EZGG"
+
+local FP = { db = { sound = true }, ZONES = { [616] = { 2482, "Mount Hyjal" }, [405] = { 1443, "Desolace" } } }
+local printed = {}
+function FP:Print(m) printed[#printed + 1] = m end
+function FP:On() end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
+
+-- Mock WoW world coordinates: map 2482 (Mount Hyjal) on Kalimdor (instance 1)
+-- Player starts at (50, 50) -> world (1000, 1000); +X = North, +Y = West
+local playerMap, px, py = 2482, 0.50, 0.50
+local facing = 0 -- facing due North
+local nowT = 100
+local soundCount = 0
+local userPins = {}
+
+_G.GetTime = function() return nowT end
+_G.GetPlayerFacing = function() return facing end
+_G.SOUNDKIT = { MAP_PING = 1 }
+_G.PlaySound = function() soundCount = soundCount + 1 end
+_G.CreateVector2D = function(x, y) return { x = x, y = y, GetXY = function(s) return s.x, s.y end } end
+_G.UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+_G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
+_G.C_Map = {
+    GetBestMapForUnit = function() return playerMap end,
+    GetPlayerMapPosition = function() return CreateVector2D(px, py) end,
+    GetWorldPosFromMapPos = function(m, v)
+        -- 1000x1000 yard zone centered at (1000, 1000): x=0.5->1000, y=0.5->1000
+        -- Map X increases East (-worldY); Map Y increases South (-worldX)
+        if m == 2482 then
+            return 1, CreateVector2D(1000 + (0.5 - v.y) * 1000, 1000 + (0.5 - v.x) * 1000)
+        elseif m == 1443 then
+            return 1, CreateVector2D(-500 + (0.5 - v.y) * 1000, 1000 + (0.5 - v.x) * 1000)
+        elseif m == 1428 then
+            return 0, CreateVector2D(500, 500) -- Eastern Kingdoms (different continent!)
+        end
+        return nil
+    end,
+    GetMapInfo = function(m)
+        local names = { [2482] = "Mount Hyjal", [1443] = "Desolace", [1428] = "Burning Steppes" }
+        return { name = names[m] or ("Map " .. tostring(m)) }
+    end,
+    CanSetUserWaypointOnMap = function() return true end,
+    SetUserWaypoint = function(pt) userPins[#userPins + 1] = pt end,
+    ClearUserWaypoint = function() userPins[#userPins + 1] = "CLEAR" end,
+}
+
+-- Minimal UI frame mock to test HUD arrow creation, rotation, color, and arrival!
+local function makeObj(kind, name)
+    local o = { _shown = true, _rot = 0, _vc = { 1, 1, 1, 1 }, _text = "", _scripts = {} }
+    function o:SetSize(w, h) self._w, self._h = w, h end
+    function o:SetWidth(w) self._w = w end
+    function o:SetHeight(h) self._h = h end
+    function o:GetWidth() return self._w or 160 end
+    function o:GetHeight() return self._h or 90 end
+    function o:SetPoint() end
+    function o:SetAllPoints() end
+    function o:ClearAllPoints() end
+    function o:SetFrameStrata() end
+    function o:SetFrameLevel() end
+    function o:GetFrameLevel() return 1 end
+    function o:SetClampedToScreen() end
+    function o:SetMovable() end
+    function o:EnableMouse() end
+    function o:EnableMouseWheel() end
+    function o:RegisterForDrag() end
+    function o:RegisterForClicks() end
+    function o:SetScript(ev, fn) self._scripts[ev] = fn end
+    function o:HookScript(ev, fn) self._scripts[ev] = fn end
+    function o:Show() self._shown = true end
+    function o:Hide() self._shown = false end
+    function o:SetShown(v) self._shown = v and true or false end
+    function o:IsShown() return self._shown end
+    function o:SetAlpha() end
+    function o:SetColorTexture() end
+    function o:SetTexture() end
+    function o:SetTexCoord() end
+    function o:SetVertexColor(r, g, b, a) self._vc = { r, g, b, a or 1 } end
+    function o:SetRotation(rad) self._rot = rad end
+    function o:SetText(t) self._text = tostring(t or "") end
+    function o:GetText() return self._text end
+    function o:SetTextColor() end
+    function o:SetJustifyH() end
+    function o:SetWordWrap() end
+    function o:CreateTexture() return makeObj("Texture") end
+    function o:CreateFontString() return makeObj("FontString") end
+    if name then _G[name] = o end
+    return o
+end
+_G.tinsert = table.insert
+_G.UISpecialFrames = {}
+_G.UIParent = makeObj("Frame", "UIParent")
+_G.CreateFrame = function(kind, name) return makeObj(kind, name) end
+
+assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
+assert(loadfile(dir .. "/Waypoint.lua"))("EZGG", FP)
+local W = FP.Waypoint
+fails(W ~= nil, "FP.Waypoint initialized")
+
+-- 1. Vector math verification: Target due North (50, 40) -> 100 yd, bearing 0, 3D frame 0 (straight up), emerald tint!
+W.Add(2482, 50, 40, { title = "North Spot" })
+local dist, bear, same = W.ComputeVector(W.Active())
+fails(same and math.abs(dist - 100) < 0.1, "North target distance is 100 yd, got " .. tostring(dist))
+fails(math.abs(bear) < 0.01, "North target bearing is 0 rad, got " .. tostring(bear))
+local hud = _G.EZGGWaypointArrow
+fails(hud and hud:IsShown(), "Waypoint HUD arrow shown")
+fails(hud.arrow._frameIdx == 0, "Facing North -> North arrow selects 3D frame 0 (straight ahead), got " .. tostring(hud.arrow._frameIdx))
+fails(hud.arrow._vc[2] > 0.90, "Dead-on heading tints arrow bright emerald")
+fails(#userPins == 1 and userPins[1].map == 2482, "Syncs native Blizzard World Map user waypoint pin")
+
+-- 2. Target due West (40, 50): player faces North (0) -> target is to LEFT (+PI/2 -> 3D frame 16!)
+W.Add(2482, 40, 50, { title = "West Spot" })
+W.Tick()
+fails(hud.arrow._frameIdx == 16, "West target from North selects 3D frame 16 (left), got " .. tostring(hud.arrow._frameIdx))
+
+-- Turn player to face West (+PI/2) -> arrow snaps straight ahead (3D frame 0)!
+facing = math.pi / 2
+W.Tick()
+fails(hud.arrow._frameIdx == 0, "Facing West toward West target selects 3D frame 0 (straight ahead)")
+
+-- 3. Multi-waypoint queue auto-selects closest & auto-advances on arrival!
+facing = 0
+W.ClearAll(true)
+W.Add(2482, 50, 20, { title = "Far North (300yd)", multi = true, quiet = true })
+W.Add(2482, 50, 45, { title = "Close North (50yd)", multi = true, quiet = true })
+fails(W.Count() == 2, "2 waypoints queued")
+fails(W.Active().title == "Close North (50yd)", "Auto-selects closest waypoint first")
+
+-- Walk right onto Close North (50, 45.5 -> 5 yd away <= 12 yd arrival!)
+py = 0.455
+W.Tick()
+fails(W.Count() == 1, "Arriving within 12 yd auto-clears closest waypoint")
+fails(W.Active().title == "Far North (300yd)", "Automatically advances to next queued waypoint!")
+fails(soundCount == 1, "Plays crisp arrival chime")
+
+-- 4. Different continent (Burning Steppes on Eastern Kingdoms) shows zone name cleanly without error
+W.Add(1428, 65.1, 23.9, { title = "Kibler" })
+W.Tick()
+fails(hud.dist._text:find("Burning Steppes"), "Cross-continent waypoint displays target zone name cleanly")
+
+-- 5. Slash command `/way` parsing (current zone, named zone, clear)
+W.ClearAll(true)
+W.Command("47.5 74.5 Corrupted Cat Figurine")
+fails(W.Count() == 1 and W.Active().title == "Corrupted Cat Figurine", "/way <x> <y> <label> adds waypoint on current map")
+W.Command("Desolace 29.1 62.6 Maraudon")
+fails(W.Count() == 2, "/way <zone> <x> <y> <label> resolves zone name and adds waypoint")
+W.Command("clear")
+fails(W.Count() == 0 and not hud:IsShown(), "/way clear hides arrow and clears queue")
+
+print("OK waypoint")

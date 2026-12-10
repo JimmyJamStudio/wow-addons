@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to **EZGG** are documented in this file.
+
+## [0.3.0] - 2026-12-10
+
+### Added
+- **4 Live Window & HUD Skins (`/ezgg` → Settings → HUD & Style):**
+  - **Emerald Forged (Default):** Handcrafted antique-bronze & emerald corner brackets, overlapping circular `EZ GG` crest medallion, 3D-beveled buttons, and per-tab painted Warcraft backdrops.
+  - **Warcraft Classic:** Native Classic WoW styling with warm dark-oak stone, burnished gold borders & titles, classic crimson-red Warcraft buttons, warm brass HUD panels, and a gold minimap ring.
+  - **Atmospheric Glass** & **Clean Slate** with instant 1-click live switching.
+- **Built-In 64-Angle 3D Waypoint Arrow (`/way`, `/ezgg way`):** Smooth 3D-perspective emerald directional arrow (`arrow3d.tga`) with live yard distance, smoothed ETA, multi-waypoint auto-advance queue, arrival chime, Blizzard map pin sync, and optional TomTom handoff — zero TomTom required.
+- **Built-In AH Market Analytics, Stock Charts & 1-Click Shopping List (`/ezgg market`):**
+  - Unified docked AH bar (`EZGG Market | Scan AH | Shop (N)`) on Blizzard's Modern `C_AuctionHouse` (scans in place without popping the Hub, zero 15-min cooldown, strictly monotonic progress, plus passive browse capture).
+  - 45-day daily price & supply volume stock charts, **Buy Low (`≤ -22%`) Deals**, **Sell High (`≥ +20%`) Bag Alerts**, Low Supply alerts, Watchlist, and live prices in item tooltips & Crafting Goals.
+  - **1-Click Docked AH Shopping List Drawer:** Auto-syncs missing Crafting Queue mats + custom items, jumps Blizzard's AH straight to each item with **Blizzard's Commodity Quantity box pre-filled**, and auto-checks off bought items immediately (`✓ Bought (in mail)`) with a 1-click **`Next Item ->`** flow.
+- **All 28 WoW: Forever Dungeons (Lv 13–60):** Expanded `/ezgg dungeons` with a scrollable left sidebar (`All / Classic / Forever` filters, Horde/Alliance/Class filtering, level+faction auto-select, and slash shortcuts) covering all **19 Classic dungeons** (Ragefire Chasm through Dire Maul) and all **9 WoW: Forever custom 5-man dungeons** (*The Hall of Thanes*, *Ruins of Lordaeron*, *Excavation Site: Wetlands*, *City of Dalaran*, *The Drowned City*, *Krol'dok Stronghold*, *Alcaz Prison*, *Blackmaw Hold*, and *The Shaper's Terrace*).
+- **Rexxar World Map Patrol Route:** Draws Rexxar's full Onyxia-attunement patrol road across **Desolace, Feralas, and Stonetalon Mountains** right on the World Map (alongside Un'Goro Devilsaur loops) with an on-map toggle button and Settings checkbox.
+- **Math-Free Crafting Tracker & Sculpted Minimap Button:** Missing crafting mats now show **`(need X)`** right beside `have/need` (e.g. `Heavy Leather 12/40 (need 28)`), and the minimap button uses Blizzard's sculpted circular `MiniMap-TrackingBorder` ring in EZGG emerald (or classic gold in Warcraft Classic skin).
+- **Auto-Populated Tier 0.5 Set Quest on Tracker:** Accepting any Tier 0.5 upgrade quest automatically displays a compact class set section on the HUD tracker with live objectives, farm/turn-in zone, and clickable waypoint.
+- **QuestieDB Phantom-Quest Detector & Community Credits:** Passive local collector logs server-verified `GOSSIP_SHOW` quest availability (`/ezgg collect phantom`), plus full Community Credits added in-game (`Settings → Add-ons`), `README.md`, and `CURSEFORGE.md`.
+
+### Fixed
+- **Quick Potion Bar Trinket Auto-Swap-Back:** Fixed cursor double-swap bug where equippable use-trinkets (e.g. *Luffa*) re-equipped themselves after use, added `EquipCursorItem` priority + clean `PickupInventoryItem` bag-drop fallback, Midnight 12.0 `issecretvalue()` cooldown guards, post-combat restore, and lock retries.
+- **Ground Quest Pickups & Combat-Quiet Alerts:** Fixed duplicate/stale-count ground pickup popups (e.g. Hyjal Berries showing `10/30` right after looting `12/30`) via live `C_QuestLog.GetQuestObjectives` reads + a 1.8s post-loot grace window; silenced secondary mob marks & already-engaged mob banners during combat; condensed alert banners to a sleek Questie-style toast.
+- **Midnight 12.0 Combat Hardening & Skin Switching:** Guarded `CheckInteractDistance` in `Collector.lua` & `QuestMarks.lua`, `pos:GetXY()` in `Goals.lua` & `Merchant.lua`, and `GetPlayerFacing()` in `Waypoint.lua`; fixed mutual recursion between `ApplyAllWindowSkins()` and `ApplyHUDStyles()`; removed overlapping `EZGG: goal mats` AH button.
+- **Secrets Window Crash:** Fixed `Secrets.lua` scroll list creation using native `UIPanelScrollFrameTemplate` and fixed header/step text layout overlaps via the offline visual UI simulator.
+
+## [0.2.0] - 2026-12-09
+
+### Added
+- **Full Rebrand to EZGG:** Unified 7-tab Hub UI (`Dungeons`, `Attunements`, `Secrets`, `Crafting`, `Gear & Macros`, `Tweaks`, `Settings`) with auto-fitting nav bar, custom EZ GG minimap logo, clickable Tracker Hub button, 5-category Settings sidebar, and **4 one-click HUD presets** (*Flagship Glass*, *Clean Minimal*, *Classic Crisp*, *Compact Pro*).
+- **WoW: Forever Secrets Tab (`/ezgg secrets`):** Step-by-step guides, Tracker pinning, 1-click `/dance` & `/sing` emotes, and Ta'shkal Hunter helper (8-spot Felblood Scar loop + Mount Hyjal radar).
+- **Quick Potion & Gadget Bar:** Expandable 2–8 slot bar with bag-style Right-click use, class-aware Best Buff Food, and trinket swap-back.
+- **Travel Mode Mount-Speed Gear Swap & Item Locking (`/ezgg travel`, `/ezgg lock`):** Auto-detect & swap mount gear with combat-safe restore, bag padlocks, delete blocking, and Tier 0 / Tier 0.5 / key protection.
+- **Crafting Buff Tags, Group by Set & Spell Rank Upgrader:** Live Forever food/item buff parsing (`+22 SP, +5% XP`), group-by-set recipe view, and auto-popup 1-click action bar spell rank upgrader.
+- **Dark-Glass Quest Tracker Upgrades:** Destination-zone quest grouping, live `X/40` Quest Log counter, clickable bag quest-starter buttons, ground object radar (Soft-Interact + mouseover tooltips), and BRD Lyceum Flame Keeper `TORCH!` beacon.
+- **Configurable Status Bar & Local Data Collector:** Live Undermine Reals counter + 100% local account-wide coordinate collector & QuestieDB drift analyzer.
+
+## [0.1.0] - 2026-12-05
+
+### Added
+- Initial WoW: Forever 1.60.1 release: Restock Reminders & Auto-Buy, Crafting Planner & Goals, Craftsman's Writs & Merchant's Favor, Don't-Sell Guard, Quest-Kill Mob Marks & Loot Reminders, Visual & QoL Console Tweaks, and unified dark-slate + emerald UI theme.

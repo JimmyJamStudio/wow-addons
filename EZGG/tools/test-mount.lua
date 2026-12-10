@@ -1,0 +1,570 @@
+-- Offline unit tests for UI.lua:
+--   1. Mount / Dismount HUD button:
+--      - Auto-hides cleanly when a character has 0 mounts (level 1-39)
+--      - preferEpic=true automatically falls back to 60% mounts when no 100% epic mount is owned
+--      - preferEpic=true restricts Random mode to ONLY 100% epic mounts once an epic mount is usable
+--      - preferEpic=false rolls across both 60% and 100% mounts
+--      - Classic bag-item mounts (classID 15, subClassID 5) work alongside C_MountJournal
+--      - onlyMounted hides button while unmounted and shows while mounted
+--   2. Restock Counter layout modes (bar / vertical / grid2 / grid3) & live HUD style switching.
+
+local dir = arg[1] or "addon/EZGG"
+local function fails(cond, msg)
+    if not cond then
+        io.stderr:write("FAIL: " .. tostring(msg) .. "\n")
+        os.exit(1)
+    end
+end
+
+local function makeRegion(kind)
+    local r = { _kind = kind, _shown = true, _alpha = 1, _text = "", _w = 60, _h = 14 }
+    function r:SetAllPoints() end
+    function r:ClearAllPoints() end
+    function r:SetPoint() end
+    function r:SetSize(w, h) self._w, self._h = w or 0, h or 0 end
+    function r:SetWidth(w) self._w = w or 0 end
+    function r:SetHeight(h) self._h = h or 0 end
+    function r:GetWidth() return self._w end
+    function r:GetHeight() return self._h end
+    function r:GetStringWidth() return #tostring(self._text or "") * 5 end
+    function r:GetStringHeight() return 12 end
+    function r:SetColorTexture(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
+    function r:SetTexture(t) self._tex = t end
+    function r:SetTexCoord() end
+    function r:SetVertexColor() end
+    function r:SetText(t) self._text = t or "" end
+    function r:GetText() return self._text end
+    function r:SetTextColor() end
+    function r:SetJustifyH() end
+    function r:SetWordWrap() end
+    function r:SetFontObject() end
+    function r:SetFont(p, s, fl) self._font, self._fontSize, self._fontFlags = p, s, fl or "" end
+    function r:GetFont() return self._font or "Fonts\\ARIALN.TTF", self._fontSize or 11, self._fontFlags or "" end
+    function r:SetShadowOffset() end
+    function r:SetShadowColor() end
+    function r:Show() self._shown = true end
+    function r:Hide() self._shown = false end
+    function r:SetShown(v) self._shown = v and true or false end
+    function r:IsShown() return self._shown end
+    function r:SetAlpha(a) self._alpha = a end
+    return r
+end
+
+local function makeFrame(ftype, name, parent, template)
+    local f = makeRegion(ftype or "Frame")
+    f._name, f._parent, f._template = name, parent, template
+    f._scripts, f._attrs, f._scale, f._level = {}, {}, 1, 1
+    function f:SetFrameStrata() end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:GetFrameLevel() return self._level end
+    function f:SetScale(s) self._scale = s end
+    function f:GetScale() return self._scale end
+    function f:SetClampedToScreen() end
+    function f:SetMovable() end
+    function f:EnableMouse() end
+    function f:EnableMouseWheel() end
+    function f:RegisterForDrag() end
+    function f:RegisterForClicks() end
+    function f:SetHighlightTexture() end
+    function f:SetAttribute(k, v) self._attrs[k] = v end
+    function f:GetAttribute(k) return self._attrs[k] end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:HookScript(ev, fn)
+        local prev = self._scripts[ev]
+        self._scripts[ev] = function(...) if prev then prev(...) end; fn(...) end
+    end
+    function f:CreateTexture() return makeRegion("Texture") end
+    function f:CreateFontString() return makeRegion("FontString") end
+    function f:SetFontString(fs) self._fs = fs end
+    function f:GetFontString() return self._fs end
+    function f:SetNormalFontObject() end
+    function f:SetHighlightFontObject() end
+    function f:SetDisabledFontObject() end
+    function f:SetEnabled() end
+    function f:GetPoint() return "TOP", UIParent, "TOP", 0, -120 end
+    if name then _G[name] = f end
+    return f
+end
+
+function CreateFrame(ftype, name, parent, template) return makeFrame(ftype, name, parent, template) end
+UIParent = makeFrame("Frame", "UIParent")
+UISpecialFrames = {}
+StaticPopupDialogs = {}
+GameTooltip = makeFrame("GameTooltip", "GameTooltip")
+function GameTooltip:SetOwner() end
+function GameTooltip:AddLine() end
+function GameTooltip:AddDoubleLine() end
+function tinsert(t, v) t[#t + 1] = v end
+function InCombatLockdown() return false end
+function GetTime() return 100 end
+local isMounted = false
+function IsMounted() return isMounted end
+local playerLevel = 40
+function UnitLevel() return playerLevel end
+
+-- Mount Journal + Bag mount stubs
+local journalMounts = {}
+local spellDesc = {
+    [6654]  = "Summons and dismisses a rideable Brown Wolf. Increases speed by 60%.",
+    [23250] = "Summons and dismisses a rideable Swift Brown Wolf. This is a very fast mount (100%).",
+}
+function GetSpellDescription(id) return spellDesc[id] end
+local summonedIDs, dismountedCount = {}, 0
+function Dismount() dismountedCount = dismountedCount + 1 end
+C_MountJournal = {
+    GetMountIDs = function()
+        local ids = {}
+        for id in pairs(journalMounts) do ids[#ids + 1] = id end
+        table.sort(ids)
+        return ids
+    end,
+    GetMountInfoByID = function(id)
+        local m = journalMounts[id]
+        if not m then return nil end
+        return m.name, m.spellID, m.icon, false, m.isUsable, 0, m.isFav, false, nil, false, m.isCollected, id
+    end,
+    SummonByID = function(id) summonedIDs[#summonedIDs + 1] = id end,
+}
+
+local bagSlots = {}
+local itemMeta = {
+    -- Horn of the Brown Wolf (60%, quality 3, req 40, Misc/Mount 15/5)
+    [5668]  = { name = "Horn of the Brown Wolf", quality = 3, minLvl = 40, icon = 132266, classID = 15, subClassID = 5 },
+    -- Horn of the Swift Brown Wolf (100% epic, quality 4, req 60, Misc/Mount 15/5)
+    [18796] = { name = "Horn of the Swift Brown Wolf", quality = 4, minLvl = 60, icon = 132266, classID = 15, subClassID = 5 },
+}
+C_Container = {
+    GetContainerNumSlots = function(b) return b == 0 and #bagSlots or 0 end,
+    GetContainerItemInfo = function(b, s) return b == 0 and bagSlots[s] or nil end,
+}
+function GetItemInfoInstant(id)
+    local m = itemMeta[id]
+    if not m then return nil end
+    return id, nil, nil, nil, m.icon, m.classID, m.subClassID
+end
+function GetItemInfo(id)
+    local m = itemMeta[id]
+    if not m then return nil end
+    return m.name, nil, m.quality, m.minLvl, m.minLvl, nil, nil, nil, nil, m.icon, nil, m.classID, m.subClassID
+end
+function GetItemSpell(id)
+    if id == 5668 then return "Brown Wolf", 6654 end
+    if id == 18796 then return "Swift Brown Wolf", 23250 end
+end
+
+local restockRows = {
+    { key = "food",    short = "Food",    label = "Food",    count = 20, target = 20, min = 5, bank = 0 },
+    { key = "drink",   short = "Drink",   label = "Drink",   count = 15, target = 20, min = 5, bank = 0 },
+    { key = "ammo",    short = "Arrows",  label = "Arrows",  count = 1200, target = 1600, min = 400, bank = 0 },
+    { key = "bandage", short = "Bandages", label = "Bandages", count = 10, target = 20, min = 5, bank = 0 },
+}
+
+local FP = {
+    version = "0.1.0",
+    db = {
+        counter = { shown = true, locked = false, layout = "bar" },
+        mountBtn = { shown = true, onlyMounted = false, preferEpic = true, mode = "random", pick = nil },
+        minimap = { shown = false, angle = 200 },
+        hudStyle = "glass",
+        hudFont = "sans",
+        hudFontSize = "normal",
+        alertStyle = "banner",
+        cats = {},
+        triggers = {},
+        keep = {},
+        questMarks = {},
+        tracker = {},
+    },
+    Items = {
+        BagIDs = function() return { 0 } end,
+        CountAll = function()
+            local c = {}
+            for _, slot in ipairs(bagSlots) do
+                c[slot.itemID] = (c[slot.itemID] or 0) + (slot.stackCount or 1)
+            end
+            return c
+        end,
+        Name = function(id) return itemMeta[id] and itemMeta[id].name or ("item " .. id) end,
+        Icon = function() return 134400 end,
+        WantedAmmo = function() return 2 end,
+        PICKABLE = {},
+    },
+    Restock = {
+        Rows = function() return restockRows end,
+        LevelNotes = function() return {} end,
+    },
+    CATEGORIES = {},
+}
+local eventHandlers = {}
+function FP:On(ev, fn)
+    eventHandlers[ev] = eventHandlers[ev] or {}
+    eventHandlers[ev][#eventHandlers[ev] + 1] = fn
+end
+local function fire(ev, ...)
+    for _, fn in ipairs(eventHandlers[ev] or {}) do fn(ev, ...) end
+end
+function FP:Print() end
+function FP:Refresh() if FP.UI then FP.UI.Update() end end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+
+assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
+assert(loadfile(dir .. "/UI.lua"))("EZGG", FP)
+local UI = FP.UI
+
+-- 1. Zero mounts (lvl 1-39): Mount button MUST auto-hide cleanly without breaking!
+UI.UpdateMountButton()
+local mb = _G.EZGGMountButton
+fails(not mb or not mb:IsShown(), "Character with 0 mounts keeps Mount button hidden cleanly")
+
+local function clickMount(mb)
+    if mb._scripts.PreClick then mb._scripts.PreClick(mb, "LeftButton") end
+    if mb._scripts.PostClick then mb._scripts.PostClick(mb, "LeftButton") end
+end
+
+-- 2. Level 40 with a 60% bag mount (Horn of the Brown Wolf): preferEpic=true falls back to 60%!
+bagSlots = { { itemID = 5668, stackCount = 1 } }
+UI.UpdateMountButton()
+mb = _G.EZGGMountButton
+fails(mb and mb:IsShown(), "Character with 60% bag mount shows Mount button")
+clickMount(mb)
+fails(mb:GetAttribute("macrotext1") and mb:GetAttribute("macrotext1"):find("item:5668"),
+    "preferEpic=true falls back to 60% bag mount when no epic mount is usable: " .. tostring(mb:GetAttribute("macrotext1")))
+
+-- 3. Level 60 with BOTH 60% + 100% epic mount -> preferEpic=true ONLY summons the 100% epic mount (ID 2)!
+playerLevel = 60
+journalMounts = {
+    [1] = { name = "Brown Wolf", spellID = 6654, icon = 132266, isUsable = true, isCollected = true, isFav = false },
+    [2] = { name = "Swift Brown Wolf", spellID = 23250, icon = 132266, isUsable = true, isCollected = true, isFav = false },
+}
+bagSlots = {}
+summonedIDs = {}
+for _ = 1, 20 do
+    clickMount(mb)
+    fails(summonedIDs[#summonedIDs] == 2,
+        "preferEpic=true strictly filters Random mode to 100% epic mount (ID 2), got " .. tostring(summonedIDs[#summonedIDs]))
+end
+
+-- Unchecking preferEpic allows both 60% (ID 1) and 100% (ID 2) mounts to be rolled!
+FP.db.mountBtn.preferEpic = false
+local sawRegular, sawEpic = false, false
+for _ = 1, 60 do
+    clickMount(mb)
+    local last = summonedIDs[#summonedIDs]
+    if last == 2 then sawEpic = true elseif last == 1 then sawRegular = true end
+end
+fails(sawRegular and sawEpic, "preferEpic=false rolls across both 60% and 100% mounts")
+
+-- 4. onlyMounted=true hides while unmounted and shows DISMOUNT while mounted (and clicking calls Dismount)!
+FP.db.mountBtn.onlyMounted = true
+isMounted = false
+UI.UpdateMountButton()
+fails(not mb:IsShown(), "onlyMounted=true hides button while unmounted")
+isMounted = true
+UI.UpdateMountButton()
+fails(mb:IsShown(), "onlyMounted=true shows DISMOUNT button while mounted")
+local beforeDismount = dismountedCount
+clickMount(mb)
+fails(dismountedCount == beforeDismount + 1, "Clicking Mount button while mounted calls Dismount()")
+
+-- 5. Restock Counter layout modes: bar, vertical, grid2, grid3 + HUD styles
+FP.db.counter.layout = "bar"
+UI.Update()
+local cnt = _G.EZGGCounter
+fails(cnt and cnt:IsShown() and cnt.text:IsShown(), "Counter 'bar' layout renders single horizontal bar")
+local barW, barH = cnt:GetWidth(), cnt:GetHeight()
+
+FP.db.counter.layout = "vertical"
+UI.Update()
+fails(not cnt.text:IsShown() and cnt:GetHeight() > barH, "Counter 'vertical' layout stacks 4 rows taller than bar")
+
+FP.db.counter.layout = "grid2"
+UI.Update()
+local grid2W, grid2H = cnt:GetWidth(), cnt:GetHeight()
+fails(grid2H < 60 and grid2W > 150, "Counter 'grid2' renders 2x2 grid")
+
+FP.db.hudStyle = "minimal"
+UI.ApplyStyle()
+fails(cnt._fpBg._color[4] == 0, "Counter inherits Minimal (Transparent) HUD style")
+
+-- 6. Quick Potion / Consumable Bar (2 or 4 combat-safe buttons + Auto-Best potion selection!)
+itemMeta[13446] = { name = "Major Healing Potion", classID = 0, subClassID = 1, icon = 134834 }
+itemMeta[3928]  = { name = "Superior Healing Potion", classID = 0, subClassID = 1, icon = 134833 }
+itemMeta[13444] = { name = "Major Mana Potion", classID = 0, subClassID = 1, icon = 134856 }
+itemMeta[14530] = { name = "Heavy Runecloth Bandage", classID = 0, subClassID = 7, icon = 133685 }
+itemMeta[13445] = { name = "Elixir of Superior Defense", classID = 0, subClassID = 2, icon = 134846 }
+C_Item = C_Item or {}
+local origInstant = C_Item.GetItemInfoInstant or GetItemInfoInstant
+C_Item.GetItemInfoInstant = function(id)
+    local m = itemMeta[id]
+    if m and m.classID ~= nil then
+        return id, "Consumable", "Potion", m.equipLoc or "", m.icon, m.classID, m.subClassID or 0
+    end
+    return origInstant and origInstant(id)
+end
+bagSlots = {
+    { itemID = 3928,  stackCount = 4, hyperlink = "|Hitem:3928:|h[Superior Healing Potion]|h" },
+    { itemID = 13446, stackCount = 5, hyperlink = "|Hitem:13446:|h[Major Healing Potion]|h" },
+    { itemID = 13444, stackCount = 3, hyperlink = "|Hitem:13444:|h[Major Mana Potion]|h" },
+    { itemID = 14530, stackCount = 12, hyperlink = "|Hitem:14530:|h[Heavy Runecloth Bandage]|h" },
+    { itemID = 13445, stackCount = 2, hyperlink = "|Hitem:13445:|h[Elixir of Superior Defense]|h" },
+}
+FP.db.hudStyle = "glass"
+UI.UpdatePotionBar()
+local pb = _G.EZGGPotionBar
+local pb1, pb2, pb3, pb4 = _G.EZGGPotionBtn1, _G.EZGGPotionBtn2, _G.EZGGPotionBtn3, _G.EZGGPotionBtn4
+fails(pb and pb:IsShown(), "Quick Potion Bar shown by default")
+fails(pb1 and pb1:GetAttribute("type2") == "item" and pb1:GetAttribute("item2") == "item:13446" and pb1:GetAttribute("type1") == nil,
+    "Slot 1 defaults to Right-click (bag style) and picks Major Healing Potion (13446) over Superior (3928), got " .. tostring(pb1 and pb1:GetAttribute("item2")))
+fails(pb2 and pb2:GetAttribute("item2") == "item:13444", "Slot 2 Auto-Best Mana picks Major Mana Potion (13444)")
+fails(pb3 and pb3:GetAttribute("item2") == "item:14530", "Slot 3 Auto-Best Bandage picks Heavy Runecloth Bandage (14530)")
+fails(pb4 and pb4:IsShown() and pb4:GetAttribute("type2") == nil, "Slot 4 starts with Auto-Food (empty when no food in bags)")
+
+-- Click mode switching: Left-click mode & Either-click mode
+FP.db.potionBar.useClick = "left"
+UI.UpdatePotionBar()
+fails(pb1:GetAttribute("type1") == "item" and pb1:GetAttribute("item1") == "item:13446" and pb1:GetAttribute("type2") == nil,
+    "Left-click mode binds item to type1/item1")
+FP.db.potionBar.useClick = "both"
+UI.UpdatePotionBar()
+fails(pb1:GetAttribute("type1") == "item" and pb1:GetAttribute("type2") == "item",
+    "Either-click mode binds item to both type1 and type2")
+FP.db.potionBar.useClick = "right"
+UI.UpdatePotionBar()
+
+-- Default max cap is 8, with empty slots 5-8 auto-collapsed and the slim '+' button shown!
+local pb5, pb8, addBtn = _G.EZGGPotionBtn5, _G.EZGGPotionBtn8, _G.EZGGPotionAddBtn
+fails(not pb5:IsShown() and not pb8:IsShown() and addBtn and addBtn:IsShown(),
+    "Empty slots 5-8 auto-collapse by default and show the slim + expand button")
+
+-- Assigning an item to Slot 5 automatically expands the bar to show Slot 5 (keeping 6-8 collapsed)!
+FP.db.potionBar.slots[5] = { kind = "item", id = 13445 }
+UI.UpdatePotionBar()
+fails(pb5:IsShown() and not pb8:IsShown() and addBtn:IsShown(),
+    "Adding an item to Slot 5 expands Slot 5 automatically while keeping 6-8 collapsed")
+FP.db.potionBar.slots[5] = nil
+UI.UpdatePotionBar()
+fails(not pb5:IsShown(), "Clearing Slot 5 collapses it cleanly back to 4 slots")
+
+-- Unchecking collapseExtra shows all 8 slots in 2-Row Grid (4x2 block)!
+FP.db.potionBar.collapseExtra = false
+FP.db.potionBar.count = 8
+FP.db.potionBar.layout = "grid"
+FP.db.potionBar.vertical = false
+UI.UpdatePotionBar()
+fails(pb8 and pb8:IsShown() and not addBtn:IsShown() and pb:GetHeight() > 80,
+    "8-slot 2-Row Grid with collapseExtra=false shows all 8 slots and hides + button")
+
+-- Switching to 2 slots shrinks bar and hides slots 3-8!
+FP.db.potionBar.count = 2
+FP.db.potionBar.layout = "row"
+UI.UpdatePotionBar()
+fails(pb1:IsShown() and pb2:IsShown() and not pb3:IsShown() and not pb4:IsShown() and not addBtn:IsShown(),
+    "2-slot mode shows only slots 1 & 2 and hides + button")
+
+-- Vertical layout swaps dimensions cleanly
+FP.db.potionBar.count = 4
+FP.db.potionBar.layout = "col"
+FP.db.potionBar.vertical = true
+UI.UpdatePotionBar()
+fails(pb:GetHeight() > pb:GetWidth(), "Vertical layout makes bar taller than wide")
+
+-- Auto-Best Food is class-aware AND beats higher-ilvl plain food (Alterac Swiss) & ignores pure drinks!
+FP.Crafting = {
+    ItemSummary = function(id)
+        if id == 13928 then return "+10 Agi" end
+        if id == 20452 then return "+20 Str" end
+        if id == 13931 then return "+8 MP5" end
+        if id == 18045 then return "+12 Sta, +12 Spi" end
+        if id == 8932  then return "2148 HP" end
+        if id == 8079  then return "4200 Mana" end
+    end,
+}
+local foodList = {
+    { id = 8932,  name = "Alterac Swiss",          classID = 0, subClassID = 5, ilvl = 55, count = 10 },
+    { id = 18045, name = "Tender Wolf Steak",      classID = 0, subClassID = 5, ilvl = 50, count = 5  },
+    { id = 8079,  name = "Conjured Crystal Water", classID = 0, subClassID = 5, ilvl = 65, count = 20 },
+}
+local pickedFood = UI._ResolveAutoPotion("food", foodList, {})
+fails(pickedFood and pickedFood.id == 18045,
+    "Auto-Best Food picks Tender Wolf Steak (+12 Sta, +12 Spi) over Alterac Swiss (2148 HP) and Crystal Water, got " .. tostring(pickedFood and pickedFood.name))
+
+-- Class-aware food choice across Grilled Squid (+10 Agi), Smoked Desert Dumplings (+20 Str), Nightfin Soup (+8 MP5)
+local richFood = {
+    { id = 18045, name = "Tender Wolf Steak",      classID = 0, subClassID = 5, ilvl = 50, count = 5 },
+    { id = 13928, name = "Grilled Squid",          classID = 0, subClassID = 5, ilvl = 55, count = 5 },
+    { id = 20452, name = "Smoked Desert Dumplings",classID = 0, subClassID = 5, ilvl = 60, count = 5 },
+    { id = 13931, name = "Nightfin Soup",          classID = 0, subClassID = 5, ilvl = 55, count = 5 },
+}
+local origUnitClass = UnitClass
+UnitClass = function() return "Hunter", "HUNTER" end
+fails(UI._ResolveAutoPotion("food", richFood, {}).id == 13928, "Hunter picks Grilled Squid (+10 Agi)")
+UnitClass = function() return "Warrior", "WARRIOR" end
+fails(UI._ResolveAutoPotion("food", richFood, {}).id == 20452, "Warrior picks Smoked Desert Dumplings (+20 Str)")
+UnitClass = function() return "Priest", "PRIEST" end
+fails(UI._ResolveAutoPotion("food", richFood, {}).id == 13931, "Priest picks Nightfin Soup (+8 MP5)")
+UnitClass = origUnitClass
+
+-- 7. Status Bar Undermine Reals integration (auto-shows when > 0, hides cleanly when unchecked!)
+C_CurrencyInfo = {
+    GetCurrencyListSize = function() return 1 end,
+    GetCurrencyListInfo = function(i)
+        if i == 1 then return { name = "Tarnished Undermine Real", quantity = 14, iconFileID = 133784, currencyID = 3001 } end
+    end,
+    GetCurrencyInfo = function(id)
+        if id == 3001 then return { name = "Tarnished Undermine Real", quantity = 14, iconFileID = 133784 } end
+    end,
+}
+FP.db.counter.layout = "bar"
+FP.db.counter.showReals = nil
+UI.Update()
+fails(cnt.text._text and cnt.text._text:find("Reals", 1, true) and cnt.text._text:find("14", 1, true),
+    "Status bar shows Undermine Reals (14) automatically when > 0")
+FP.db.counter.showReals = false
+UI.Update()
+fails(cnt.text._text and not cnt.text._text:find("Reals", 1, true),
+    "Unchecking showReals hides Undermine Reals from status bar")
+
+-- 8. Equippable Use-Trinket (Luffa) on Quick Potion Bar: auto-swaps real trinket back after use + cooldown clearing!
+itemMeta[19141] = { name = "Luffa", classID = 4, subClassID = 0, equipLoc = "INVTYPE_TRINKET", icon = 134077 }
+itemMeta[11815] = { name = "Hand of Justice", classID = 4, subClassID = 0, equipLoc = "INVTYPE_TRINKET", icon = 133442 }
+local invWorn = { [13] = 11815, [14] = 11122 }
+local cursorItem = nil
+local cursorFromBagSlot = nil
+_G.GetInventoryItemID = function(_, s) return invWorn[s] end
+_G.CursorHasItem = function() return cursorItem ~= nil end
+_G.ClearCursor = function()
+    if cursorItem and cursorFromBagSlot and not bagSlots[cursorFromBagSlot] then
+        bagSlots[cursorFromBagSlot] = cursorItem
+    end
+    cursorItem, cursorFromBagSlot = nil, nil
+end
+C_Container.PickupContainerItem = function(bag, slot)
+    if bag ~= 0 then return end
+    if cursorItem == nil then
+        cursorItem = bagSlots[slot]
+        bagSlots[slot] = nil
+        cursorFromBagSlot = slot
+    else
+        local old = bagSlots[slot]
+        bagSlots[slot] = cursorItem
+        cursorItem = old
+        cursorFromBagSlot = old and slot or nil
+    end
+end
+_G.PickupInventoryItem = function(invSlot)
+    -- Real WoW behavior: swaps cursor item into invSlot and puts the previously-worn item onto the cursor!
+    local prevWorn = invWorn[invSlot]
+    invWorn[invSlot] = cursorItem and cursorItem.itemID or nil
+    cursorItem = prevWorn and { itemID = prevWorn, stackCount = 1, hyperlink = "|Hitem:" .. prevWorn .. ":|h[item]|h" } or nil
+end
+_G.EquipCursorItem = function(invSlot)
+    -- Real WoW behavior: equips cursor item into invSlot and moves the replaced item into the bag slot, leaving cursor empty.
+    if not cursorItem then return end
+    local prevWorn = invWorn[invSlot]
+    invWorn[invSlot] = cursorItem.itemID
+    if prevWorn and cursorFromBagSlot then
+        bagSlots[cursorFromBagSlot] = { itemID = prevWorn, stackCount = 1, hyperlink = "|Hitem:" .. prevWorn .. ":|h[item]|h" }
+    end
+    cursorItem, cursorFromBagSlot = nil, nil
+end
+C_Item.GetItemSpell = function(id) if id == 19141 then return "Cleanse Bleed", 23451 end end
+C_Item.EquipItemByName = function(id, slot)
+    if slot then invWorn[slot] = id end
+end
+
+-- Put Luffa in slot 5 & arm before click while Hand of Justice is worn in slot 13
+FP.db.potionBar.count = 8
+FP.db.potionBar.slots[5] = { kind = "item", id = 19141, name = "Luffa", icon = 134077 }
+bagSlots = {
+    { itemID = 19141, stackCount = 1, hyperlink = "|Hitem:19141:|h[Luffa]|h" },
+}
+UI._ArmGadgetBeforeClick(19141)
+-- Simulate WoW equipping Luffa into slot 13 (moving Hand of Justice into bags)
+invWorn[13] = 19141
+bagSlots = {
+    { itemID = 11815, stackCount = 1, hyperlink = "|Hitem:11815:|h[Hand of Justice]|h" },
+}
+UI._OnPotionEquipmentChanged("PLAYER_EQUIPMENT_CHANGED", 13)
+fails(FP.db.potionBar.swapBack[13] and FP.db.potionBar.swapBack[13].restoreID == 11815,
+    "Equipping Luffa from Potion Bar remembers Hand of Justice (11815) for slot 13")
+
+UI.UpdatePotionBar()
+local pb5 = _G.EZGGPotionBtn5
+fails(pb5 and pb5._eqSlot == 13 and pb5._count == 1,
+    "Equipped Luffa shows count=1 & EQ slot instead of fading to red 0")
+
+-- 8a. Simulate Luffa's Use spell firing via EquipCursorItem -> Hand of Justice back on, Luffa in bag, cursor empty!
+UI._OnPotionSpellCast("UNIT_SPELLCAST_SUCCEEDED", "player", "cast1", 23451)
+fails(invWorn[13] == 11815 and bagSlots[1] and bagSlots[1].itemID == 19141 and not _G.CursorHasItem()
+    and FP.db.potionBar.swapBack[13] == nil,
+    "Using Luffa swaps Hand of Justice back into slot 13, puts Luffa in bag, and leaves cursor empty!")
+
+-- 8b. Regression test for PickupInventoryItem fallback (no EquipCursorItem): must NOT double-swap Luffa right back on!
+local savedEquipCursor = _G.EquipCursorItem
+_G.EquipCursorItem = nil
+UI._ArmGadgetBeforeClick(19141)
+invWorn[13] = 19141
+bagSlots = { { itemID = 11815, stackCount = 1, hyperlink = "|Hitem:11815:|h[Hand of Justice]|h" } }
+UI._OnPotionEquipmentChanged("PLAYER_EQUIPMENT_CHANGED", 13)
+UI._OnPotionSpellCast("UNIT_SPELLCAST_SUCCEEDED", "player", "cast2", 23451)
+fails(invWorn[13] == 11815 and bagSlots[1] and bagSlots[1].itemID == 19141 and not _G.CursorHasItem(),
+    "PickupInventoryItem fallback drops Luffa cleanly in bag instead of re-equipping it!")
+_G.EquipCursorItem = savedEquipCursor
+
+-- 8c. Combat use -> queues pending restore, then PLAYER_REGEN_ENABLED swaps Hand of Justice back on!
+local origCombat = _G.InCombatLockdown
+UI._ArmGadgetBeforeClick(19141)
+invWorn[13] = 19141
+bagSlots = { { itemID = 11815, stackCount = 1, hyperlink = "|Hitem:11815:|h[Hand of Justice]|h" } }
+UI._OnPotionEquipmentChanged("PLAYER_EQUIPMENT_CHANGED", 13)
+_G.InCombatLockdown = function() return true end
+UI._OnPotionSpellCast("UNIT_SPELLCAST_SUCCEEDED", "player", "cast3", 23451)
+fails(invWorn[13] == 19141, "In-combat Luffa use waits until combat ends to swap back")
+_G.InCombatLockdown = function() return false end
+fire("PLAYER_REGEN_ENABLED")
+fails(invWorn[13] == 11815 and bagSlots[1] and bagSlots[1].itemID == 19141 and not _G.CursorHasItem(),
+    "Leaving combat automatically swaps Hand of Justice back on after in-combat Luffa use!")
+_G.InCombatLockdown = origCombat
+
+-- Verify expired cooldown explicitly clears instead of staying stuck!
+local fakeNow = 1000
+local origGetTime = _G.GetTime
+_G.GetTime = function() return fakeNow end
+local clearedCount = 0
+local setCDArgs = nil
+pb5.cd.Clear = function() clearedCount = clearedCount + 1 end
+pb5.cd.SetCooldown = function(_, s, d) setCDArgs = { s, d } end
+pb5._itemID, pb5._count, pb5._eqSlot = 19141, 1, nil
+C_Container.GetItemCooldown = function() return 900, 300, 1 end -- active: 200s left
+UI._UpdatePotionCooldowns()
+fails(setCDArgs and setCDArgs[1] == 900 and setCDArgs[2] == 300, "Active cooldown sets spiral")
+fakeNow = 1205 -- 5+ min elapsed -> expired!
+UI._UpdatePotionCooldowns()
+fails(clearedCount >= 1, "Expired cooldown explicitly clears instead of staying stuck on bar")
+_G.GetTime = origGetTime
+
+-- 9. Window Skins (all 4 skins incl. Warcraft Classic): live switching must update HUD + minimap without stack overflow!
+_G.Minimap = makeFrame("Frame", "Minimap")
+_G.Minimap._w = 140
+_G.Minimap.GetCenter = function() return 500, 500 end
+_G.Minimap.GetEffectiveScale = function() return 1 end
+UI.SetMinimapShown(true)
+local borderColor = nil
+_G.EZGGMinimapButton._border.SetVertexColor = function(_, r, g, b, a) borderColor = { r, g, b, a } end
+
+for _, sk in ipairs({ "forged", "warcraft", "atmospheric", "slate", "forged" }) do
+    FP.db.windowSkin = sk
+    FP.Theme.ApplyAllWindowSkins()
+    FP.ApplyHUDStyles()
+    fails(FP.Theme.WindowSkin() == sk, "WindowSkin switches cleanly to " .. sk .. " without recursion")
+end
+FP.db.windowSkin = "warcraft"
+FP.Theme.ApplyAllWindowSkins()
+fails(borderColor and borderColor[1] > 0.9 and borderColor[2] > 0.8,
+    "Warcraft Classic skin tints minimap button ring to Blizzard burnished gold")
+FP.db.windowSkin = "forged"
+FP.Theme.ApplyAllWindowSkins()
+fails(borderColor and borderColor[2] > 0.9 and borderColor[1] < 0.4,
+    "Emerald Forged skin restores minimap button ring to EZGG emerald")
+
+print("OK mount & counter & potions")

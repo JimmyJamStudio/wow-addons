@@ -1,0 +1,219 @@
+-- Offline test of FP.Travel (Travel Mode / mount-speed gear swap & auto-lock) in Macros.lua.
+--   luajit tools/test-travel.lua addon/EZGG
+local dir = (arg[1] or "addon/EZGG") .. "/"
+local FP = { db = {} }
+local handlers = {}
+function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn); return true end
+local printed = {}
+function FP:Print(m) printed[#printed + 1] = m end
+function FP:Schedule(_, _, fn) fn() end
+local function fire(ev) for _, fn in ipairs(handlers[ev] or {}) do fn(ev) end end
+local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
+
+local ITEM_INFO = {
+    [11122] = { "INVTYPE_TRINKET", 134000, "Carrot on a Stick" },
+    [20001] = { "INVTYPE_HAND",    134001, "Swift Rider Gloves" },
+    [20002] = { "INVTYPE_HAND",    134002, "Devilsaur Gauntlets" },
+    [20003] = { "INVTYPE_FEET",    134003, "Mithril Spur Boots" },
+    [20004] = { "INVTYPE_FEET",    134004, "Combat Boots" },
+    [20005] = { "INVTYPE_TRINKET", 134005, "Blackhand's Breadth" },
+}
+local LINK = {
+    [11122] = "|cff1eff00|Hitem:11122::::::::60:::::::|h[Carrot on a Stick]|h|r",
+    [20001] = "|cff0070dd|Hitem:20001::::::::60:::::::|h[Swift Rider Gloves]|h|r",
+    [20002] = "|cff0070dd|Hitem:20002::::::::60:::::::|h[Devilsaur Gauntlets]|h|r",
+    [20003] = "|cff0070dd|Hitem:20003:464:::::::60:::::::|h[Mithril Spur Boots]|h|r", -- enchant 464 = Mithril Spurs!
+    [20004] = "|cff0070dd|Hitem:20004::::::::60:::::::|h[Combat Boots]|h|r",
+    [20005] = "|cff0070dd|Hitem:20005::::::::60:::::::|h[Blackhand's Breadth]|h|r",
+}
+
+C_Item = {
+    GetItemInfoInstant = function(id)
+        local d = ITEM_INFO[id]
+        if not d then return nil end
+        return id, "Armor", "Mail", d[1], d[2]
+    end,
+}
+
+-- Equipped combat gear & bag travel gear (including a custom +5% mount speed Forever glove via tooltip!)
+local equipped = {
+    [10] = LINK[20002], -- Devilsaur Gauntlets
+    [8]  = LINK[20004], -- Combat Boots
+    [14] = LINK[20005], -- Blackhand's Breadth
+}
+local bagSlots = {
+    [0] = {
+        { itemID = 11122, hyperlink = LINK[11122] },
+        { itemID = 20001, hyperlink = LINK[20001] },
+        { itemID = 20003, hyperlink = LINK[20003] },
+    },
+}
+
+local cursor
+function GetInventoryItemLink(_, slot) return equipped[slot] end
+function CursorHasItem() return cursor ~= nil end
+function ClearCursor() cursor = nil end
+function EquipCursorItem(invSlot)
+    if not cursor then return end
+    local old = equipped[invSlot]
+    local b, s = cursor.bag, cursor.slot
+    equipped[invSlot] = bagSlots[b][s].hyperlink
+    bagSlots[b][s] = old and { itemID = tonumber(old:match("item:(%d+)")), hyperlink = old } or nil
+    cursor = nil
+end
+C_Container = {
+    GetContainerNumSlots = function(b) return bagSlots[b] and 4 or 0 end,
+    GetContainerItemInfo = function(b, s) return bagSlots[b] and bagSlots[b][s] end,
+    PickupContainerItem = function(b, s)
+        if bagSlots[b] and bagSlots[b][s] then cursor = { bag = b, slot = s } end
+    end,
+}
+C_TooltipInfo = {
+    GetBagItem = function(b, s)
+        local it = bagSlots[b] and bagSlots[b][s]
+        if it and it.itemID == 20001 then
+            return { lines = { { leftText = "Equip: Increases mount speed by 5%." } } }
+        end
+        return { lines = {} }
+    end,
+    GetInventoryItem = function() return { lines = {} } end,
+}
+
+local mounted, inCombat = false, false
+function IsMounted() return mounted end
+function InCombatLockdown() return inCombat end
+NUM_BAG_SLOTS = 0
+
+assert(loadfile(dir .. "Macros.lua"))("EZGG", FP)
+local Travel = FP.Travel
+fails(Travel ~= nil, "FP.Travel loaded")
+
+-- 1. Auto-detect finds Carrot (11122), Mithril Spurs boots (enchant 464), and custom +5% mount speed gloves (tooltip)!
+local nFound = Travel.AutoDetect(true)
+fails(nFound == 3, "AutoDetect found all 3 mount-speed pieces, got " .. nFound)
+fails(FP.db.travel.slots[10].id == 20001, "Hands slot picked custom +5% mount speed gloves")
+fails(FP.db.travel.slots[8].id == 20003, "Feet slot picked Mithril Spurs boots (enchant 464)")
+fails(FP.db.travel.slots[14].id == 11122, "Trinket 2 slot picked Carrot on a Stick (11122)")
+
+-- 2. Auto-lock covers all 3 Travel items
+local locks = Travel.LockedItems()
+fails(locks[20001] and locks[20003] and locks[11122], "All 3 travel items auto-locked")
+
+-- 3. Mounting auto-equips travel gear and saves normal combat gear (and auto-locks saved combat gear!)
+mounted = true
+Travel.SyncMounted()
+fails(FP.db.travel.wearing == true, "Travel mode active while mounted")
+fails(equipped[10] == LINK[20001] and equipped[8] == LINK[20003] and equipped[14] == LINK[11122],
+    "Mounted: equipped all 3 travel items")
+fails(Travel.LockedReason(20002) and Travel.LockedReason(20005),
+    "Saved combat gear in bags is auto-locked while wearing travel gear")
+
+-- 4. Dismounting IN COMBAT defers restore until PLAYER_REGEN_ENABLED, then restores combat gear automatically!
+mounted = false
+inCombat = true
+Travel.SyncMounted()
+fails(equipped[10] == LINK[20001] and FP.db.travel.wearing == true, "Dismount in combat waits safely")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(FP.db.travel.wearing == false, "Post-combat cleared wearing flag")
+fails(equipped[10] == LINK[20002] and equipped[8] == LINK[20004] and equipped[14] == LINK[20005],
+    "Post-combat automatically restored Devilsaur Gauntlets, Combat Boots, and Blackhand's Breadth")
+
+-- 5. Manual Toggle while dismounted is NOT undone by subsequent UNIT_AURA / SyncMounted!
+mounted = false
+Travel.Toggle()
+fails(FP.db.travel.wearing == true and equipped[10] == LINK[20001], "Manual toggle equipped Travel Gear while dismounted")
+fire("UNIT_AURA")
+fails(FP.db.travel.wearing == true and equipped[10] == LINK[20001], "UNIT_AURA while dismounted did NOT undo manual toggle")
+Travel.Toggle()
+fails(FP.db.travel.wearing == false and equipped[10] == LINK[20002], "Second manual toggle restored normal gear")
+
+-- 6. Fallback to PickupInventoryItem works when EquipCursorItem is nil (Midnight 12.0 resilience)
+local savedEquipCursor = EquipCursorItem
+EquipCursorItem = nil
+function PickupInventoryItem(invSlot)
+    if not cursor then return end
+    local old = equipped[invSlot]
+    local b, s = cursor.bag, cursor.slot
+    equipped[invSlot] = bagSlots[b][s].hyperlink
+    bagSlots[b][s] = old and { itemID = tonumber(old:match("item:(%d+)")), hyperlink = old } or nil
+    cursor = nil
+end
+Travel.EquipTravel(false)
+fails(FP.db.travel.wearing == true and equipped[14] == LINK[11122], "PickupInventoryItem fallback swapped Carrot into Trinket 2")
+Travel.RestoreNormal(false)
+fails(FP.db.travel.wearing == false and equipped[14] == LINK[20005], "PickupInventoryItem fallback restored Trinket 2")
+EquipCursorItem = savedEquipCursor
+
+-- 7. Already wearing Travel Gear with NO saved normal gear does NOT falsely flip db.wearing = true
+FP.db.travel.savedNormal = {}
+FP.db.travel.normalSlots = {}
+equipped[10] = LINK[20001]
+equipped[8]  = LINK[20003]
+equipped[14] = LINK[11122]
+bagSlots[0] = {}
+local okAlready = Travel.EquipTravel(false)
+fails(okAlready == false and FP.db.travel.wearing == false,
+    "Already wearing Travel Gear with no saved normal gear does NOT fake mode flip")
+
+-- 8. Action Bar Spell Rank Checker & 1-Click Upgrader (FP.SpellRanks)
+local SR = FP.SpellRanks
+fails(SR ~= nil, "FP.SpellRanks loaded")
+
+local spellbook = {
+    [1] = { name = "Aimed Shot",  sub = "Rank 4", spellID = 20902, icon = 135130 },
+    [2] = { name = "Aimed Shot",  sub = "Rank 6", spellID = 20904, icon = 135130 },
+    [3] = { name = "Multi-Shot",  sub = "Rank 3", spellID = 14289, icon = 132330 },
+    [4] = { name = "Multi-Shot",  sub = "Rank 4", spellID = 14290, icon = 132330 },
+    [5] = { name = "Wing Clip",   sub = "Rank 1", spellID = 2974,  icon = 132309 },
+    [6] = { name = "Wing Clip",   sub = "Rank 3", spellID = 14268, icon = 132309 },
+}
+local actionBar = {
+    [1] = { "spell", 20902 }, -- Aimed Shot Rank 4 (outdated -> Rank 6)
+    [2] = { "spell", 14290 }, -- Multi-Shot Rank 4 (already max!)
+    [3] = { "spell", 2974 },  -- Wing Clip Rank 1 (intentional downrank!)
+    [5] = { "macro", 10 },    -- Macro with Multi-Shot(Rank 3)!
+}
+local macroStore = {
+    [10] = { "Burst", 134400, "#showtooltip\n/cast Multi-Shot(Rank 3)" },
+}
+local pickedSpellID
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #spellbook } end,
+    GetSpellBookItemInfo = function(i) return { itemType = 1, spellID = spellbook[i].spellID, iconID = spellbook[i].icon } end,
+    GetSpellBookItemName = function(i) return spellbook[i].name, spellbook[i].sub end,
+    PickupSpellBookItem = function(i) pickedSpellID = spellbook[i].spellID end,
+}
+function GetActionInfo(slot)
+    local a = actionBar[slot]
+    if a then return a[1], a[2] end
+end
+function PlaceAction(slot)
+    if pickedSpellID then actionBar[slot] = { "spell", pickedSpellID }; pickedSpellID = nil end
+end
+function GetMacroInfo(id)
+    local m = macroStore[id]
+    if m then return m[1], m[2], m[3] end
+end
+function EditMacro(id, name, icon, body)
+    macroStore[id] = { name, icon, body }
+    return id
+end
+
+local foundOutdated = SR.Scan(false)
+fails(#foundOutdated == 3, "SpellRanks found 3 outdated entries (Aimed Shot R4, Wing Clip R1, Multi-Shot R3 macro), got " .. #foundOutdated)
+
+-- Ignore intentional downrank (Wing Clip Rank 1)
+SR.SetIgnored("Wing Clip:1", true)
+fails(SR.Count() == 2, "Ignoring Wing Clip Rank 1 leaves 2 outdated entries, got " .. SR.Count())
+
+-- Upgrade All upgrades BOTH Aimed Shot R4 -> R6 on Bar 1 Slot 1 AND Multi-Shot(Rank 3) -> (Rank 4) in macro!
+local nUp = SR.UpgradeAll()
+fails(nUp == 2, "UpgradeAll upgraded 2 entries, got " .. nUp)
+fails(actionBar[1][2] == 20904, "Action slot 1 upgraded to Aimed Shot Rank 6 (20904)")
+fails(actionBar[3][2] == 2974, "Ignored Wing Clip Rank 1 left untouched")
+fails(macroStore[10][3]:find("Multi%-Shot%(Rank 4%)") ~= nil, "Ranked macro upgraded to Multi-Shot(Rank 4)")
+fails(SR.Count() == 0, "Zero non-ignored outdated spells remain")
+
+print("OK travel & spellranks")

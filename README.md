@@ -4,7 +4,7 @@ Jimmy Jam Studio's World of Warcraft add-ons. Each add-on project lives in its o
 
 | Project | What it is | Game |
 | --- | --- | --- |
-| [ForeverPlanner](ForeverPlanner/) | Restock reminders, crafting planner and craft goals, class macros | WoW: Forever |
+| [EZGG](EZGG/) | All-in-One Forever HUD & Companion: Quest & Dungeon Tracker, Party Sync, Travel Gear Swap, Item Locks, Crafting & Queue, Restock | WoW: Forever |
 
 ## Layout
 
@@ -17,7 +17,7 @@ Add-ons embed their libraries so players install one thing. Each project with em
 - `pwsh <project>/tools/update-libs.ps1 -Check` reports whether the embedded copy matches the version installed in the game. Your add-on manager keeps the installed one up to date.
 - `pwsh <project>/tools/update-libs.ps1` refreshes the embedded copy. Commit the result.
 - The pre-commit hook in `.githooks/` runs the check and warns without blocking the commit. Enable it once per clone with `git config core.hooksPath .githooks`.
-- In game, `/fp version` shows the embedded and installed versions.
+- In game, `/ezgg version` shows the embedded and installed versions.
 
 Run the check before every release.
 
@@ -33,5 +33,5 @@ Link each add-on folder into the game's `Interface\AddOns` with a directory junc
 
 ```powershell
 $addons = "D:\Warcraft\World of Warcraft\_forever_\Interface\AddOns"
-New-Item -ItemType Junction -Path "$addons\ForeverPlanner" -Target "D:\GitHub\wow-addons\ForeverPlanner\addon\ForeverPlanner"
+New-Item -ItemType Junction -Path "$addons\EZGG" -Target "D:\GitHub\wow-addons\EZGG\addon\EZGG"
 ```

@@ -1,0 +1,279 @@
+-- Offline unit tests for Crafting.lua:
+--   1. Profession Cooldowns (Refined Deeprock Salt / Salt Shaker, Mooncloth, Transmutes):
+--      locked skill prep checklist, unlocked ready state, live countdown timer, HUD pinning & usable Salt Shaker button.
+--   2. Specializations (Leatherworking / Blacksmithing / Engineering):
+--      Horde vs Alliance unlock quests & trainers, live IsPlayerSpell detection, live bag+bank requirement counts.
+--   3. QuestieDB NPC location lookup (C.NpcLocation) & C.FormatCD formatting.
+
+local dir = arg[1] or "addon/EZGG"
+local function fails(cond, msg)
+    if not cond then
+        io.stderr:write("FAIL: " .. tostring(msg) .. "\n")
+        os.exit(1)
+    end
+end
+
+local nowEpoch, nowGetTime = 1700000000, 500
+function time() return nowEpoch end
+function GetTime() return nowGetTime end
+local playerLevel, playerFaction = 53, "Horde"
+function UnitLevel() return playerLevel end
+function UnitFactionGroup() return playerFaction end
+local playerSpells = {}
+function IsPlayerSpell(id) return playerSpells[id] == true end
+function IsSpellKnown(id) return playerSpells[id] == true end
+
+local bagItems, bankItems = {}, {}
+local itemCD = {}
+C_Container = {
+    GetContainerNumSlots = function(b) return b == 0 and 20 or 0 end,
+    GetContainerItemInfo = function(b, slot)
+        if b ~= 0 then return nil end
+        return bagItems[slot]
+    end,
+    GetItemCooldown = function(id)
+        local c = itemCD[id]
+        if c then return c[1], c[2], 1 end
+        return 0, 0, 1
+    end,
+}
+C_Item = {
+    GetItemNameByID = function(id)
+        return ({
+            [15846] = "Salt Shaker",
+            [8150]  = "Deeprock Salt",
+            [15407] = "Cured Rugged Hide",
+            [8193]  = "Nightscape Tunic",
+            [8197]  = "Nightscape Boots",
+            [8175]  = "Nightscape Pants",
+            [8189]  = "Turtle Scale Breastplate",
+            [8191]  = "Turtle Scale Helm",
+            [8167]  = "Turtle Scale",
+            [4304]  = "Thick Leather",
+            [8169]  = "Thick Hide",
+            [8153]  = "Wildvine",
+            [14526] = "Pattern: Mooncloth",
+            [14256] = "Felcloth",
+        })[id]
+    end,
+}
+
+local skillLines = {
+    { "Professions", true, 0, 0 },
+    { "Leatherworking", false, 235, 300 },
+}
+function GetNumSkillLines() return #skillLines end
+function GetSkillLineInfo(i)
+    local s = skillLines[i]
+    return s[1], s[2], nil, s[3], nil, nil, s[4]
+end
+function GetProfessions() return 1 end
+function GetProfessionInfo(i)
+    if i == 1 then return "Leatherworking", 133611, skillLines[2][3], 300, 0, 0, 165 end
+end
+
+_G.LibQuestieDB = {
+    Npc = {
+        spawns = function(id)
+            if id == 7870 then return { [440] = { { 63.4, 59.1 } } } end -- Caryssia Moonhunter (Feralas/Tanaris stub)
+            if id == 7867 then return { [357] = { { 74.5, 42.9 } } } end -- Thorkaf Dragoneye
+        end,
+    },
+}
+
+local FP = {
+    db = {
+        bank = { all = bankItems },
+        learned = {},
+        profCDs = {},
+        trackedCDs = {},
+    },
+    Items = {
+        BagIDs = function() return { 0 } end,
+        CountAll = function()
+            local c = {}
+            for _, slot in pairs(bagItems) do
+                c[slot.itemID] = (c[slot.itemID] or 0) + (slot.stackCount or 1)
+            end
+            return c
+        end,
+    },
+    ZONES = {
+        [440] = { 1446, "Tanaris" },
+        [357] = { 1444, "Feralas" },
+    },
+}
+function FP:On() end
+function FP:Print() end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+FP.Goals = { Update = function() end }
+
+assert(loadfile(dir .. "/Crafting.lua"))("EZGG", FP)
+local C = FP.Crafting
+
+-- 1. FormatCD formatting
+fails(C.FormatCD(0) == "READY", "FormatCD(0) is READY, got " .. tostring(C.FormatCD(0)))
+fails(C.FormatCD(259200) == "3d 0h" or C.FormatCD(259200) == "3d", "FormatCD(3d) formats days cleanly, got " .. tostring(C.FormatCD(259200)))
+fails(C.FormatCD(3600 * 5 + 60 * 12) == "5h 12m", "FormatCD(5h 12m) is '5h 12m', got " .. tostring(C.FormatCD(3600 * 5 + 60 * 12)))
+
+-- 2. Leatherworking 235 (< 250): Salt Shaker cooldown shows locked + prep checklist!
+local lw = { id = 165, name = "Leatherworking", skill = 235 }
+local cds = C.ProfessionCooldowns(lw)
+fails(#cds == 1 and cds[1].cd.key == "lw_salt", "LW has 1 cooldown (Salt Shaker)")
+fails(not cds[1].unlocked and cds[1].pointsLeft == 15, "At LW 235, Salt Shaker is locked (15 skill short)")
+fails(not cds[1].hasTool and #cds[1].missingMats == 1 and #cds[1].prepMissing == 2,
+    "Missing Salt Shaker and Deeprock Salt flagged in prep checklist")
+
+-- Add Salt Shaker in bags and Deeprock Salt in bank, hit LW 250 -> ready!
+bagItems[1] = { itemID = 15846, stackCount = 1 }
+bankItems[8150] = 3
+lw.skill = 250
+skillLines[2][3] = 250
+cds = C.ProfessionCooldowns(lw)
+fails(cds[1].unlocked and cds[1].ready and cds[1].canCraftNow and cds[1].hasTool and cds[1].mats[1].have == 3,
+    "At LW 250 with Salt Shaker (bags) + Deeprock Salt (bank), cooldown is ready and craftable")
+
+-- Pin Salt Shaker to HUD tracker -> exposes clickable usable item 15846!
+C.SetTrackedCooldown("lw_salt", true)
+local cdLines, cdKeys, cdMeta = C.TrackerCooldownLines()
+fails(#cdLines >= 1 and cdKeys[1] == "lw_salt" and cdLines[1]:find("Refined Deeprock Salt") and cdLines[1]:find("READY"),
+    "Pinned Salt Shaker cooldown renders READY header on HUD tracker")
+fails(cdMeta[1] and cdMeta[1].useItem == 15846, "Pinned ready Salt Shaker attaches clickable Salt Shaker (15846) button")
+
+-- Active 2-day cooldown on Salt Shaker -> ready == false with live remaining time!
+itemCD[15846] = { nowGetTime - 3600, 259200 } -- 71h remaining
+cds = C.ProfessionCooldowns(lw)
+fails(not cds[1].ready and cds[1].remaining > 250000, "Active Salt Shaker cooldown reports not ready and remaining seconds")
+
+-- 3. Specializations: Leatherworking (Horde vs Alliance), active detection, live bag+bank item counts
+bagItems[2] = { itemID = 8193, stackCount = 1 } -- 1x Nightscape Tunic (for Elemental)
+bankItems[8175] = 2                              -- 2x Nightscape Pants in bank (for Tribal)
+local specs = C.Specializations(lw)
+fails(#specs == 3 and not specs[1].known and not specs[2].known and not specs[3].known,
+    "LW lists all 3 specs (Dragonscale, Elemental, Tribal) with none learned yet")
+fails(specs[1].loc.npc == "Thorkaf Dragoneye" and specs[1].loc.zone == "Badlands",
+    "Horde Dragonscale trainer is Thorkaf Dragoneye in Badlands")
+fails(specs[3].loc.npc == "Se'Jib" and specs[3].loc.zone == "Stranglethorn Vale",
+    "Horde Tribal trainer is Se'Jib in Stranglethorn Vale")
+fails(specs[1].skillOk and specs[1].levelOk, "At LW 250 & lvl 53, LW specializations meet skill/level prereqs")
+
+-- Check Alliance trainer swaps cleanly
+playerFaction = "Alliance"
+local specsA = C.Specializations(lw)
+fails(specsA[1].loc.npc == "Peter Galen" and specsA[1].loc.zone == "Azshara",
+    "Alliance Dragonscale trainer is Peter Galen in Azshara")
+fails(specsA[3].loc.npc == "Caryssia Moonhunter" and specsA[3].loc.zone == "Feralas",
+    "Alliance Tribal trainer is Caryssia Moonhunter in Feralas")
+
+-- Learn Tribal Leatherworking (10660) -> active spec detected!
+playerSpells[10660] = true
+specs = C.Specializations(lw)
+fails(specs[3].known and C.SpecName(10660) == "Tribal" and C.HasSpec(10660),
+    "IsPlayerSpell(10660) marks Tribal Leatherworking active")
+
+-- Blacksmithing has all 5 specs (Armorsmith, Weaponsmith, Axe/Hammer/Sword masters) & parent check!
+local bsSpecs = C.Specializations({ id = 164, name = "Blacksmithing", skill = 260 })
+fails(#bsSpecs == 5 and bsSpecs[3].spec.parentSpec == 9787 and not bsSpecs[3].parentOk,
+    "Blacksmithing lists 5 specs and gates Master Axesmith behind Weaponsmith")
+playerSpells[9787] = true -- learn Weaponsmith
+bsSpecs = C.Specializations({ id = 164, name = "Blacksmithing", skill = 260 })
+fails(bsSpecs[3].parentOk, "Learning Weaponsmith unlocks Master Axesmith parent requirement")
+
+-- Engineering has Gnomish & Goblin
+local engSpecs = C.Specializations({ id = 202, name = "Engineering", skill = 210 })
+fails(#engSpecs == 2 and engSpecs[1].spec.short == "Gnomish" and engSpecs[2].spec.short == "Goblin",
+    "Engineering lists Gnomish & Goblin specializations")
+
+-- 4. QuestieDB NPC location lookup
+local zname, areaID, x, y = C.NpcLocation(7870)
+fails(zname == "Tanaris" and areaID == 440 and x == 63.4 and y == 59.1,
+    "C.NpcLocation resolves NPC spawn zone & coords via QuestieDB")
+
+-- 5. Concise item stat & buff summarizer (Cooking foods, Elixirs, Gear)
+fails(C.ParseItemSummaryLines({
+    { leftText = "Tender Wolf Steak" },
+    { leftText = "Use: Restores 1392 health over 30 sec. If you spend at least 10 seconds eating you will become well fed and gain 12 Stamina and Spirit for 15 min." },
+}) == "+12 Sta, +12 Spi", "Tender Wolf Steak parses real Classic Well Fed wording (+12 Sta, +12 Spi)")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Grilled Squid" },
+    { leftText = "Use: Restores 874 health over 27 sec. Also increases your Agility by 10 for 10 min." },
+}) == "+10 Agi", "Grilled Squid parses +10 Agi")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Nightfin Soup" },
+    { leftText = "Use: Restores 874 health over 27 sec. Restores 8 mana per 5 sec for 10 min." },
+}) == "+8 MP5", "Nightfin Soup parses +8 MP5")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Elixir of the Mongoose" },
+    { leftText = "Use: Increases Agility by 25 and improves your chance to get a critical strike by 2% for 1 hour." },
+}) == "+25 Agi, +2% Crit", "Elixir of the Mongoose parses +25 Agi, +2% Crit")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Devilsaur Gauntlets" },
+    { leftText = "+9 Stamina" },
+    { leftText = "Equip: +28 Attack Power." },
+    { leftText = "Equip: Improves your chance to get a critical strike by 1%." },
+}) == "+9 Sta, +28 AP, +1% Crit", "Devilsaur Gauntlets parses +9 Sta, +28 AP, +1% Crit")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Alterac Swiss" },
+    { leftText = "Use: Restores 2148 health over 30 sec. Must remain seated while eating." },
+}) == "2148 HP", "Plain food falls back cleanly to 2148 HP")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Spotted Yellowtail" },
+    { leftText = "Use: Restores 1392 health over 30 sec. Must remain seated while eating." },
+    { leftText = "If you spend at least 10 sec eating, you will become well fed and gain 22 Spell Damage for 15 min. Additionally, experience gained from kills is increased by 5%." },
+}) == "+22 SP, +5% XP", "Forever Spotted Yellowtail parses +22 SP, +5% XP")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Forever Caster Feast" },
+    { leftText = "Use: Become well fed and gain 14 Spell Damage and 10 Spirit for 15 min." },
+}) == "+14 SP, +10 Spi", "Multi-stat Forever Well Fed parses +14 SP, +10 Spi")
+
+fails(C.ParseItemSummaryLines({
+    { leftText = "Healer Food" },
+    { leftText = "Use: Increases healing done by up to 33 and damage done by up to 11 for all magical spells and effects for 15 min." },
+}) == "+33 Heal, +11 SP", "Split Heal + Spell Damage parses +33 Heal, +11 SP")
+
+-- 6. Recipe Set / Family Grouping (Leatherworking iconic + dynamic Forever sets, Cooking stat roles)
+local lwGroups = C.GroupRecipesBySet(165, {
+    { name = "Devilsaur Gauntlets", req = 290, learned = true },
+    { name = "Devilsaur Leggings", req = 300, learned = false },
+    { name = "Stormshroud Armor", req = 285, learned = true },
+    { name = "Stormshroud Pants", req = 295, learned = true },
+    { name = "Black Dragonscale Breastplate", req = 290, learned = false },
+    { name = "Heavy Armor Kit", req = 150, learned = true },
+    { name = "Timberwolf Tunic", req = 260, learned = false },
+    { name = "Timberwolf Boots", req = 265, learned = false },
+})
+local byName = {}
+for _, g in ipairs(lwGroups) do byName[g.name] = g end
+fails(byName["Devilsaur"] and #byName["Devilsaur"].items == 2 and byName["Devilsaur"].known == 1,
+    "Leatherworking groups Devilsaur set (2 items, 1 known)")
+fails(byName["Stormshroud"] and #byName["Stormshroud"].items == 2,
+    "Leatherworking groups Stormshroud set")
+fails(byName["Black Dragonscale"] and #byName["Black Dragonscale"].items == 1,
+    "Leatherworking groups Black Dragonscale set")
+fails(byName["Armor Kits"] and #byName["Armor Kits"].items == 1,
+    "Leatherworking groups Armor Kits utility category")
+fails(byName["Timberwolf"] and #byName["Timberwolf"].items == 2,
+    "Dynamic set detector auto-groups unknown custom Forever sets sharing a prefix (Timberwolf)")
+
+local cookGroups = C.GroupRecipesBySet(185, {
+    { name = "Spotted Yellowtail", req = 225, _statSummary = "+22 SP, +5% XP" },
+    { name = "Grilled Squid", req = 240, _statSummary = "+10 Agi" },
+    { name = "Tender Wolf Steak", req = 225, _statSummary = "+12 Sta, +12 Spi" },
+})
+local cByName = {}
+for _, g in ipairs(cookGroups) do cByName[g.name] = g end
+fails(cByName["Spell Power & Caster Food"] and cByName["Spell Power & Caster Food"].items[1].name == "Spotted Yellowtail",
+    "Cooking groups Spotted Yellowtail under Spell Power & Caster Food")
+fails(cByName["Melee & Hunter Stat Food"] and cByName["Melee & Hunter Stat Food"].items[1].name == "Grilled Squid",
+    "Cooking groups Grilled Squid under Melee & Hunter Stat Food")
+fails(cByName["Stamina & Spirit Food"] and cByName["Stamina & Spirit Food"].items[1].name == "Tender Wolf Steak",
+    "Cooking groups Tender Wolf Steak under Stamina & Spirit Food")
+
+print("OK crafting")

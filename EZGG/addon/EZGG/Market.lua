@@ -1,0 +1,1272 @@
+-- EZGG: Auction House Scanner, Price/Volume History & Market Analytics (/ezgg market)
+-- Scans WoW: Forever's Auction House (fast GetAll full scan + passive browse capture),
+-- tracks 45-day daily price & supply volume history per item in EZGGMarketDB,
+-- surfaces Buy Low deals & Sell High bag opportunities, and supplies live AH prices
+-- to Crafting Goals, Shopping Lists, and Tooltips without requiring Auctionator.
+local _, FP = ...
+local M = {}
+FP.Market = M
+
+local MAX_HISTORY_DAYS = 45
+local DAY_SEC = 86400
+local PROCESS_BATCH_SIZE = 450 -- chunk size per frame so 25k auctions never freeze the client
+
+local scanState = {
+    active       = false,
+    mode         = nil,    -- "modern" | "full" | "watch"
+    stage        = "idle", -- "idle" | "querying" | "processing"
+    cursor       = 0,
+    total        = 0,
+    batches      = 0,
+    pendingStart = false,
+    pendingMore  = false,
+    agg          = nil,    -- [itemID] = { name, icon, q, prices={}, vol=0, cnt=0 }
+    watchList    = nil,
+    watchIdx     = 0,
+    startedAt    = 0,
+}
+
+local ahOpen = false
+
+local function isModernAH()
+    return C_AuctionHouse and C_AuctionHouse.SendBrowseQuery and C_AuctionHouse.GetBrowseResults and true or false
+end
+
+---------------------------------------------------------------------------
+-- SavedVariables & Realm Helpers (Account-Wide EZGGMarketDB)
+---------------------------------------------------------------------------
+local function currentDay(ts)
+    return math.floor(((ts or (time and time()) or 0) / DAY_SEC))
+end
+
+local function realmKey()
+    local r = (GetRealmName and GetRealmName()) or "Forever"
+    local f = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
+    return r .. "-" .. f
+end
+
+function M.DB()
+    EZGGMarketDB = EZGGMarketDB or {}
+    EZGGMarketDB.version = 1
+    EZGGMarketDB.realms = EZGGMarketDB.realms or {}
+    EZGGMarketDB.watch = EZGGMarketDB.watch or {}
+    EZGGMarketDB.shop = EZGGMarketDB.shop or {}
+    if EZGGMarketDB.tooltips == nil then EZGGMarketDB.tooltips = true end
+    local rk = realmKey()
+    local rdb = EZGGMarketDB.realms[rk]
+    if not rdb then
+        rdb = { items = {}, lastFullScan = 0, scanCount = 0 }
+        EZGGMarketDB.realms[rk] = rdb
+    end
+    rdb.items = rdb.items or {}
+    return rdb, EZGGMarketDB
+end
+
+function M.IsAHOpen()
+    if ahOpen then return true end
+    if _G.AuctionHouseFrame and _G.AuctionHouseFrame.IsShown and _G.AuctionHouseFrame:IsShown() then
+        return true
+    end
+    if _G.AuctionFrame and _G.AuctionFrame.IsShown and _G.AuctionFrame:IsShown() then
+        return true
+    end
+    return false
+end
+
+function M.ScanState()
+    return scanState
+end
+
+---------------------------------------------------------------------------
+-- Currency Formatting
+---------------------------------------------------------------------------
+function M.FormatGold(copper, compact)
+    copper = math.floor(tonumber(copper) or 0)
+    if copper <= 0 then return "|cff7c8594--|r" end
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    if g > 0 then
+        if compact and g >= 100 then
+            return string.format("|cffffd240%dg|r", g)
+        end
+        if s > 0 then
+            return string.format("|cffffd240%dg|r |cffc8d2de%ds|r", g, s)
+        end
+        return string.format("|cffffd240%dg|r", g)
+    elseif s > 0 then
+        if c > 0 and not compact then
+            return string.format("|cffc8d2de%ds|r |cffd68c54%dc|r", s, c)
+        end
+        return string.format("|cffc8d2de%ds|r", s)
+    end
+    return string.format("|cffd68c54%dc|r", c)
+end
+
+function M.FormatAge(ts)
+    if not (ts and ts > 0) then return "never" end
+    local nowT = (time and time()) or ts
+    local diff = math.max(0, nowT - ts)
+    if diff < 60 then return "just now" end
+    if diff < 3600 then return math.floor(diff / 60) .. "m ago" end
+    if diff < 86400 then return math.floor(diff / 3600) .. "h ago" end
+    return math.floor(diff / 86400) .. "d ago"
+end
+
+---------------------------------------------------------------------------
+-- Recording & Daily History Candles
+---------------------------------------------------------------------------
+local function medianOf(sorted)
+    local n = #sorted
+    if n == 0 then return 0 end
+    local mid = math.floor((n + 1) / 2)
+    if n % 2 == 1 then return sorted[mid] end
+    return math.floor((sorted[mid] + sorted[mid + 1]) * 0.5 + 0.5)
+end
+
+-- Record a single item's aggregated snapshot from a scan into EZGGMarketDB.
+-- prices: array of unit buyout prices in copper (>0).
+function M.RecordItemSnapshot(itemID, name, icon, quality, prices, totalVol, listingCount, ts)
+    if not (itemID and itemID > 0 and prices and #prices > 0) then return nil end
+    table.sort(prices)
+    local lo = prices[1]
+    local hi = prices[#prices]
+    local med = medianOf(prices)
+    local nowT = ts or (time and time()) or 0
+    local day = currentDay(nowT)
+
+    local rdb = M.DB()
+    local rec = rdb.items[itemID]
+    if not rec then
+        rec = { hist = {} }
+        rdb.items[itemID] = rec
+    end
+    if name and name ~= "" then rec.name = name end
+    if icon then rec.icon = icon end
+    if quality ~= nil then rec.q = quality end
+    rec.last = nowT
+    rec.min  = lo
+    rec.med  = med
+    rec.max  = hi
+    rec.vol  = totalVol or #prices
+    rec.cnt  = listingCount or #prices
+
+    -- Update today's candle or append a new daily candle
+    local hist = rec.hist
+    local lastC = hist[#hist]
+    if lastC and lastC.d == day then
+        lastC.lo  = math.min(lastC.lo or lo, lo)
+        lastC.hi  = math.max(lastC.hi or hi, hi)
+        lastC.med = med
+        lastC.v   = math.max(lastC.v or 0, rec.vol)
+    else
+        hist[#hist + 1] = { d = day, lo = lo, hi = hi, med = med, v = rec.vol }
+        while #hist > MAX_HISTORY_DAYS do
+            table.remove(hist, 1)
+        end
+    end
+    return rec
+end
+
+function M.GetRecord(itemID)
+    if not itemID then return nil end
+    local rdb = M.DB()
+    return rdb.items[itemID]
+end
+
+-- Primary price lookup for Crafting Goals, Shopping Lists, and Tooltips!
+function M.Price(itemID)
+    local rec = M.GetRecord(itemID)
+    if rec and rec.min and rec.min > 0 then
+        return rec.min, rec.last
+    end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- Watchlist & Bag Inventory Helpers
+---------------------------------------------------------------------------
+function M.IsWatched(itemID)
+    local _, root = M.DB()
+    return (itemID and root.watch[itemID]) and true or false
+end
+
+function M.SetWatched(itemID, on)
+    if not itemID then return end
+    local _, root = M.DB()
+    root.watch[itemID] = on and true or nil
+    if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+end
+
+function M.ToggleWatched(itemID)
+    M.SetWatched(itemID, not M.IsWatched(itemID))
+end
+
+local function bagCount(itemID)
+    if not itemID then return 0 end
+    if C_Item and C_Item.GetItemCount then
+        local ok, n = pcall(C_Item.GetItemCount, itemID, true)
+        if ok and type(n) == "number" then return n end
+    end
+    if GetItemCount then
+        local ok, n = pcall(GetItemCount, itemID, true)
+        if ok and type(n) == "number" then return n end
+    end
+    return 0
+end
+
+local function bagItemIDs()
+    local counts = {}
+    local GetNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+    local GetInfo = C_Container and C_Container.GetContainerItemInfo
+    local GetID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
+    if not GetNumSlots then return counts end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        local okN, slots = pcall(GetNumSlots, bag)
+        for slot = 1, (okN and slots or 0) do
+            local id, stack, bound
+            if GetInfo then
+                local okI, info = pcall(GetInfo, bag, slot)
+                if okI and type(info) == "table" then
+                    id, stack, bound = info.itemID, info.stackCount or 1, info.isBound
+                end
+            elseif GetID then
+                local okID, iid = pcall(GetID, bag, slot)
+                if okID then id, stack = iid, 1 end
+            end
+            if id and id > 0 and not bound then
+                counts[id] = (counts[id] or 0) + (stack or 1)
+            end
+        end
+    end
+    return counts
+end
+
+-- Gather missing reagents from EZGG's active Crafting Queue so they appear in Watchlist!
+local function craftingMatIDs()
+    local out = {}
+    local fn = FP.Goals and (FP.Goals.Shopping or FP.Goals.ShoppingList)
+    if fn then
+        local ok, list = pcall(fn)
+        if ok and type(list) == "table" then
+            for _, row in ipairs(list) do
+                if row.id and ((row.short or 0) > 0 or (row.need or 0) > (row.have or 0)) then
+                    out[row.id] = true
+                end
+            end
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Built-In AH Shopping List (Crafting Queue Mats + Custom Items + 1-Click Buy)
+---------------------------------------------------------------------------
+local boughtSession = {}    -- [key] = qty bought at AH this session (items sit in mailbox until collected)
+local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
+local pendingPrefill = nil  -- { id = itemID, qty = quantity, tries = 0 } for auto-filling AH qty box
+
+local function shopKey(itemID, name)
+    if itemID and itemID > 0 then return "id:" .. itemID end
+    return "name:" .. tostring(name or ""):lower()
+end
+
+local function lookupItemMeta(itemID, fallbackName)
+    local name, icon, q = fallbackName, nil, 1
+    if itemID and itemID > 0 then
+        local rec = M.GetRecord(itemID)
+        if rec then
+            name = rec.name or name
+            icon = rec.icon or icon
+            q    = rec.q ~= nil and rec.q or q
+        end
+        if not name or not icon then
+            local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+            if getInfo then
+                local okI, iName, _, iQ, _, _, _, _, _, _, iTex = pcall(getInfo, itemID)
+                if okI and iName and iName ~= "" then
+                    name = name or iName
+                    icon = icon or iTex
+                    if iQ ~= nil then q = iQ end
+                end
+            end
+        end
+        if not name and C_Item and C_Item.GetItemNameByID then
+            local okN, nStr = pcall(C_Item.GetItemNameByID, itemID)
+            if okN and nStr and nStr ~= "" then name = nStr end
+        end
+        if not icon and C_Item and C_Item.GetItemIconByID then
+            local okT, tex = pcall(C_Item.GetItemIconByID, itemID)
+            if okT and tex then icon = tex end
+        end
+        if not icon then
+            local getInst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+            if getInst then
+                local okIn, _, _, _, _, iTex = pcall(getInst, itemID)
+                if okIn and iTex then icon = iTex end
+            end
+        end
+    end
+    return name or (itemID and ("Item " .. itemID)) or "Unknown", icon or 134400, q or 1
+end
+
+-- Returns combined AH shopping entries:
+--   1) Active Crafting Queue missing non-vendor materials (auto-synced with FP.Goals.Shopping())
+--   2) User's custom Shopping List items (persisted in EZGGMarketDB.shop)
+-- Each row: { key, id, name, icon, quality, need, bought, remain, bank, unitPrice, estCost, source, done }
+function M.ShoppingItems()
+    local _, root = M.DB()
+    local rows = {}
+    local byKey = {}
+
+    -- 1. Crafting Queue missing non-vendor materials
+    local shopFn = FP.Goals and (FP.Goals.Shopping or FP.Goals.ShoppingList)
+    if shopFn then
+        local ok, list = pcall(shopFn)
+        if ok and type(list) == "table" then
+            for _, l in ipairs(list) do
+                local short = l.short or math.max(0, (l.need or 0) - (l.have or 0))
+                if l.id and short > 0 and l.source ~= "vendor" and l.source ~= "craft" then
+                    local k = shopKey(l.id)
+                    local name, icon, q = lookupItemMeta(l.id, l.name)
+                    local bought = boughtSession[k] or 0
+                    local remain = math.max(0, short - bought)
+                    local unitP = M.Price(l.id) or 0
+                    local row = {
+                        key       = k,
+                        id        = l.id,
+                        name      = name,
+                        icon      = icon,
+                        quality   = q,
+                        need      = short,
+                        bought    = bought,
+                        remain    = remain,
+                        bank      = l.fromBank or 0,
+                        unitPrice = unitP,
+                        estCost   = unitP * remain,
+                        source    = "craft",
+                        done      = (remain <= 0),
+                    }
+                    byKey[k] = row
+                    rows[#rows + 1] = row
+                end
+            end
+        end
+    end
+
+    -- 2. Custom user shopping entries (supports itemID OR plain item name)
+    for _, c in ipairs(root.shop or {}) do
+        if c and (c.id or (c.name and c.name ~= "")) then
+            local id = c.id
+            -- Try matching custom text against scanned MarketDB so even typed names get 1-click itemID!
+            if not id and c.name then
+                local low = c.name:lower()
+                local rdb = M.DB()
+                for mid, rec in pairs(rdb.items or {}) do
+                    if rec.name and rec.name:lower() == low then
+                        id = mid
+                        c.id = mid
+                        break
+                    end
+                end
+            end
+            local k = shopKey(id, c.name)
+            local qty = math.max(1, tonumber(c.qty) or 1)
+            local existing = byKey[k]
+            if existing then
+                existing.need = existing.need + qty
+                existing.remain = math.max(0, existing.need - existing.bought)
+                existing.estCost = existing.unitPrice * existing.remain
+                existing.done = (existing.remain <= 0)
+                existing.hasCustom = true
+            else
+                local name, icon, q = lookupItemMeta(id, c.name)
+                local bought = boughtSession[k] or 0
+                local remain = math.max(0, qty - bought)
+                local unitP = (id and M.Price(id)) or 0
+                local row = {
+                    key       = k,
+                    id        = id,
+                    name      = name,
+                    icon      = icon,
+                    quality   = q,
+                    need      = qty,
+                    bought    = bought,
+                    remain    = remain,
+                    bank      = 0,
+                    unitPrice = unitP,
+                    estCost   = unitP * remain,
+                    source    = "custom",
+                    hasCustom = true,
+                    done      = (remain <= 0),
+                }
+                byKey[k] = row
+                rows[#rows + 1] = row
+            end
+        end
+    end
+
+    -- Sort unfinished items first, then craft before custom, then highest est cost / name
+    table.sort(rows, function(a, b)
+        if a.done ~= b.done then return not a.done end
+        if a.source ~= b.source then return a.source == "craft" end
+        if a.estCost ~= b.estCost then return a.estCost > b.estCost end
+        return tostring(a.name) < tostring(b.name)
+    end)
+
+    local remainingItems, totalCost = 0, 0
+    for _, r in ipairs(rows) do
+        if not r.done then
+            remainingItems = remainingItems + 1
+            totalCost = totalCost + (r.estCost or 0)
+        end
+    end
+    return rows, remainingItems, totalCost
+end
+
+function M.AddShopItem(nameOrLink, qty, explicitID)
+    local _, root = M.DB()
+    local q = math.max(1, math.floor(tonumber(qty) or 1))
+    local itemID = tonumber(explicitID)
+    local cleanName = tostring(nameOrLink or ""):match("^%s*(.-)%s*$")
+    -- Parse item links if the player Shift-clicked an item into the box!
+    if cleanName:find("|Hitem:", 1, true) then
+        local lid = tonumber(cleanName:match("|Hitem:(%d+)"))
+        local lname = cleanName:match("%[(.-)%]")
+        if lid then itemID = lid end
+        if lname and lname ~= "" then cleanName = lname end
+    elseif tonumber(cleanName) and not itemID then
+        itemID = tonumber(cleanName)
+        cleanName = ""
+    end
+    if not itemID and cleanName == "" then return false end
+    if itemID and cleanName == "" then
+        cleanName = lookupItemMeta(itemID)
+    end
+
+    -- Merge if already in custom list
+    local key = shopKey(itemID, cleanName)
+    for _, c in ipairs(root.shop) do
+        if shopKey(c.id, c.name) == key then
+            c.qty = (tonumber(c.qty) or 1) + q
+            if itemID and not c.id then c.id = itemID end
+            if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+            return true
+        end
+    end
+    root.shop[#root.shop + 1] = { id = itemID, name = cleanName, qty = q }
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    return true
+end
+
+function M.RemoveShopItem(key)
+    local _, root = M.DB()
+    for i = #root.shop, 1, -1 do
+        local c = root.shop[i]
+        if shopKey(c.id, c.name) == key then
+            table.remove(root.shop, i)
+        end
+    end
+    boughtSession[key] = nil
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+function M.MarkShopBought(key, delta)
+    if not key then return end
+    boughtSession[key] = math.max(0, (boughtSession[key] or 0) + (delta or 1))
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+function M.ResetShopBought()
+    boughtSession = {}
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+-- Auto-fill Blizzard's Modern AH Commodity Quantity box so buying a crafting mat is literally 1 click!
+local function applyCommodityQuantityPrefill(expectedItemID)
+    local pf = pendingPrefill
+    if not (pf and pf.qty and pf.qty > 0) then return false end
+    if expectedItemID and pf.id and expectedItemID ~= pf.id then return false end
+    local ahf = _G.AuctionHouseFrame
+    local cbf = ahf and ahf.CommoditiesBuyFrame
+    local bd = cbf and cbf.BuyDisplay
+    local qi = bd and bd.QuantityInput
+    if not (cbf and cbf.IsShown and cbf:IsShown() and qi) then return false end
+
+    local ok = false
+    if qi.SetQuantity then
+        ok = pcall(qi.SetQuantity, qi, pf.qty)
+    elseif qi.InputBox and qi.InputBox.SetNumber then
+        ok = pcall(qi.InputBox.SetNumber, qi.InputBox, pf.qty)
+        if qi.OnQuantityChanged then pcall(qi.OnQuantityChanged, qi) end
+    end
+    if ok then
+        pendingPrefill = nil
+        return true
+    end
+    return false
+end
+
+-- 1-Click AH Search & Buy: jumps Blizzard's Auction House straight to the item + prefills qty!
+function M.SearchOnAH(entry)
+    if not entry then return false end
+    if not M.IsAHOpen() then
+        FP:Print("|cffffd240Open the Auction House first|r to search for " .. tostring(entry.name or "this item") .. ".")
+        return false
+    end
+    local qty = math.max(1, entry.remain or entry.need or 1)
+    local ahf = _G.AuctionHouseFrame
+
+    -- 1. Modern AH (WoW: Forever 1.60.1 / C_AuctionHouse)
+    if ahf and ahf.IsShown and ahf:IsShown() and C_AuctionHouse then
+        if entry.id and entry.id > 0 and ahf.SelectBrowseResult then
+            local itemKey
+            if C_AuctionHouse.MakeItemKey then
+                local okK, k = pcall(C_AuctionHouse.MakeItemKey, entry.id)
+                if okK and k then itemKey = k end
+            end
+            itemKey = itemKey or { itemID = entry.id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+            pendingPrefill = { id = entry.id, qty = qty }
+            pcall(ahf.SelectBrowseResult, ahf, { itemKey = itemKey })
+            -- Try immediate prefill AND follow up after COMMODITY_SEARCH_RESULTS_UPDATED / 0.25s
+            if not applyCommodityQuantityPrefill(entry.id) and C_Timer and C_Timer.After then
+                C_Timer.After(0.25, function() applyCommodityQuantityPrefill(entry.id) end)
+            end
+            return true
+        end
+        -- Fallback for custom text entries without an itemID yet: run Browse search!
+        if entry.name and entry.name ~= "" then
+            if ahf.SearchBar and ahf.SearchBar.SearchBox and ahf.SearchBar.SearchBox.SetText then
+                pcall(ahf.SearchBar.SearchBox.SetText, ahf.SearchBar.SearchBox, entry.name)
+                if ahf.SearchBar.StartSearch then
+                    pcall(ahf.SearchBar.StartSearch, ahf.SearchBar)
+                    return true
+                end
+            end
+            if C_AuctionHouse.SendBrowseQuery then
+                pcall(C_AuctionHouse.SendBrowseQuery, {
+                    searchString = entry.name, sorts = {}, filters = {}, itemClassFilters = {},
+                })
+                return true
+            end
+        end
+    end
+
+    -- 2. Legacy Classic AH fallback
+    if _G.AuctionFrame and _G.AuctionFrame.IsShown and _G.AuctionFrame:IsShown() and entry.name then
+        if _G.BrowseName and _G.BrowseName.SetText then
+            pcall(_G.BrowseName.SetText, _G.BrowseName, entry.name)
+            if _G.AuctionFrameBrowse_Search then pcall(_G.AuctionFrameBrowse_Search) end
+            return true
+        end
+    end
+    return false
+end
+
+---------------------------------------------------------------------------
+-- Market Analytics Engine: Trends, Averages, Signals & Recommendations
+---------------------------------------------------------------------------
+function M.Analyze(itemID)
+    local rec = M.GetRecord(itemID)
+    if not (rec and rec.min and rec.min > 0) then return nil end
+    local hist = rec.hist or {}
+    local n = #hist
+
+    local curMin = rec.min
+    local curMed = rec.med or curMin
+    local volNow = rec.vol or 0
+
+    -- Compute 7-day & 30-day averages, all-time low/high, and average daily volume
+    local sum7, cnt7 = 0, 0
+    local sum30, cnt30 = 0, 0
+    local sumVol, cntVol = 0, 0
+    local allLow, allHigh = curMin, curMin
+
+    -- Baseline average prefers prior days when >= 2 days of history exist so today's
+    -- own price dip/spike doesn't dilute the comparison!
+    local baseSum, baseCnt = 0, 0
+    local latestDay = (n > 0 and hist[n].d) or currentDay(rec.last)
+
+    for i = 1, n do
+        local c = hist[i]
+        local p = c.lo or c.med or curMin
+        if p < allLow then allLow = p end
+        if (c.hi or p) > allHigh then allHigh = c.hi or p end
+        local ageDays = math.max(0, latestDay - (c.d or latestDay))
+        if ageDays <= 7 then
+            sum7 = sum7 + p; cnt7 = cnt7 + 1
+        end
+        if ageDays <= 30 then
+            sum30 = sum30 + p; cnt30 = cnt30 + 1
+        end
+        sumVol = sumVol + (c.v or 0); cntVol = cntVol + 1
+        if n >= 2 and i < n and ageDays <= 14 then
+            baseSum = baseSum + p; baseCnt = baseCnt + 1
+        end
+    end
+
+    local avg7  = (cnt7 > 0) and math.floor(sum7 / cnt7 + 0.5) or curMin
+    local avg30 = (cnt30 > 0) and math.floor(sum30 / cnt30 + 0.5) or curMin
+    local avgVol = (cntVol > 0) and math.floor(sumVol / cntVol + 0.5) or volNow
+    local baseline = (baseCnt > 0) and (baseSum / baseCnt) or avg30
+
+    local pctVsAvg = 0
+    if baseline and baseline > 0 and n >= 2 then
+        pctVsAvg = math.floor(((curMin - baseline) / baseline) * 100 + 0.5)
+    end
+
+    -- Trend: compare recent 3-day average vs earlier window
+    local trend = "FLAT"
+    if n >= 3 then
+        local rStart = math.max(1, n - 2)
+        local rSum, rCnt = 0, 0
+        for i = rStart, n do rSum = rSum + (hist[i].lo or curMin); rCnt = rCnt + 1 end
+        local eSum, eCnt = 0, 0
+        for i = 1, rStart - 1 do eSum = eSum + (hist[i].lo or curMin); eCnt = eCnt + 1 end
+        if eCnt > 0 and rCnt > 0 then
+            local eAvg, rAvg = eSum / eCnt, rSum / rCnt
+            local chg = (eAvg > 0) and ((rAvg - eAvg) / eAvg) or 0
+            if chg >= 0.08 then trend = "UP"
+            elseif chg <= -0.08 then trend = "DOWN" end
+        end
+    end
+
+    -- Signal classification (requires >= 2 days of history to avoid false alarms on scan #1)
+    local signal = "FAIR"
+    local advice
+    if n < 2 then
+        signal = "NEW"
+        advice = "Baseline recorded! Scan the AH again on another day/session to unlock price trends and Buy/Sell alerts."
+    elseif pctVsAvg <= -22 and avgVol >= 2 then
+        signal = "BUY"
+        advice = string.format("Trading %d%% below its recent average (%s) with %d listed — strong Buy Low window!",
+            math.abs(pctVsAvg), M.FormatGold(math.floor(baseline + 0.5), true), volNow)
+    elseif pctVsAvg >= 20 then
+        signal = "SELL"
+        advice = string.format("Spiking +%d%% above its recent average (%s) — great time to sell stock from your bags!",
+            pctVsAvg, M.FormatGold(math.floor(baseline + 0.5), true))
+    elseif volNow > 0 and avgVol >= 4 and volNow <= avgVol * 0.45 then
+        signal = "LOW_SUPPLY"
+        advice = string.format("Supply is unusually tight (%d listed vs %d avg) — prices may climb soon.", volNow, avgVol)
+    else
+        advice = string.format("Trading near fair market value (%s%d%% vs avg, %d units listed).",
+            pctVsAvg >= 0 and "+" or "", pctVsAvg, volNow)
+    end
+
+    -- Lazily fill in item name/icon/quality if item wasn't cached during a fast Modern AH scan
+    local resolvedName = rec.name
+    local resolvedIcon = rec.icon
+    local resolvedQ = rec.q
+    if not resolvedName or not resolvedIcon then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if getInfo then
+            local okI, iName, _, iQ, _, _, _, _, _, _, iTex = pcall(getInfo, itemID)
+            if okI and iName and iName ~= "" then
+                resolvedName = resolvedName or iName
+                if resolvedQ == nil and iQ ~= nil then resolvedQ = iQ end
+                resolvedIcon = resolvedIcon or iTex
+                rec.name = resolvedName
+                if rec.q == nil and iQ ~= nil then rec.q = iQ end
+                if not rec.icon and iTex then rec.icon = iTex end
+            end
+        end
+        if not resolvedName and C_Item and C_Item.GetItemNameByID then
+            local okN, nStr = pcall(C_Item.GetItemNameByID, itemID)
+            if okN and nStr and nStr ~= "" then
+                resolvedName = nStr
+                rec.name = nStr
+            end
+        end
+        if not resolvedIcon and C_Item and C_Item.GetItemIconByID then
+            local okT, tex = pcall(C_Item.GetItemIconByID, itemID)
+            if okT and tex then
+                resolvedIcon = tex
+                rec.icon = tex
+            end
+        end
+    end
+
+    local inBags = bagCount(itemID)
+    return {
+        id        = itemID,
+        name      = resolvedName or ("Item " .. itemID),
+        icon      = resolvedIcon or 134400,
+        quality   = resolvedQ or 1,
+        last      = rec.last or 0,
+        curMin    = curMin,
+        curMed    = curMed,
+        avg7      = avg7,
+        avg30     = avg30,
+        baseline  = math.floor((baseline or curMin) + 0.5),
+        allLow    = allLow,
+        allHigh   = allHigh,
+        volNow    = volNow,
+        avgVol    = avgVol,
+        cnt       = rec.cnt or 0,
+        pctVsAvg  = pctVsAvg,
+        trend     = trend,
+        signal    = signal,
+        advice    = advice,
+        inBags    = inBags,
+        bagValue  = inBags * curMin,
+        days      = n,
+        hist      = hist,
+    }
+end
+
+-- Build categorized Market Radar lists: deals (Buy Low), sellBags (Sell High), watchlist, all
+function M.Radar(query)
+    local rdb, root = M.DB()
+    local qLow = query and query ~= "" and query:lower() or nil
+    local bags = bagItemIDs()
+    local craftMats = craftingMatIDs()
+
+    local deals, sellBags, watchlist, all = {}, {}, {}, {}
+
+    for id in pairs(rdb.items) do
+        local a = M.Analyze(id)
+        if a then
+            local matches = (not qLow) or a.name:lower():find(qLow, 1, true)
+            if matches then
+                a.watched = root.watch[id] and true or false
+                a.craftMat = craftMats[id] and true or false
+                if bags[id] and bags[id] > a.inBags then
+                    a.inBags = bags[id]
+                    a.bagValue = a.inBags * a.curMin
+                end
+                all[#all + 1] = a
+                if a.watched or a.craftMat then
+                    watchlist[#watchlist + 1] = a
+                end
+                if a.signal == "BUY" and a.curMin >= 500 then -- skip trivial <5s gray spam
+                    deals[#deals + 1] = a
+                end
+                if a.inBags > 0 and (a.signal == "SELL" or a.pctVsAvg >= 12 or a.bagValue >= 5000) then
+                    sellBags[#sellBags + 1] = a
+                end
+            end
+        end
+    end
+
+    table.sort(deals, function(u, v)
+        if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg < v.pctVsAvg end
+        return u.volNow > v.volNow
+    end)
+    table.sort(sellBags, function(u, v)
+        if (u.signal == "SELL") ~= (v.signal == "SELL") then return u.signal == "SELL" end
+        if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg > v.pctVsAvg end
+        return u.bagValue > v.bagValue
+    end)
+    table.sort(watchlist, function(u, v)
+        if u.watched ~= v.watched then return u.watched end
+        return u.name < v.name
+    end)
+    table.sort(all, function(u, v)
+        if u.volNow ~= v.volNow then return u.volNow > v.volNow end
+        return u.curMin > v.curMin
+    end)
+
+    return { deals = deals, sellBags = sellBags, watchlist = watchlist, all = all }
+end
+
+---------------------------------------------------------------------------
+-- Live Auction House Scanning (Classic Legacy AH: Fast GetAll + Passive Browse)
+---------------------------------------------------------------------------
+local procFrame
+
+local function finishScan(isFull)
+    local agg = scanState.agg
+    local updated = 0
+    local nowT = (time and time()) or 0
+    if agg then
+        for id, entry in pairs(agg) do
+            if entry.prices and #entry.prices > 0 then
+                M.RecordItemSnapshot(id, entry.name, entry.icon, entry.q, entry.prices, entry.vol, entry.cnt, nowT)
+                updated = updated + 1
+            end
+        end
+    end
+    local rdb = M.DB()
+    if isFull and updated > 0 then
+        rdb.lastFullScan = nowT
+        rdb.scanCount = (rdb.scanCount or 0) + 1
+        if scanState.cursor and scanState.cursor > 0 then
+            rdb.lastScanTotal = scanState.cursor
+        end
+    end
+    scanState.active       = false
+    scanState.stage        = "idle"
+    scanState.pendingStart = false
+    scanState.pendingMore  = false
+    scanState.maxPct       = 0
+    scanState.agg          = nil
+    if procFrame then procFrame:SetScript("OnUpdate", nil) end
+
+    if isFull then
+        local radar = M.Radar()
+        local dealNote = #radar.deals > 0 and string.format(" · |cff33f29e%d Buy Low deals|r", #radar.deals) or ""
+        local sellCount = 0
+        for _, sb in ipairs(radar.sellBags) do if sb.signal == "SELL" then sellCount = sellCount + 1 end end
+        local sellNote = sellCount > 0 and string.format(" · |cffffd240%d Sell High bag items|r", sellCount) or ""
+        FP:Print(string.format("|cff33f29eEZGG Market scan complete:|r %d unique items updated%s%s.",
+            updated, dealNote, sellNote))
+    end
+    if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+    if FP.Goals and FP.Goals.Update then FP.Goals.Update() end
+end
+
+local function processAuctionChunk()
+    if not (scanState.active and scanState.stage == "processing" and GetAuctionItemInfo) then
+        if procFrame then procFrame:SetScript("OnUpdate", nil) end
+        return
+    end
+    local agg = scanState.agg
+    local total = scanState.total
+    local stopAt = math.min(total, scanState.cursor + PROCESS_BATCH_SIZE)
+    for i = scanState.cursor + 1, stopAt do
+        local name, texture, count, quality, _, _, _, _, _, buyoutPrice, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
+        if itemId and itemId > 0 and buyoutPrice and buyoutPrice > 0 then
+            local qty = (count and count > 0) and count or 1
+            local unitPrice = math.floor(buyoutPrice / qty + 0.5)
+            if unitPrice > 0 then
+                local e = agg[itemId]
+                if not e then
+                    e = { name = name, icon = texture, q = quality, prices = {}, vol = 0, cnt = 0 }
+                    agg[itemId] = e
+                end
+                e.prices[#e.prices + 1] = unitPrice
+                e.vol = e.vol + qty
+                e.cnt = e.cnt + 1
+            end
+        end
+    end
+    scanState.cursor = stopAt
+    if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+    if scanState.cursor >= total then
+        finishScan(scanState.mode == "full")
+    end
+end
+
+-- Passive capture whenever the player browses ANY page of the Auction House
+local function captureCurrentPage()
+    if scanState.active or not (GetNumAuctionItems and GetAuctionItemInfo) then return end
+    local okN, batch = pcall(GetNumAuctionItems, "list")
+    if not (okN and type(batch) == "number" and batch > 0 and batch <= 200) then return end
+    local agg = {}
+    for i = 1, batch do
+        local name, texture, count, quality, _, _, _, _, _, buyoutPrice, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
+        if itemId and itemId > 0 and buyoutPrice and buyoutPrice > 0 then
+            local qty = (count and count > 0) and count or 1
+            local unitPrice = math.floor(buyoutPrice / qty + 0.5)
+            if unitPrice > 0 then
+                local e = agg[itemId]
+                if not e then
+                    e = { name = name, icon = texture, q = quality, prices = {}, vol = 0, cnt = 0 }
+                    agg[itemId] = e
+                end
+                e.prices[#e.prices + 1] = unitPrice
+                e.vol = e.vol + qty
+                e.cnt = e.cnt + 1
+            end
+        end
+    end
+    local nowT = (time and time()) or 0
+    local changed = false
+    for id, e in pairs(agg) do
+        M.RecordItemSnapshot(id, e.name, e.icon, e.q, e.prices, e.vol, e.cnt, nowT)
+        changed = true
+    end
+    if changed and FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+end
+
+-- Modern AH (WoW: Forever 1.60.1 / C_AuctionHouse) Browse Summary helpers
+local function resolveModernMeta(itemKey, itemID)
+    local name, icon, quality
+    if itemKey and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo then
+        local okK, info = pcall(C_AuctionHouse.GetItemKeyInfo, itemKey)
+        if okK and type(info) == "table" then
+            name = info.itemName
+            icon = info.iconFileID
+            quality = info.quality
+        end
+    end
+    if not name or not icon then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if getInfo then
+            local okI, iName, _, iQ, _, _, _, _, _, _, iTex = pcall(getInfo, itemID)
+            if okI and iName and iName ~= "" then
+                name = name or iName
+                if quality == nil then quality = iQ end
+                icon = icon or iTex
+            end
+        end
+    end
+    if not icon then
+        local getInst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if getInst then
+            local okIn, _, _, _, _, iTex = pcall(getInst, itemID)
+            if okIn and iTex then icon = iTex end
+        end
+    end
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then
+        pcall(C_Item.RequestLoadItemDataByID, itemID)
+    end
+    return name, icon, quality
+end
+
+local function ingestModernResults(results, agg)
+    if type(results) ~= "table" then return 0 end
+    local added = 0
+    for _, r in ipairs(results) do
+        local itemKey = r and r.itemKey
+        local itemID = itemKey and itemKey.itemID
+        local price = r and r.minPrice
+        local qty = r and r.totalQuantity
+        if itemID and itemID > 0 and price and price > 0 and qty and qty > 0 then
+            local e = agg[itemID]
+            if not e then
+                local name, icon, q = resolveModernMeta(itemKey, itemID)
+                e = { name = name, icon = icon, q = q, prices = {}, vol = 0, cnt = 0 }
+                agg[itemID] = e
+            end
+            e.prices[#e.prices + 1] = price
+            e.vol = e.vol + qty
+            e.cnt = e.cnt + 1
+            added = added + 1
+        end
+    end
+    return added
+end
+
+local function modernReady()
+    if C_AuctionHouse and C_AuctionHouse.IsThrottledMessageSystemReady then
+        local ok, r = pcall(C_AuctionHouse.IsThrottledMessageSystemReady)
+        if ok then return r and true or false end
+    end
+    return true
+end
+
+local function scheduleModernNudge(fn)
+    if scanState.nudgeScheduled or not (C_Timer and C_Timer.After) then return end
+    scanState.nudgeScheduled = true
+    C_Timer.After(0.75, function()
+        scanState.nudgeScheduled = false
+        if scanState.active and scanState.mode == "modern" and modernReady() then
+            fn()
+        end
+    end)
+end
+
+local function sendModernBrowseStart()
+    if not (scanState.active and scanState.mode == "modern" and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then
+        return
+    end
+    if not modernReady() then
+        scanState.pendingStart = true
+        scheduleModernNudge(sendModernBrowseStart)
+        return
+    end
+    scanState.pendingStart = false
+    pcall(C_AuctionHouse.SendBrowseQuery, { searchString = "", sorts = {}, filters = {}, itemClassFilters = {} })
+end
+
+local function requestNextModernBatch()
+    if not (scanState.active and scanState.mode == "modern") then return end
+    if C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults then
+        local okF, full = pcall(C_AuctionHouse.HasFullBrowseResults)
+        if okF and full then
+            finishScan(true)
+            return
+        end
+    end
+    if not (C_AuctionHouse and C_AuctionHouse.RequestMoreBrowseResults) then
+        finishScan(true)
+        return
+    end
+    if not modernReady() then
+        scanState.pendingMore = true
+        scheduleModernNudge(requestNextModernBatch)
+        return
+    end
+    scanState.pendingMore = false
+    pcall(C_AuctionHouse.RequestMoreBrowseResults)
+end
+
+local function handleModernBrowseBatch(results)
+    if type(results) ~= "table" then return end
+    if scanState.active and scanState.mode == "modern" then
+        scanState.stage = "processing"
+        scanState.batches = (scanState.batches or 0) + 1
+        local added = ingestModernResults(results, scanState.agg)
+        scanState.cursor = scanState.cursor + added
+        if scanState.total and scanState.total > 0 then
+            local rawPct = math.min(99, math.floor((scanState.cursor / scanState.total) * 100))
+            scanState.maxPct = math.max(scanState.maxPct or 0, rawPct)
+        end
+        if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+        requestNextModernBatch()
+    else
+        -- Passive browse capture while searching/browsing the AH normally!
+        local agg = {}
+        local added = ingestModernResults(results, agg)
+        if added > 0 then
+            local nowT = (time and time()) or 0
+            for id, e in pairs(agg) do
+                M.RecordItemSnapshot(id, e.name, e.icon, e.q, e.prices, e.vol, e.cnt, nowT)
+            end
+            if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+        end
+    end
+end
+
+function M.CanFullScan()
+    if not M.IsAHOpen() then return false, "Open the Auction House first." end
+    if isModernAH() then
+        return true, nil
+    end
+    if not (CanSendAuctionQuery and QueryAuctionItems) then
+        return false, "Auction House API unavailable."
+    end
+    local ok, canQuery, canGetAll = pcall(CanSendAuctionQuery)
+    if not ok then return false, "Auction House API unavailable." end
+    if canGetAll then return true, nil end
+    if canQuery then return false, "Fast Full Scan is on Blizzard's 15-min cooldown (passive browse capture is active!)." end
+    return false, "Auction House is busy — wait a moment."
+end
+
+function M.StartFullScan()
+    if scanState.active then
+        FP:Print("EZGG Market scan is already running...")
+        return false
+    end
+    local can, reason = M.CanFullScan()
+    if not can then
+        FP:Print("|cffffd240Cannot start Full Scan:|r " .. (reason or "unavailable"))
+        return false
+    end
+    scanState.active       = true
+    scanState.stage        = "querying"
+    scanState.cursor       = 0
+    scanState.batches      = 0
+    scanState.pendingStart = false
+    scanState.pendingMore  = false
+    scanState.agg          = {}
+    scanState.startedAt    = (GetTime and GetTime()) or 0
+
+    if isModernAH() then
+        local rdb = M.DB()
+        scanState.mode   = "modern"
+        scanState.maxPct = 0
+        -- On scan #1 we don't know total AH size yet (0 = show live item count instead of guessing %);
+        -- on scan #2+ use the recorded server size with strictly monotonic percentage!
+        scanState.total  = (rdb.lastScanTotal and rdb.lastScanTotal > 100) and rdb.lastScanTotal or 0
+        FP:Print("|cff33f29eEZGG Market:|r Scanning Auction House...")
+        if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+        sendModernBrowseStart()
+        return true
+    end
+
+    scanState.mode  = "full"
+    scanState.total = 0
+    FP:Print("|cff33f29eEZGG Market:|r Requesting full Auction House snapshot...")
+    if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+    pcall(QueryAuctionItems, "", nil, nil, 0, nil, nil, true, false, nil)
+    return true
+end
+
+function M.CancelScan()
+    if not scanState.active then return end
+    scanState.active       = false
+    scanState.stage        = "idle"
+    scanState.pendingStart = false
+    scanState.pendingMore  = false
+    scanState.agg          = nil
+    if procFrame then procFrame:SetScript("OnUpdate", nil) end
+    if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
+end
+
+-- Seed sample history only for offline simulator / demo if explicitly requested (never in live play!)
+function M.CountItems()
+    local rdb = M.DB()
+    local n = 0
+    for _ in pairs(rdb.items) do n = n + 1 end
+    return n
+end
+
+---------------------------------------------------------------------------
+-- Item Tooltip Integration (Live EZGG Market Price, % vs Avg & Volume!)
+---------------------------------------------------------------------------
+local function addMarketTooltip(tt, itemID)
+    if not (tt and tt.AddDoubleLine and itemID and itemID > 0) then return end
+    local _, root = M.DB()
+    if root.tooltips == false then return end
+    local a = M.Analyze(itemID)
+    if not a then return end
+
+    local tag
+    if a.signal == "BUY" then
+        tag = string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg)
+    elseif a.signal == "SELL" then
+        tag = string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg)
+    elseif a.days >= 2 then
+        tag = string.format("|cff9aa4b4%s%d%% avg|r", a.pctVsAvg >= 0 and "+" or "", a.pctVsAvg)
+    else
+        tag = "|cff7c8594vol " .. tostring(a.volNow) .. "|r"
+    end
+    tt:AddDoubleLine(
+        "|cff33f29eEZGG AH:|r " .. M.FormatGold(a.curMin, true),
+        tag .. " |cff646c7a(" .. M.FormatAge(a.last) .. ")|r"
+    )
+end
+
+FP:On("PLAYER_LOGIN", function()
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
+            if not (tt and data and data.id) then return end
+            pcall(addMarketTooltip, tt, data.id)
+        end)
+    elseif GameTooltip and GameTooltip.HookScript then
+        GameTooltip:HookScript("OnTooltipSetItem", function(tt)
+            local _, link = tt.GetItem and tt:GetItem()
+            local id = link and tonumber(link:match("item:(%d+)"))
+            if id then pcall(addMarketTooltip, tt, id) end
+        end)
+    end
+end)
+
+---------------------------------------------------------------------------
+-- Auction House Events
+---------------------------------------------------------------------------
+local function onAHShow()
+    ahOpen = true
+    if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
+end
+
+local function onAHClosed()
+    ahOpen = false
+    M.CancelScan()
+    if FP.MarketUI and FP.MarketUI.OnAHClosed then FP.MarketUI.OnAHClosed() end
+end
+
+-- Hook commodity purchases so EZGG auto-checks off bought crafting mats immediately (before mail pickup!)
+local purchaseHooked = false
+local function ensurePurchaseHook()
+    if purchaseHooked or not (hooksecurefunc and C_AuctionHouse) then return end
+    if C_AuctionHouse.ConfirmCommoditiesPurchase then
+        pcall(hooksecurefunc, C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
+            if itemID and quantity and quantity > 0 then
+                pendingPurchase = { id = itemID, qty = quantity }
+            end
+        end)
+        purchaseHooked = true
+    end
+end
+
+FP:On("PLAYER_LOGIN", ensurePurchaseHook)
+
+FP:On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
+    applyCommodityQuantityPrefill(itemID)
+end)
+
+FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
+    if pendingPurchase and pendingPurchase.id then
+        local k = shopKey(pendingPurchase.id)
+        boughtSession[k] = (boughtSession[k] or 0) + (pendingPurchase.qty or 1)
+        pendingPurchase = nil
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
+end)
+
+FP:On("COMMODITY_PURCHASE_FAILED", function()
+    pendingPurchase = nil
+end)
+
+FP:On("BAG_UPDATE_DELAYED", function()
+    if M.IsAHOpen() and FP.MarketUI and FP.MarketUI.UpdateShopping then
+        FP.MarketUI.UpdateShopping()
+    end
+end)
+
+FP:On("AUCTION_HOUSE_SHOW", function()
+    ensurePurchaseHook()
+    onAHShow()
+end)
+FP:On("AUCTION_HOUSE_CLOSED", onAHClosed)
+FP:On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind)
+    if Enum and Enum.PlayerInteractionType and kind == Enum.PlayerInteractionType.Auctioneer then
+        onAHShow()
+    end
+end)
+FP:On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+    if Enum and Enum.PlayerInteractionType and kind == Enum.PlayerInteractionType.Auctioneer then
+        onAHClosed()
+    end
+end)
+
+-- Modern AH (C_AuctionHouse) events: full browse summary scan + passive browse capture
+FP:On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function()
+    if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return end
+    local okR, results = pcall(C_AuctionHouse.GetBrowseResults)
+    if okR and type(results) == "table" then
+        handleModernBrowseBatch(results)
+    end
+end)
+
+FP:On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", function(_, addedResults)
+    if type(addedResults) == "table" then
+        handleModernBrowseBatch(addedResults)
+    elseif C_AuctionHouse and C_AuctionHouse.GetBrowseResults then
+        local okR, results = pcall(C_AuctionHouse.GetBrowseResults)
+        if okR and type(results) == "table" then
+            handleModernBrowseBatch(results)
+        end
+    end
+end)
+
+FP:On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function()
+    if not (scanState.active and scanState.mode == "modern") then return end
+    if scanState.pendingStart then
+        sendModernBrowseStart()
+    elseif scanState.pendingMore then
+        requestNextModernBatch()
+    end
+end)
+
+FP:On("AUCTION_HOUSE_BROWSE_FAILURE", function()
+    if not (scanState.active and scanState.mode == "modern") then return end
+    if scanState.cursor and scanState.cursor > 0 then
+        finishScan(true)
+    else
+        FP:Print("|cffffd240EZGG Market:|r Auction House scan interrupted — try clicking Scan AH again.")
+        M.CancelScan()
+    end
+end)
+
+FP:On("AUCTION_ITEM_LIST_UPDATE", function()
+    if scanState.active and scanState.stage == "querying" then
+        local okN, batch = pcall(GetNumAuctionItems, "list")
+        batch = (okN and type(batch) == "number") and batch or 0
+        if batch <= 0 then
+            finishScan(scanState.mode == "full")
+            return
+        end
+        scanState.stage  = "processing"
+        scanState.total  = batch
+        scanState.cursor = 0
+        if not procFrame and CreateFrame then
+            procFrame = CreateFrame("Frame")
+        end
+        if procFrame then
+            procFrame:SetScript("OnUpdate", processAuctionChunk)
+        else
+            -- Headless test fallback: process synchronously
+            while scanState.active and scanState.stage == "processing" do
+                processAuctionChunk()
+            end
+        end
+    else
+        captureCurrentPage()
+    end
+end)

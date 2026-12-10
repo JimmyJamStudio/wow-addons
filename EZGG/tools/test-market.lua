@@ -1,0 +1,273 @@
+-- Offline unit tests for EZGG Market.lua & MarketUI.lua (AH scanner, analytics, stock chart).
+--   luajit tools/test-market.lua addon/EZGG
+local dir = arg[1] or "addon/EZGG"
+
+local FP = { db = {} }
+local handlers = {}
+local printed = {}
+function FP:Print(m) printed[#printed + 1] = m end
+function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; handlers[ev][#handlers[ev] + 1] = fn end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+local function fire(ev, ...)
+    for _, fn in ipairs(handlers[ev] or {}) do fn(ev, ...) end
+end
+local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
+
+local nowT = 1796800000
+_G.time = function() return nowT end
+_G.GetTime = function() return 100 end
+_G.GetRealmName = function() return "Forever" end
+_G.UnitFactionGroup = function() return "Horde" end
+_G.NUM_BAG_SLOTS = 1
+
+local bags = { [13468] = 8, [14047] = 40 } -- 8 Black Lotus, 40 Runecloth in bags
+_G.C_Item = { GetItemCount = function(id) return bags[id] or 0 end }
+_G.C_Container = {
+    GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end,
+    GetContainerItemInfo = function(b, s)
+        if b == 0 and s == 1 then return { itemID = 13468, stackCount = 8, isBound = false } end
+        if b == 0 and s == 2 then return { itemID = 14047, stackCount = 40, isBound = false } end
+    end,
+}
+
+-- Mock Classic Legacy AH Full Scan (GetAll)
+local ahList = {
+    -- Black Lotus (13468) spiking HIGH (+40% above 45g baseline -> 63g!)
+    { "Black Lotus", 134206, 1, 2, true, 1, 0, 630000, 100, 630000, 0, false, "", "Alch", "", 0, 13468 },
+    { "Black Lotus", 134206, 2, 2, true, 1, 0, 1300000, 100, 1300000, 0, false, "", "Alch", "", 0, 13468 },
+    -- Plaguebloom (13466) dipping LOW (-36% below 1g 50s baseline -> 96s!)
+    { "Plaguebloom", 134218, 5, 1, true, 1, 0, 48000, 100, 48000, 0, false, "", "Herb", "", 0, 13466 },
+    { "Plaguebloom", 134218, 10, 1, true, 1, 0, 100000, 100, 100000, 0, false, "", "Herb", "", 0, 13466 },
+    -- Runecloth (14047) steady near fair value (12s each, healthy supply)
+    { "Runecloth", 132903, 200, 1, true, 1, 0, 240000, 100, 240000, 0, false, "", "Tailor", "", 0, 14047 },
+}
+local queriedGetAll = false
+_G.CanSendAuctionQuery = function() return true, true end
+_G.QueryAuctionItems = function(_, _, _, _, _, _, getAll)
+    queriedGetAll = getAll and true or false
+end
+_G.GetNumAuctionItems = function() return #ahList, #ahList end
+_G.GetAuctionItemInfo = function(_, idx)
+    local row = ahList[idx]
+    if not row then return nil end
+    return unpack(row)
+end
+
+assert(loadfile(dir .. "/Market.lua"))("EZGG", FP)
+local M = FP.Market
+fails(M ~= nil, "FP.Market loaded")
+
+-- 1. Seed 5 prior days of historical candles so analytics have a real baseline
+local DAY = 86400
+for d = 5, 1, -1 do
+    local ts = nowT - d * DAY
+    M.RecordItemSnapshot(13468, "Black Lotus", 134206, 2, { 450000, 470000 }, 6, 4, ts)
+    M.RecordItemSnapshot(13466, "Plaguebloom", 134218, 1, { 15000, 16000 }, 60, 12, ts)
+    M.RecordItemSnapshot(14047, "Runecloth",   132903, 1, { 1200, 1300 }, 240, 20, ts)
+end
+
+-- 2. Run a live Fast Full Scan (AUCTION_HOUSE_SHOW -> StartFullScan -> AUCTION_ITEM_LIST_UPDATE)
+fire("AUCTION_HOUSE_SHOW")
+fails(M.IsAHOpen() == true, "AH open state tracked")
+fails(M.StartFullScan() == true and queriedGetAll, "StartFullScan issues GetAll QueryAuctionItems")
+fire("AUCTION_ITEM_LIST_UPDATE") -- processes synchronously when headless (no CreateFrame yet)
+fails(not M.ScanState().active, "Full scan finishes cleanly")
+
+-- 3. Verify analytics: Plaguebloom = BUY (-36%), Black Lotus = SELL (+40%), Runecloth = FAIR
+local aPlague = M.Analyze(13466)
+fails(aPlague and aPlague.curMin == 9600, "Plaguebloom unit buyout is 96s (48000 / 5), got " .. tostring(aPlague and aPlague.curMin))
+fails(aPlague.signal == "BUY" and aPlague.pctVsAvg == -36, "Plaguebloom triggers BUY LOW (-36%), got " .. tostring(aPlague.signal) .. " " .. tostring(aPlague.pctVsAvg))
+
+local aLotus = M.Analyze(13468)
+fails(aLotus and aLotus.curMin == 630000, "Black Lotus unit buyout is 63g")
+fails(aLotus.signal == "SELL" and aLotus.pctVsAvg == 40, "Black Lotus triggers SELL HIGH (+40%), got " .. tostring(aLotus.signal) .. " " .. tostring(aLotus.pctVsAvg))
+fails(aLotus.inBags == 8 and aLotus.bagValue == 8 * 630000, "Black Lotus calculates bag stock value")
+
+local aCloth = M.Analyze(14047)
+fails(aCloth and aCloth.signal == "FAIR", "Runecloth is FAIR value")
+
+-- 4. Verify Radar buckets (Hot Deals + Sell Bags + Watchlist)
+M.SetWatched(13466, true)
+local radar = M.Radar()
+fails(#radar.deals == 1 and radar.deals[1].id == 13466, "Hot Deals surfaces Plaguebloom")
+fails(#radar.sellBags >= 1 and radar.sellBags[1].id == 13468, "Sell Bags surfaces spiking Black Lotus first")
+fails(#radar.watchlist == 1 and radar.watchlist[1].id == 13466, "Watchlist includes starred Plaguebloom")
+
+-- 5. Verify live M.Price(id) returns EZGG scanned price (replacing Auctionator!)
+local p, ts = M.Price(13466)
+fails(p == 9600 and ts == nowT, "M.Price returns live scanned unit buyout")
+
+-- 6. Full UI + Stock Chart build & render smoke test against REAL Theme.lua!
+local function makeObj(kind, name)
+    local o = { _shown = true, _w = 200, _h = 20, _text = "", _scripts = {} }
+    function o:SetSize(w, h) self._w, self._h = w, h end
+    function o:SetWidth(w) self._w = w end
+    function o:SetHeight(h) self._h = h end
+    function o:GetWidth() return self._w end
+    function o:GetHeight() return self._h end
+    function o:GetStringWidth() return #self._text * 6 end
+    function o:GetStringHeight() return 14 end
+    function o:SetPoint() end
+    function o:SetAllPoints() end
+    function o:ClearAllPoints() end
+    function o:SetFrameStrata() end
+    function o:SetFrameLevel() end
+    function o:GetFrameLevel() return 1 end
+    function o:SetClampedToScreen() end
+    function o:SetMovable() end
+    function o:EnableMouse() end
+    function o:EnableMouseWheel() end
+    function o:RegisterForDrag() end
+    function o:RegisterForClicks() end
+    function o:SetScript(ev, fn) self._scripts[ev] = fn end
+    function o:HookScript(ev, fn) self._scripts[ev] = fn end
+    function o:Show() self._shown = true end
+    function o:Hide() self._shown = false end
+    function o:SetShown(v) self._shown = v and true or false end
+    function o:IsShown() return self._shown end
+    function o:SetEnabled(v) self._enabled = v end
+    function o:Enable() self._enabled = true end
+    function o:Disable() self._enabled = false end
+    function o:SetFontString(fs) self._fs = fs end
+    function o:GetFontString() return self._fs end
+    function o:SetFontObject() end
+    function o:SetAutoFocus() end
+    function o:SetTextInsets() end
+    function o:SetNumeric() end
+    function o:SetMaxLetters() end
+    function o:ClearFocus() end
+    function o:SetDesaturated() end
+    function o:SetAlpha() end
+    function o:SetColorTexture() end
+    function o:SetTexture() end
+    function o:SetTexCoord() end
+    function o:SetVertexColor() end
+    function o:SetText(t) self._text = tostring(t or "") end
+    function o:GetText() return self._text end
+    function o:SetTextColor() end
+    function o:SetJustifyH() end
+    function o:SetWordWrap() end
+    function o:SetVerticalScroll() end
+    function o:SetScrollChild(c) self._child = c end
+    function o:CreateTexture() return makeObj("Texture") end
+    function o:CreateFontString() return makeObj("FontString") end
+    if name then _G[name] = o end
+    return o
+end
+_G.tinsert = table.insert
+_G.UISpecialFrames = {}
+_G.UIParent = makeObj("Frame", "UIParent")
+_G.CreateFrame = function(kind, name) return makeObj(kind, name) end
+
+assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
+assert(loadfile(dir .. "/MarketUI.lua"))("EZGG", FP)
+FP.MarketUI.Show(13466)
+fails(_G.EZGGMarketFrame and _G.EZGGMarketFrame:IsShown(), "MarketUI + Stock Chart builds and opens cleanly")
+
+-- 7. Modern C_AuctionHouse (WoW: Forever 1.60.1) full browse scan + docked Scan AH button (does NOT pop hub!)
+_G.EZGGMarketFrame:Hide()
+_G.CanSendAuctionQuery = nil
+_G.QueryAuctionItems = nil
+_G.AuctionHouseFrame = makeObj("Frame", "AuctionHouseFrame")
+_G.AuctionHouseFrame:Show()
+
+local browseSent, moreRequested, hasFull, readyFlag = 0, 0, false, true
+local batch1 = {
+    { itemKey = { itemID = 13468 }, minPrice = 420000, totalQuantity = 5 }, -- Black Lotus 42g
+}
+local batch2 = {
+    { itemKey = { itemID = 13464 }, minPrice = 8500, totalQuantity = 44 },  -- Golden Sansam 85s
+}
+_G.C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return readyFlag end,
+    SendBrowseQuery = function() browseSent = browseSent + 1 end,
+    GetBrowseResults = function() return batch1 end,
+    HasFullBrowseResults = function() return hasFull end,
+    RequestMoreBrowseResults = function() moreRequested = moreRequested + 1 end,
+    GetItemKeyInfo = function(k)
+        if k.itemID == 13468 then return { itemName = "Black Lotus", iconFileID = 134224, quality = 2 } end
+        if k.itemID == 13464 then return { itemName = "Golden Sansam", iconFileID = 134212, quality = 1 } end
+    end,
+}
+
+fire("AUCTION_HOUSE_SHOW")
+fails(M.IsAHOpen() and M.CanFullScan(), "Modern C_AuctionHouse enables Scan AH when AuctionHouseFrame is open")
+local dock = _G.EZGGAHDock
+fails(dock and dock:IsShown() and dock.scanBtn, "Docked EZGG Market | Scan AH bar attaches to AuctionHouseFrame")
+
+-- Click docked Scan AH -> scans in place WITHOUT opening EZGGMarketFrame!
+dock.scanBtn._scripts.OnClick(dock.scanBtn)
+fails(browseSent == 1, "Clicking docked Scan AH starts C_AuctionHouse.SendBrowseQuery")
+fails(not _G.EZGGMarketFrame:IsShown(), "Clicking docked Scan AH does NOT pop the Market Hub over the AH")
+fails(dock.scanBtn:GetText():find("Scan", 1, true), "Docked Scan AH button shows scanning progress")
+
+-- Batch 1 arrives while throttled -> waits for AUCTION_HOUSE_THROTTLED_SYSTEM_READY, then requests batch 2!
+readyFlag = false
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+fails(moreRequested == 0 and M.ScanState().pendingMore == true, "Waits cleanly when AH throttle is busy")
+readyFlag = true
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+fails(moreRequested == 1, "Resumes RequestMoreBrowseResults automatically when throttle clears")
+
+-- Batch 2 arrives and completes the full scan!
+hasFull = true
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch2)
+fails(not M.ScanState().active, "Modern AH full scan completes cleanly on HasFullBrowseResults")
+fails(M.Price(13468) == 420000 and M.Price(13464) == 8500, "Modern AH scan stores Black Lotus (42g) & Golden Sansam (85s)")
+fails(dock.scanBtn:GetText() == "Scan AH", "Docked Scan AH button resets to 'Scan AH' after scan finishes")
+
+-- 8. Built-in AH Shopping List: Crafting Queue mats + Custom items + 1-click AH Search & Qty Prefill + Auto-Checkoff!
+FP.Goals = {
+    Shopping = function()
+        return {
+            { id = 13468, name = "Black Lotus", need = 2, have = 0, short = 2, source = "ah", fromBank = 0 },
+            { id = 13464, name = "Golden Sansam", need = 10, have = 4, short = 6, source = "ah", fromBank = 2 },
+            { id = 18256, name = "Imbued Vial", need = 2, have = 0, short = 2, source = "vendor", fromBank = 0 }, -- vendor skipped!
+        }
+    end,
+}
+M.AddShopItem("Major Mana Potion", 5, 13444)
+local sRows, sRemain, sEst = M.ShoppingItems()
+fails(#sRows == 3 and sRemain == 3, "ShoppingItems merges 2 non-vendor Craft mats + 1 Custom item (skips vendor)")
+fails(sEst == (420000 * 2 + 8500 * 6), "ShoppingItems estimates total gold cost from live Market prices")
+
+-- Open docked Shopping List drawer and click a crafting mat -> jumps AH to item & prefills exact qty!
+local selectedItemKey, prefilledQty = nil, nil
+_G.AuctionHouseFrame.SelectBrowseResult = function(_, rowData)
+    selectedItemKey = rowData and rowData.itemKey
+end
+_G.AuctionHouseFrame.CommoditiesBuyFrame = makeObj("Frame")
+_G.AuctionHouseFrame.CommoditiesBuyFrame:Show()
+_G.AuctionHouseFrame.CommoditiesBuyFrame.BuyDisplay = {
+    QuantityInput = {
+        SetQuantity = function(_, q) prefilledQty = q end,
+    },
+}
+_G.C_AuctionHouse.MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0 } end
+local purchaseHooks = {}
+_G.hooksecurefunc = function(tbl, fnName, cb)
+    local orig = tbl[fnName]
+    tbl[fnName] = function(...)
+        if orig then orig(...) end
+        cb(...)
+    end
+end
+_G.C_AuctionHouse.ConfirmCommoditiesPurchase = function() end
+
+fire("AUCTION_HOUSE_SHOW")
+fails(_G.EZGGShopDrawer and _G.EZGGShopDrawer:IsShown(), "Shopping Drawer auto-opens on AH show when items are needed")
+fails(dock.shopBtn and dock.shopBtn:GetText() == "Shop (3)", "Dock Shop pill shows live remaining count: Shop (3)")
+
+-- Click "Next Item ->" -> jumps AH to Black Lotus (highest est cost) & prefills qty=2!
+_G.EZGGShopDrawer.nextBtn._scripts.OnClick(_G.EZGGShopDrawer.nextBtn)
+fails(selectedItemKey and selectedItemKey.itemID == 13468, "1-click Next Item jumps AuctionHouseFrame straight to Black Lotus")
+fails(prefilledQty == 2, "1-click automatically prefills exact remaining quantity (2) into Blizzard's Commodity Buy box!")
+
+-- Simulate player clicking Blizzard's Buy button -> ConfirmCommoditiesPurchase + COMMODITY_PURCHASE_SUCCEEDED!
+_G.C_AuctionHouse.ConfirmCommoditiesPurchase(13468, 2)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+local _, sRemainAfter = M.ShoppingItems()
+fails(sRemainAfter == 2, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 2 items remaining!")
+fails(dock.shopBtn:GetText() == "Shop (2)", "Dock Shop pill immediately updates to Shop (2)")
+
+print("OK market")

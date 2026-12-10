@@ -1,0 +1,516 @@
+-- Offline unit tests for Theme.lua (HUD styles/fonts/FormatObjective/ShortXP)
+-- and Goals.lua (Zone Quest Tracker, cross-zone promotion, de-dup, prereq tags,
+-- per-section collapse, combat safety, and Blizzard ObjectiveTrackerFrame hiding).
+
+local dir = arg[1] or "addon/EZGG"
+local function fails(cond, msg)
+    if not cond then
+        io.stderr:write("FAIL: " .. tostring(msg) .. "\n")
+        os.exit(1)
+    end
+end
+
+-- Minimal WoW Frame / FontString / Texture stub with parent/show/alpha/script tracking.
+local createdFrames = {}
+local function makeRegion(kind)
+    local r = { _kind = kind, _shown = true, _alpha = 1, _text = "", _w = 100, _h = 14, _font = nil, _fontSize = 11, _fontFlags = "" }
+    function r:SetAllPoints() end
+    function r:ClearAllPoints() end
+    function r:SetPoint() end
+    function r:SetSize(w, h) self._w, self._h = w or 0, h or 0 end
+    function r:SetWidth(w) self._w = w or 0 end
+    function r:SetHeight(h) self._h = h or 0 end
+    function r:GetWidth() return self._w end
+    function r:GetHeight() return self._h end
+    function r:GetStringWidth() return #tostring(self._text or "") * 5 end
+    function r:GetStringHeight() return 12 end
+    function r:SetColorTexture(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
+    function r:SetTexture(t) self._tex = t end
+    function r:SetTexCoord() end
+    function r:SetText(t) self._text = t or "" end
+    function r:GetText() return self._text end
+    function r:SetTextColor() end
+    function r:SetJustifyH() end
+    function r:SetWordWrap() end
+    function r:SetFontObject(f) self._fontObj = f end
+    function r:SetFont(p, s, fl) self._font, self._fontSize, self._fontFlags = p, s, fl or "" end
+    function r:SetShadowOffset() end
+    function r:SetShadowColor() end
+    function r:Show() self._shown = true end
+    function r:Hide() self._shown = false end
+    function r:SetShown(v) self._shown = v and true or false end
+    function r:IsShown() return self._shown end
+    function r:SetAlpha(a) self._alpha = a end
+    function r:GetAlpha() return self._alpha end
+    return r
+end
+
+local function makeFrame(ftype, name, parent, template)
+    local f = makeRegion(ftype or "Frame")
+    f._name, f._parent, f._template = name, parent, template
+    f._scripts, f._attrs, f._scale, f._level = {}, {}, 1, 1
+    f._left, f._right, f._top, f._bottom = 100, 340, 600, 300
+    function f:SetFrameStrata(s) self._strata = s end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:GetFrameLevel() return self._level end
+    function f:SetScale(s) self._scale = s end
+    function f:GetScale() return self._scale end
+    function f:GetEffectiveScale() return self._scale end
+    function f:SetClampedToScreen() end
+    function f:SetMovable() end
+    function f:SetResizable() end
+    function f:SetResizeBounds() end
+    function f:EnableMouse() end
+    function f:EnableMouseWheel() end
+    function f:RegisterForDrag() end
+    function f:RegisterForClicks() end
+    function f:SetScrollChild(c) self._scrollChild = c end
+    function f:SetVerticalScroll(v) self._vscroll = v end
+    function f:GetVerticalScroll() return self._vscroll or 0 end
+    function f:GetLeft() return self._left end
+    function f:GetRight() return self._right end
+    function f:GetTop() return self._top end
+    function f:GetBottom() return self._bottom end
+    function f:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 100, -100 end
+    function f:StartMoving() end
+    function f:StartSizing() end
+    function f:StopMovingOrSizing() end
+    function f:SetAttribute(k, v)
+        if InCombatLockdown() and self._template == "SecureActionButtonTemplate" then
+            error("ADDON_ACTION_BLOCKED: SetAttribute in combat")
+        end
+        self._attrs[k] = v
+    end
+    function f:Show()
+        if InCombatLockdown() and self._template == "SecureActionButtonTemplate" then
+            error("ADDON_ACTION_BLOCKED: Show SecureActionButton in combat")
+        end
+        self._shown = true
+        if self._scripts.OnShow then self._scripts.OnShow(self) end
+    end
+    function f:Hide()
+        if InCombatLockdown() and self._template == "SecureActionButtonTemplate" then
+            error("ADDON_ACTION_BLOCKED: Hide SecureActionButton in combat")
+        end
+        self._shown = false
+        if self._scripts.OnHide then self._scripts.OnHide(self) end
+    end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:HookScript(ev, fn)
+        local prev = self._scripts[ev]
+        self._scripts[ev] = function(...)
+            if prev then prev(...) end
+            fn(...)
+        end
+    end
+    function f:CreateTexture() return makeRegion("Texture") end
+    function f:CreateFontString() return makeRegion("FontString") end
+    function f:SetFontString(fs) self._fs = fs end
+    function f:GetFontString() return self._fs end
+    function f:SetNormalFontObject() end
+    function f:SetHighlightFontObject() end
+    function f:SetDisabledFontObject() end
+    function f:SetEnabled(v) self._enabled = v end
+    function f:IsEnabled() return self._enabled ~= false end
+    function f:SetCooldown() end
+    function f:Clear() end
+    if name then _G[name] = f end
+    createdFrames[#createdFrames + 1] = f
+    return f
+end
+
+function CreateFrame(ftype, name, parent, template) return makeFrame(ftype, name, parent, template) end
+UIParent = makeFrame("Frame", "UIParent")
+UISpecialFrames = {}
+StaticPopupDialogs = {}
+GameTooltip = makeFrame("GameTooltip", "GameTooltip")
+function GameTooltip:SetOwner() end
+function GameTooltip:AddLine() end
+function GameTooltip:SetText() end
+function tinsert(t, v) t[#t + 1] = v end
+local nowTime = 100
+function GetTime() return nowTime end
+local inCombat = false
+function InCombatLockdown() return inCombat end
+function hooksecurefunc(tbl, name, fn)
+    local orig = tbl[name]
+    tbl[name] = function(...) local r = orig and orig(...); fn(...); return r end
+end
+C_Timer = { After = function(_, fn) if fn then fn() end end }
+
+-- Stub ObjectiveTrackerFrame (WoW Forever's protected default tracker)
+ObjectiveTrackerFrame = makeFrame("Frame", "ObjectiveTrackerFrame")
+ObjectiveTrackerFrame._shown = true
+
+-- Stub FP namespace & events
+local events = {}
+local FP = {
+    db = {
+        goals = {},
+        bank = { all = {} },
+        tracker = { zoneQuests = true, autoCollapseZones = true, hideBlizzTracker = false },
+        hudStyle = "glass",
+        hudFont = "sans",
+        hudFontSize = "normal",
+        alertStyle = "banner",
+        counter = { locked = false },
+    },
+    ZONES = {
+        [51]   = { 1427, "Searing Gorge" },
+        [1637] = { 1454, "Orgrimmar" },
+        [46]   = { 1428, "Burning Steppes" },
+        [440]  = { 1446, "Tanaris" },
+    },
+}
+function FP:On(ev, fn) events[ev] = events[ev] or {}; events[ev][#events[ev] + 1] = fn end
+function FP:Fire(ev, ...) for _, fn in ipairs(events[ev] or {}) do fn(ev, ...) end end
+function FP:Print() end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+
+FP.Crafting = {
+    Lib = function() return { GetRecipes = function() return {} end } end,
+    Professions = function() return {} end,
+    IsLearned = function() return false end,
+    Inventory = function() return {}, {} end,
+    ReagentSource = function() return nil end,
+    Craftable = function() return false end,
+    MaxCrafts = function() return 0, 0 end,
+}
+FP.Merchant = {
+    CurrentArea = function() return currentAreaID end,
+    MapForArea = function(a) return FP.ZONES[a] and FP.ZONES[a][1] end,
+}
+FP.Dungeons = {
+    TrackerLines = function() return {}, {}, {} end,
+    SetTrackerLines = function() return {}, {}, {} end,
+    TrackedQuestRoles = function()
+        -- Quest 4024 is a main tracked BRD quest (should be de-duped); 3906 is a BRD prereq (kept with [Blackrock Depths pre]!)
+        return { [4024] = "Blackrock Depths" }, { [3906] = "Blackrock Depths" }
+    end,
+    QuestXP = function(id) return ({ [5001] = 6350, [5002] = 10000, [3906] = 5100 })[id] or 0 end,
+}
+FP.Attune = {
+    TrackerLines = function() return {}, {}, {} end,
+    TrackedQuestRoles = function() return { [6566] = "Onyxia's Lair" } end,
+}
+
+-- Quest Log & QuestieDB stubs
+local currentZone = "Searing Gorge"
+currentAreaID = 51
+function GetRealZoneText() return currentZone end
+function GetZoneText() return currentZone end
+function UnitXPMax() return 100000 end
+function GetQuestDifficultyColor(lvl) return { r = 1, g = 0.82, b = 0 } end
+
+local questLogEntries = {
+    { isHeader = true, title = "Orgrimmar" },
+    -- Cross-zone quest: filed under Orgrimmar, but its unfinished objective NPC spawns in Searing Gorge (area 51)!
+    { isHeader = false, questID = 5001, title = "Cross-Zone Golems", level = 52, suggestedGroup = 0 },
+    { isHeader = true, title = "Burning Steppes" },
+    -- Dungeon prereq quest: kept in Burning Steppes with [Blackrock Depths pre] badge
+    { isHeader = false, questID = 3906, title = "Disharmony of Flame", level = 52, suggestedGroup = 0 },
+    -- Tracked dungeon main quest: should be de-duped out of Zone Quests!
+    { isHeader = false, questID = 4024, title = "A Taste of Flame", level = 58, suggestedGroup = 0 },
+    -- Tracked attunement quest: should be de-duped out of Zone Quests!
+    { isHeader = false, questID = 6566, title = "What the Wind Carries", level = 56, suggestedGroup = 0 },
+    { isHeader = true, title = "Searing Gorge" },
+    -- Native Searing Gorge completed quest (ready to turn in!)
+    { isHeader = false, questID = 5002, title = "Caught!", level = 50, suggestedGroup = 0 },
+}
+local questComplete = { [5002] = true }
+local questObjs = {
+    [5001] = { { text = "4/10 Heavy War Golem slain", finished = false } },
+    [3906] = { { text = "0/1 Overmaster Pyron slain", finished = false } },
+    [5002] = { { text = "1/1 Outhouse Key", finished = true } },
+}
+local questTags = {
+    [3906] = { tagID = 81, tagName = "Dungeon" },
+    [5001] = { tagID = 1, tagName = "Elite" },
+}
+C_QuestLog = {
+    GetNumQuestLogEntries = function() return #questLogEntries end,
+    GetInfo = function(i) return questLogEntries[i] end,
+    IsComplete = function(id) return questComplete[id] == true end,
+    GetQuestObjectives = function(id) return questObjs[id] or {} end,
+    GetQuestTagInfo = function(id) return questTags[id] end,
+}
+_G.LibQuestieDB = {
+    Quest = {
+        objectives = function(id)
+            if id == 5001 then return { { { 5854, "Heavy War Golem" } } } end
+            return {}
+        end,
+        finishedBy = function(id)
+            if id == 5002 then return { { 8479 } } end
+            if id == 5001 then return { { 4949 } } end
+            return {}
+        end,
+    },
+    Npc = {
+        name = function(id) return ({ [5854] = "Heavy War Golem", [8479] = "Kalaran Windblade", [4949] = "Thrall" })[id] end,
+        spawns = function(id)
+            if id == 5854 then return { [51] = { { 45.2, 55.1 } } } end   -- Searing Gorge
+            if id == 8479 then return { [51] = { { 39.1, 39.0 } } } end   -- Searing Gorge
+            if id == 4949 then return { [1637] = { { 31.6, 37.8 } } } end -- Orgrimmar
+        end,
+    },
+}
+
+assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
+assert(loadfile(dir .. "/Goals.lua"))("EZGG", FP)
+local T = FP.Theme
+local G = FP.Goals
+
+-- 1. Theme formatting tests: FP.ShortXP & FP.FormatObjective
+fails(FP.ShortXP(6350) == "6.4k", "ShortXP rounds 6350 half-up to 6.4k, got " .. tostring(FP.ShortXP(6350)))
+fails(FP.ShortXP(10000) == "10k", "ShortXP formats 10000 as 10k, got " .. tostring(FP.ShortXP(10000)))
+fails(FP.ShortXP(510) == "510", "ShortXP formats 510 as 510")
+local f0 = FP.FormatObjective({ text = "0/15 Anvilrage Guardsman slain", finished = false })
+local f4 = FP.FormatObjective({ text = "Anvilrage Guardsman slain: 4/15", finished = false })
+local f15 = FP.FormatObjective({ text = "15/15 Anvilrage Guardsman slain", finished = true })
+fails(f0:find("|cffffffff0|r|cff7c8594/|r|cffffd24015|r", 1, true), "FormatObjective shows white 0 / warm gold 15: " .. tostring(f0))
+fails(f4:find("|cffffffff4|r|cff7c8594/|r|cff4de6c815|r", 1, true), "FormatObjective shows white 4 / bright teal 15: " .. tostring(f4))
+fails(f15:find("|cff33f29e15/15|r", 1, true), "FormatObjective highlights done 15/15 in emerald: " .. tostring(f15))
+
+-- 2. HUD Style & Font presets
+local testFrame = makeFrame("Frame")
+T.Backdrop(testFrame, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
+T.ApplyHUDStyle(testFrame, "minimal")
+fails(testFrame._fpBg._color[4] == 0 and not testFrame._fpAccent:IsShown(), "Minimal HUD style makes background transparent and hides accent bar")
+T.ApplyHUDStyle(testFrame, "solid")
+fails(testFrame._fpBg._color[4] >= 0.95 and testFrame._fpAccent:IsShown(), "Solid HUD style restores opaque background and accent bar")
+
+local testFS = testFrame:CreateFontString()
+FP.db.hudFont, FP.db.hudFontSize, FP.db.hudStyle = "sans", "large", "glass"
+T.ApplyHUDFont(testFS, "section")
+fails(testFS._font == "Fonts\\ARIALN.TTF" and testFS._fontSize == 18, "Arial Narrow Large section font is 18px, got " .. tostring(testFS._fontSize))
+FP.db.hudFont, FP.db.hudFontSize = "classic_outline", "normal"
+T.ApplyHUDFont(testFS, "row")
+fails(testFS._font == "Fonts\\FRIZQT__.TTF" and testFS._fontSize == 13 and testFS._fontFlags == "OUTLINE",
+    "Classic Bold Normal row font is 13px OUTLINE")
+
+-- 3. Alert banner "chat" mode skips on-screen alert frame
+FP.db.alertStyle = "chat"
+FP.ScreenAlert("Should not show")
+fails(not _G.EZGGAlertBanner or not _G.EZGGAlertBanner:IsShown(), "alertStyle='chat' suppresses on-screen alert banner")
+FP.db.alertStyle = "minimal"
+FP.ScreenAlert("Floating alert test")
+fails(_G.EZGGAlertBanner and _G.EZGGAlertBanner:IsShown() and _G.EZGGAlertBanner._fpBg._color[4] == 0,
+    "alertStyle='minimal' shows transparent floating alert banner")
+
+-- 4. Zone Quest Tracker: cross-zone promotion, de-dup, prereq tags, [52D] tag, auto-collapse other zones!
+FP.db.hudStyle, FP.db.hudFont, FP.db.hudFontSize = "glass", "sans", "normal"
+G.Update()
+local tracker = _G.EZGGGoalTracker
+fails(tracker and tracker:IsShown(), "Tracker frame builds and shows active zone quests")
+local out = tracker._out
+fails(out and #out >= 4, "Tracker populated rows, got " .. tostring(out and #out))
+
+-- Searing Gorge must be the FIRST section (floated to top as current zone, expanded!)
+fails(out[1].section and out[1].text:find("Searing Gorge") and out[1].text:find("here"),
+    "Current zone Searing Gorge floats to top with 'here' tag: " .. tostring(out[1].text))
+
+-- Both Caught! (5002) AND promoted Cross-Zone Golems (5001 from Orgrimmar!) must appear under Searing Gorge!
+local sawCaught, sawPromoted, sawDupMain, sawDupAttune, sawBurningHdr, sawPreHidden = false, false, false, false, false, true
+for _, row in ipairs(out) do
+    if row.text:find("Caught!") and row.sub and row.sub:find("Turn in here") then sawCaught = true end
+    if row.text:find("Cross%-Zone Golems") and row.text:find("%[52%+%]") and row.sub and row.sub:find("from Orgrimmar") then sawPromoted = true end
+    if row.text:find("A Taste of Flame") then sawDupMain = true end
+    if row.text:find("What the Wind Carries") then sawDupAttune = true end
+    if row.section and row.text:find("Burning Steppes") and row.secCollapsed then sawBurningHdr = true end
+    if row.text:find("Disharmony of Flame") then sawPreHidden = false end
+end
+fails(sawCaught, "Completed native Searing Gorge quest shows 'Turn in here'")
+fails(sawPromoted, "Cross-zone quest from Orgrimmar with Searing Gorge objective promotes into Searing Gorge with [52+] & '(from Orgrimmar)'")
+fails(not sawDupMain, "Tracked dungeon main quest A Taste of Flame is de-duped from Zone Quests")
+fails(not sawDupAttune, "Tracked attunement quest What the Wind Carries is de-duped from Zone Quests")
+fails(sawBurningHdr and sawPreHidden, "Non-current zone Burning Steppes auto-collapses by default")
+
+-- Left-click Burning Steppes header to expand it -> Disharmony of Flame shows with [52D] and [Blackrock Depths pre]!
+for _, row in ipairs(out) do
+    if row.section and row.text:find("Burning Steppes") and row.onClick then
+        row.onClick()
+        break
+    end
+end
+local sawExpandedPre = false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("Disharmony of Flame") and row.text:find("%[52D%]") and row.text:find("%[Blackrock Depths pre%]") then
+        sawExpandedPre = true
+    end
+end
+fails(sawExpandedPre, "Left-clicking Burning Steppes expands it and shows Disharmony of Flame with [52D] and [Blackrock Depths pre]")
+
+-- 5. Cross-zone destination grouping: standing in Tanaris (440), a quest logged under Orgrimmar whose objective
+--    is in Searing Gorge (51) groups directly under "Searing Gorge" (even before traveling there!) when groupByDest is ON.
+currentZone, currentAreaID = "Tanaris", 440
+questComplete[5001] = false
+FP.db.tracker.groupByDest = true
+FP.db.tracker.autoCollapseZones = false
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+G.Update()
+local curSec, foundUnderDest = nil, false
+for _, row in ipairs(tracker._out) do
+    if row.section then curSec = row.text end
+    if row.text:find("Cross%-Zone Golems") and curSec and curSec:find("Searing Gorge") and row.sub and row.sub:find("from Orgrimmar") then
+        foundUnderDest = true
+    end
+end
+fails(foundUnderDest, "Group by destination zone places Orgrimmar quest under Searing Gorge while standing in Tanaris")
+
+-- Turning groupByDest OFF puts it back under Orgrimmar (its Quest Log zone) while standing in Tanaris.
+FP.db.tracker.groupByDest = false
+G.Update()
+local curSecOff, foundUnderLog = nil, false
+for _, row in ipairs(tracker._out) do
+    if row.section then curSecOff = row.text end
+    if row.text:find("Cross%-Zone Golems") and curSecOff and curSecOff:find("Orgrimmar") then
+        foundUnderLog = true
+    end
+end
+fails(foundUnderLog, "Disabling groupByDest returns quest to its Quest Log zone (Orgrimmar)")
+FP.db.tracker.groupByDest = true
+FP.db.tracker.autoCollapseZones = true
+
+-- Cross-zone travel: move to Orgrimmar after completing Cross-Zone Golems -> pops up under Orgrimmar as 'Turn in here: Thrall'!
+questComplete[5001] = true
+currentZone, currentAreaID = "Orgrimmar", 1637
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+fails(tracker._out[1].text:find("Orgrimmar") and tracker._out[1].text:find("here"), "Traveling to Orgrimmar floats Orgrimmar to top")
+local sawTurnInOrg = false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("Cross%-Zone Golems") and row.sub and row.sub:find("Turn in here") and row.sub:find("Thrall") then
+        sawTurnInOrg = true
+    end
+end
+fails(sawTurnInOrg, "Completed quest pops up in Orgrimmar with 'Turn in here: Thrall'")
+
+-- 6. Combat safety: collapsing/updating tracker in combat MUST succeed with ZERO SecureActionButton errors!
+inCombat = true
+local okCombat, errCombat = pcall(function()
+    tracker._out[1].onClick()
+    G.Update()
+end)
+fails(okCombat, "Tracker collapse & live updates succeed in combat without ADDON_ACTION_BLOCKED: " .. tostring(errCombat))
+inCombat = false
+FP:Fire("PLAYER_REGEN_ENABLED")
+
+-- 7. External Blizzard ObjectiveTrackerFrame hiding & OnShow suppression
+FP.db.tracker.hideBlizzTracker = true
+G.ApplyExternalTrackerHide()
+fails(not ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 0, "hideBlizzTracker hides ObjectiveTrackerFrame")
+ObjectiveTrackerFrame:Show()
+fails(not ObjectiveTrackerFrame:IsShown(), "OnShow hook keeps ObjectiveTrackerFrame suppressed while enabled")
+FP.db.tracker.hideBlizzTracker = false
+G.ApplyExternalTrackerHide()
+fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 1, "Unchecking hideBlizzTracker cleanly restores ObjectiveTrackerFrame")
+
+-- 8. Failed quest renders red [FAILED] badge and failed rail
+questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 5099, title = "Escort Gone Wrong", level = 51, isFailed = true }
+currentZone, currentAreaID = "Searing Gorge", 51
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+G.Update()
+local sawFailed = false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("%[FAILED%]") and row.text:find("Escort Gone Wrong") and row.rail == "failed" then
+        sawFailed = true
+    end
+end
+fails(sawFailed, "Failed quest shows red [FAILED] badge and failed rail")
+
+-- 9. Party Quest Sync (FP.PartySync): batch receive, delta Q:, removal R:, tracker Party: line, ShareMissing & roster prune
+local sentAddon = {}
+local pushedQuests = {}
+local inParty = true
+function IsInGroup() return inParty end
+function IsInRaid() return false end
+function UnitName(u)
+    if u == "player" then return "Zugzug" end
+    if u == "party1" then return "Bob" end
+    if u == "party2" then return "Alice" end
+end
+function UnitExists(u) return inParty and (u == "party1" or u == "party2") end
+function UnitClass(u) if u == "party1" then return "Hunter", "HUNTER" elseif u == "party2" then return "Mage", "MAGE" end end
+RAID_CLASS_COLORS = { HUNTER = { r = 0.67, g = 0.83, b = 0.45 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
+C_ChatInfo = {
+    RegisterAddonMessagePrefix = function() end,
+    SendAddonMessage = function(p, m, ch) sentAddon[#sentAddon + 1] = { prefix = p, msg = m, ch = ch } end,
+}
+C_QuestLog.IsPushableQuest = function(id) return id == 5002 or id == 5001 end
+local selectedQuest
+C_QuestLog.SetSelectedQuest = function(id) selectedQuest = id end
+function QuestLogPushQuest() pushedQuests[#pushedQuests + 1] = selectedQuest end
+
+local PS = FP.PartySync
+fails(PS ~= nil, "FP.PartySync module loaded")
+PS.OnMessage("B:1/1:5002=0:0/1;5001=1:", "Bob-Cannons")
+PS.OnMessage("B:1/1:5002=1:1/1", "Alice-Cannons")
+fails(PS.PeerCount() == 2, "PartySync tracks 2 synced teammates (Bob & Alice)")
+
+local pLine = PS.FormatPartyLine(5002)
+fails(pLine and pLine:find("Alice") and pLine:find("Done") and pLine:find("Bob") and pLine:find("0/1"),
+    "FormatPartyLine shows both teammates' progress: " .. tostring(pLine))
+
+-- Delta update: Bob advances to 1/1 & completes 5002
+PS.OnMessage("Q:5002=1:1/1", "Bob-Cannons")
+local pLine2 = PS.FormatPartyLine(5002)
+fails(pLine2 and pLine2:find("Bob") and pLine2:find("Done") and pLine2:find("|cff33f29eParty:|r", 1, true),
+    "When all synced teammates finish, Party label turns emerald: " .. tostring(pLine2))
+
+-- Tracker renders the Party: line right under Caught! (5002)
+G.Update()
+local sawPartyOnTracker = false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("Caught!") and row.sub and row.sub:find("Party:") and row.sub:find("Bob") then
+        sawPartyOnTracker = true
+    end
+end
+fails(sawPartyOnTracker, "HUD Tracker displays synced Party: progress line on shared quest")
+
+-- Dungeon presence & ShareMissing: Alice lacks 5001, so ShareMissing shares 5001 (not 5002 which both have!)
+local pres = PS.QuestPresence(5001)
+fails(pres and #pres.have == 1 and #pres.missing == 1, "QuestPresence detects 1 have (Bob) and 1 missing (Alice) for 5001")
+local sharedN = PS.ShareMissing({ name = "Test Dungeon", quests = { { id = 5001, title = "Cross-Zone Golems" }, { id = 5002, title = "Caught!" } } })
+fails(sharedN == 1 and pushedQuests[1] == 5001, "ShareMissing shares only the missing pushable quest (5001), shared=" .. tostring(sharedN))
+
+-- Removal packet R:5001 clears Bob's quest; leaving group prunes all peers
+PS.OnMessage("R:5001", "Bob-Cannons")
+fails(PS.FormatPartyLine(5001) == nil, "Removal packet R:5001 clears Bob's quest")
+inParty = false
+FP:Fire("GROUP_ROSTER_UPDATE")
+fails(PS.PeerCount() == 0, "Leaving group prunes all synced party peers")
+
+-- 10. Unaccepted quest-starting items in bags (e.g. quest letters/notes!)
+--     Case A: Item matches a tracked Attunement row -> enriches row with "Open in bags:" + clickable useItem!
+--     Case B: Unmatched quest-starting item in bags -> pops up a crisp "Quest Items in Bags" alert strip!
+FP.Attune.TrackerLines = function()
+    return { "Onyxia's Lair", "Get: The Testament of Rexxar" },
+           { [1] = "onyxia" },
+           { [1] = { section = true }, [2] = { questID = 6568, sub = "Myranda the Hag", rail = "ready" } }
+end
+local bagItems = {
+    [1] = { id = 16870, qid = 6568, name = "Rexxar's Letter" },        -- matches tracked attune quest 6568!
+    [2] = { id = 11116, qid = 3884, name = "A Mangled Journal" },      -- standalone bag quest starter!
+}
+C_Container = {
+    GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end,
+    GetContainerItemID = function(b, s) return b == 0 and bagItems[s] and bagItems[s].id or nil end,
+    GetContainerItemQuestInfo = function(b, s)
+        local it = b == 0 and bagItems[s]
+        return it and { isQuestItem = true, questID = it.qid, isActive = false } or { isQuestItem = false }
+    end,
+}
+FP.Items = { Name = function(id) for _, it in pairs(bagItems) do if it.id == id then return it.name end end end }
+NUM_BAG_SLOTS = 0
+G.Update()
+local sawStandaloneBag, sawAttuneEnriched = false, false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("A Mangled Journal") and row.useItem == 11116 then sawStandaloneBag = true end
+    if row.questID == 6568 and row.sub and row.sub:find("Open in bags:") and row.sub:find("Rexxar's Letter") and row.useItem == 16870 then
+        sawAttuneEnriched = true
+    end
+end
+fails(sawStandaloneBag, "Unmatched quest-starting item in bags appears with clickable useItem")
+fails(sawAttuneEnriched, "Attunement row with matching starter item in bags shows 'Open in bags: Rexxar's Letter' + clickable useItem")
+
+print("OK tracker")

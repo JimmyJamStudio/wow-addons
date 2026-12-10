@@ -1,0 +1,173 @@
+-- Offline unit tests for EZGG Secrets.lua (LuaJIT 2.1 / Lua 5.1).
+-- Usage: luajit tools/test-secrets.lua addon/EZGG
+local dir = arg[1] or "addon/EZGG"
+
+local waypoints = {}
+local FP = {
+    db = {},
+    Theme = { IconTag = function() return "" end },
+    Goals = { Update = function() end },
+    Trade = {
+        Waypoint = function(title, npc, area, x, y, zone)
+            waypoints[#waypoints + 1] = { title = title, npc = npc, area = area, x = x, y = y, zone = zone }
+        end,
+    },
+}
+function FP:Print() end
+function FP:On() return true end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+
+local doneQuests = {}
+local logQuests = {}
+local bags = {}
+local faction = "Horde"
+
+_G.UnitFactionGroup = function() return faction end
+_G.UnitClass = function() return "Hunter", "HUNTER" end
+_G.C_QuestLog = {
+    IsQuestFlaggedCompleted = function(id) return doneQuests[id] == true end,
+    IsOnQuest = function(id) return logQuests[id] == true end,
+}
+_G.C_Item = {
+    GetItemCount = function(id) return bags[id] or 0 end,
+}
+
+local chunk, err = loadfile(dir .. "/Secrets.lua")
+assert(chunk, err)
+chunk("EZGG", FP)
+local S = FP.Secrets
+assert(S, "FP.Secrets missing")
+
+-- 1. Catalog integrity: all 8 secrets present with valid steps & Forever zones
+local cat = S.Catalog()
+assert(#cat == 8, "expected 8 curated secrets")
+for _, sec in ipairs(cat) do
+    assert(sec.key and sec.title and #sec.steps >= 3, "invalid secret: " .. tostring(sec.key))
+end
+
+-- 2. Excitable Slime progression: bag item -> manual /dance -> WRIGGLE. quest -> full completion
+local slime = S.ByKey("excitable_slime")
+assert(slime, "Excitable Slime missing")
+local st = S.State(slime)
+assert(st.done == false and st.doneCount == 0 and st.nextIdx == 1)
+
+bags[278265] = 1 -- Nutritious Slime Sludge
+st = S.State(slime)
+assert(st.doneCount == 1 and st.steps[1].done == true and st.nextIdx == 2)
+
+-- Completing WRIGGLE. (97583) automatically completes the whole secret (including manual step 2!)
+doneQuests[97583] = true
+st = S.State(slime)
+assert(st.done == true and st.doneCount == 3 and st.nextIdx == nil)
+
+-- 3. Cozy Sleeping Bag switches step 1/2 order cleanly between Horde and Alliance
+doneQuests = {}
+bags = {}
+local bagH = S.ByKey("cozy_sleeping_bag")
+assert(bagH.steps[1].quests[1] == 79008 and bagH.steps[1].where[1][1] == 17) -- Barrens first for Horde
+faction = "Alliance"
+local bagA = S.ByKey("cozy_sleeping_bag")
+assert(bagA.steps[1].quests[1] == 79007 and bagA.steps[1].where[1][1] == 40) -- Westfall first for Alliance
+faction = "Horde"
+
+-- 4. Pinning to on-screen Tracker produces header + next step + clickable waypoint
+S.SetTracked("tashkal", true)
+assert(S.IsTracked("tashkal") == true)
+local lines, keys, meta = S.TrackerLines()
+assert(#lines == 2, "pinned secret should produce header + next step row")
+assert(keys[1] == "tashkal" and meta[1].progCur == 0 and meta[1].progMax == 3)
+assert(meta[2] and type(meta[2].click) == "function")
+meta[2].click()
+assert(#waypoints == 1 and waypoints[1].area == 616 and waypoints[1].x == 47.5, "Hyjal waypoint should fire")
+
+-- 5. Unpinning removes it from TrackerLines
+S.SetTracked("tashkal", false)
+lines = S.TrackerLines()
+assert(#lines == 0)
+
+-- 6. Manual step toggle & Mark Done work for non-quest secrets (Musical Gustjumper)
+local frog = S.ByKey("musical_gustjumper")
+S.ToggleStepManual("musical_gustjumper", 1)
+st = S.State(frog)
+assert(st.doneCount == 1 and st.nextIdx == 2)
+S.SetSecretDone("musical_gustjumper", true)
+st = S.State(frog)
+assert(st.done == true and st.doneCount == 3)
+
+-- 7. Ta'shkal Hunter radar matches Corrupted Cat Figurine, Lonely Lantern & Ta'shkal in Hyjal!
+_G.C_Map = { GetBestMapForUnit = function() return 2482 end } -- Mount Hyjal
+local figHit = S.MatchSecretObject(nil, "Corrupted Cat Figurine")
+assert(figHit and figHit[1] and figHit[1].secret == "tashkal", "Hunter in Hyjal auto-matches Corrupted Cat Figurine")
+local lanHit = S.MatchSecretObject(660408, nil)
+assert(lanHit and lanHit[1] and lanHit[1].secret == "tashkal", "Hunter in Hyjal auto-matches Lonely Lantern")
+local catHit = S.MatchSecretMob(268231, "Ta'shkal")
+assert(catHit and catHit[1] and catHit[1].badge == "TAME!", "Hunter in Hyjal auto-matches Ta'shkal with TAME! beacon")
+local tash = S.ByKey("tashkal")
+assert(tash.steps[1].allPoints and #tash.steps[1].allPoints == 8, "Ta'shkal Step 1 ships all 8 Felblood Scar figurine coords")
+
+-- 8. Full UI build & render smoke test against REAL Theme.lua (catches missing Theme helpers!)
+local function makeMockObj(kind, name)
+    local o = { _shown = true, _w = 200, _h = 20, _scripts = {}, _text = "" }
+    function o:SetSize(w, h) self._w, self._h = w, h end
+    function o:SetWidth(w) self._w = w end
+    function o:SetHeight(h) self._h = h end
+    function o:GetWidth() return self._w end
+    function o:GetHeight() return self._h end
+    function o:GetStringWidth() return #self._text * 6 end
+    function o:GetStringHeight() return 24 end
+    function o:SetPoint() end
+    function o:SetAllPoints() end
+    function o:ClearAllPoints() end
+    function o:SetFrameStrata() end
+    function o:SetFrameLevel() end
+    function o:GetFrameLevel() return 1 end
+    function o:SetClampedToScreen() end
+    function o:SetMovable() end
+    function o:EnableMouse() end
+    function o:EnableMouseWheel() end
+    function o:RegisterForDrag() end
+    function o:RegisterForClicks() end
+    function o:SetScript(ev, fn) self._scripts[ev] = fn end
+    function o:HookScript(ev, fn) self._scripts[ev] = fn end
+    function o:Show() self._shown = true end
+    function o:Hide() self._shown = false end
+    function o:SetShown(v) self._shown = v and true or false end
+    function o:IsShown() return self._shown end
+    function o:SetEnabled(v) self._enabled = v end
+    function o:Enable() self._enabled = true end
+    function o:Disable() self._enabled = false end
+    function o:IsEnabled() return self._enabled ~= false end
+    function o:SetFontString(fs) self._fs = fs end
+    function o:GetFontString() return self._fs end
+    function o:SetNormalFontObject() end
+    function o:SetHighlightFontObject() end
+    function o:SetDisabledFontObject() end
+    function o:SetAlpha() end
+    function o:SetColorTexture() end
+    function o:SetTexture() end
+    function o:SetTexCoord() end
+    function o:SetVertexColor() end
+    function o:SetText(t) self._text = tostring(t or "") end
+    function o:SetTextColor() end
+    function o:SetJustifyH() end
+    function o:SetWordWrap() end
+    function o:SetScrollChild(c) self._child = c end
+    function o:CreateTexture() return makeMockObj("Texture") end
+    function o:CreateFontString() return makeMockObj("FontString") end
+    if name then _G[name] = o end
+    return o
+end
+_G.tinsert = table.insert
+_G.UIParent = makeMockObj("Frame", "UIParent")
+_G.UISpecialFrames = {}
+_G.CreateFrame = function(kind, name) return makeMockObj(kind, name) end
+local themeChunk, tErr = loadfile(dir .. "/Theme.lua")
+assert(themeChunk, tErr)
+themeChunk("EZGG", FP)
+S.Show("excitable_slime")
+S.Show("tashkal")
+S.Show("cozy_sleeping_bag")
+assert(_G.EZGGSecretsFrame and _G.EZGGSecretsFrame:IsShown(), "Secrets window builds & opens cleanly with real Theme.lua")
+assert(_G.EZGGSecretsFrame.sideBody and _G.EZGGSecretsFrame.stepBody, "Sidebar and step scroll bodies created cleanly")
+
+print("OK: all Secrets unit tests passed!")
