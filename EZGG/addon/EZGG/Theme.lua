@@ -1341,9 +1341,13 @@ local alertFrame
 local alertItems = {}
 local alertPreviewing = false
 local ALERT_HOLD, ALERT_FADE = 4.0, 0.8
+-- Text and size only need rebuilding when the shown alerts (or the style) change,
+-- not on every frame of the fade.
+local alertLayoutDirty = true
 
 local function applyAlertStyle()
     if not alertFrame then return end
+    alertLayoutDirty = true
     local aStyle = (FP.db and FP.db.alertStyle) or "banner"
     local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
     if aStyle == "minimal" then
@@ -1378,17 +1382,21 @@ function FP.ApplyHUDStyles()
     if not ok then geterrorhandler()(err) end
 end
 
-local function updateAlertBanner()
-    if not alertFrame then return end
-    local aStyle = (FP.db and FP.db.alertStyle) or "banner"
-    local isComp = (aStyle == "compact")
+local function alertMetrics()
+    local isComp = (((FP.db and FP.db.alertStyle) or "banner") == "compact")
     local padX = isComp and 14 or 20
     local padY = isComp and 8 or 12
     local minW = isComp and 150 or 180
     local maxW = isComp and 290 or 350
     local minH = isComp and 22 or 28
-    alertFrame.text:SetWidth(maxW - padX)
+    return padX, padY, minW, maxW, minH
+end
+
+local function updateAlertBanner()
+    if not alertFrame then return end
     if alertPreviewing then
+        local padX, padY, minW, maxW, minH = alertMetrics()
+        alertFrame.text:SetWidth(maxW - padX)
         alertFrame.text:SetText("|cff33f29eEZGG Alert|r\n|cffffd240Pickup: Hyjal Pinecone (3/10)|r")
         local tw = math.min(alertFrame.text:GetStringWidth() or 220, maxW - padX)
         local w = math.max(tw + padX, minW)
@@ -1396,32 +1404,48 @@ local function updateAlertBanner()
         alertFrame:SetSize(math.min(w, maxW), h)
         alertFrame:SetAlpha(1)
         alertFrame:Show()
+        alertLayoutDirty = true
         return
     end
     local nowT = GetTime()
-    local kept, lines, alpha = {}, {}, 0
+    local alpha, expired = 0, false
     for _, it in ipairs(alertItems) do
         local age = nowT - it.at
         if age < ALERT_HOLD + ALERT_FADE then
-            kept[#kept + 1] = it
-            lines[#lines + 1] = it.text
             local a = age <= ALERT_HOLD and 1 or math.max(0, 1 - (age - ALERT_HOLD) / ALERT_FADE)
             if a > alpha then alpha = a end
+        else
+            expired = true
         end
     end
-    alertItems = kept
-    if #lines == 0 then
+    if expired then
+        local kept = {}
+        for _, it in ipairs(alertItems) do
+            if nowT - it.at < ALERT_HOLD + ALERT_FADE then kept[#kept + 1] = it end
+        end
+        alertItems = kept
+        alertLayoutDirty = true
+    end
+    if #alertItems == 0 then
         alertFrame:SetScript("OnUpdate", nil)
         alertFrame:Hide()
+        alertLayoutDirty = true
         return
     end
-    alertFrame.text:SetText(table.concat(lines, "\n"))
-    local tw = math.min(alertFrame.text:GetStringWidth() or minW, maxW - padX)
-    local w = math.max(tw + padX, minW)
-    local h = math.max((alertFrame.text:GetStringHeight() or 18) + padY, minH)
-    alertFrame:SetSize(math.min(w, maxW), h)
+    if alertLayoutDirty then
+        alertLayoutDirty = false
+        local padX, padY, minW, maxW, minH = alertMetrics()
+        local lines = {}
+        for i, it in ipairs(alertItems) do lines[i] = it.text end
+        alertFrame.text:SetWidth(maxW - padX)
+        alertFrame.text:SetText(table.concat(lines, "\n"))
+        local tw = math.min(alertFrame.text:GetStringWidth() or minW, maxW - padX)
+        local w = math.max(tw + padX, minW)
+        local h = math.max((alertFrame.text:GetStringHeight() or 18) + padY, minH)
+        alertFrame:SetSize(math.min(w, maxW), h)
+    end
     alertFrame:SetAlpha(alpha)
-    alertFrame:Show()
+    if not alertFrame:IsShown() then alertFrame:Show() end
 end
 
 local function ensureAlertBanner()
@@ -1479,6 +1503,7 @@ function FP.ScreenAlert(msg)
     applyAlertStyle()
     alertItems[#alertItems + 1] = { text = msg, at = GetTime() }
     while #alertItems > 3 do table.remove(alertItems, 1) end
+    alertLayoutDirty = true
     f:SetScript("OnUpdate", updateAlertBanner)
     updateAlertBanner()
 end

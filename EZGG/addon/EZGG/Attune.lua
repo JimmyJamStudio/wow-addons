@@ -100,7 +100,10 @@ local function buildTier05(faction)
         or  { Z.IRONFORGE, 44.2, 52.0, "Deliana, The High Seat" }
     local mux     = { Z.TANARIS, 52.4, 27.2, "Mux Manascrambler, Gadgetzan" }
     local anthion = { Z.EPL, 28.2, 11.4, "Anthion Harmon, outside Stratholme" }
-    local bodley  = { Z.BRM, 48.9, 63.9, "Bodley (ghost), inside Blackrock Mountain" }
+    -- Blackrock Mountain has no zone map of its own (AreaID 25 isn't in FP.ZONES and
+    -- MapForArea can't resolve it), so point at the mountain on the Burning Steppes map,
+    -- the same spot Dungeons.lua's LOC.BODLEY uses.
+    local bodley  = { Z.BURNING, 29.4, 38.3, "Bodley (ghost), inside Blackrock Mountain" }
     local falrin  = { Z.DM, nil, nil, "Falrin Treeshaper", "Dire Maul Library (North/West)" }
     return {
         { quests = isHorde and { 8913, 8914, 8915, 8916, 8917, 8918, 8919, 8920 } or { 8905, 8906, 8907, 8908, 8909, 8910, 8911, 8912 },
@@ -579,18 +582,25 @@ function A.Summary(att)
     return done, total, nextStep, steps, xpLeft
 end
 
+-- Arrow to an Attune-format location { zone, x, y, label }. Returns true when it had coordinates.
+function A.WaypointTo(w, title, dungeon)
+    title = title or "Attunement"
+    if not (w and w[1] and w[2] and w[3]) then
+        FP:Print(title .. (dungeon and (": inside " .. dungeon .. ".") or ": no fixed location."))
+        return false
+    end
+    if FP.Trade and FP.Trade.Waypoint then
+        FP.Trade.Waypoint(title, w[4], w[1][1], w[2], w[3], w[1][2])
+    else
+        FP:Print(string.format("%s: %s (%s %.1f, %.1f)", title, w[4] or "", w[1][2] or "", w[2], w[3]))
+    end
+    return true
+end
+
 -- Arrow to a step's NPC (turn-in when complete, otherwise pickup/target).
 function A.Waypoint(e)
     local w = (e.state == "active" and e.complete and e.turnin) or e.where or e.turnin
-    if not (w and w[1] and w[2] and w[3]) then
-        FP:Print(e.title .. (e.dungeon and (": inside " .. e.dungeon .. ".") or ": no fixed location."))
-        return
-    end
-    if FP.Trade and FP.Trade.Waypoint then
-        FP.Trade.Waypoint(e.title, w[4], w[1][1], w[2], w[3], w[1][2])
-    else
-        FP:Print(string.format("%s: %s (%s %.1f, %.1f)", e.title, w[4] or "", w[1][2] or "", w[2], w[3]))
-    end
+    A.WaypointTo(w, e.title, e.dungeon)
 end
 
 local function stepTipBody(e)
@@ -757,14 +767,54 @@ function A.TrackerLines()
     return out, keys, meta
 end
 
--- Live helper for Dungeons.lua Set Tracker: returns your active (or ready-to-turn-in)
--- Tier 0.5 upgrade quest step so tracked Tier 0 / Tier 0.5 sets show the live upgrade
--- quest, its farm zone (e.g. Silithus), and turn-in right inside the Set section!
-function A.ActiveT05Step()
-    local att
+local t05Att, t05QuestSet
+local function findT05()
+    if t05Att then return t05Att end
     for _, a in ipairs(A.LIST) do
-        if a.key == "t05" then att = a; break end
+        if a.key == "t05" then t05Att = a; break end
     end
+    return t05Att
+end
+
+-- Is any Tier 0.5 chain quest in the quest log? One pass over the log (or the chain's
+-- quest IDs without C_QuestLog.GetInfo): far cheaper than A.Steps over all 29 steps.
+function A.T05QuestInLog()
+    local att = findT05()
+    if not att then return false end
+    if not t05QuestSet then
+        t05QuestSet = {}
+        for _, list in ipairs({ att.Horde or {}, att.Alliance or {}, att.extra or {} }) do
+            for _, s in ipairs(list) do
+                for _, q in ipairs(s.quests or {}) do t05QuestSet[q] = true end
+            end
+        end
+    end
+    local QL = C_QuestLog
+    if QL and QL.GetNumQuestLogEntries and QL.GetInfo then
+        local ok, n = pcall(QL.GetNumQuestLogEntries)
+        if ok and type(n) == "number" then
+            for i = 1, n do
+                local okI, info = pcall(QL.GetInfo, i)
+                local qid = okI and type(info) == "table" and not info.isHeader and info.questID
+                if qid and t05QuestSet[qid] then return true end
+            end
+            return false
+        end
+    end
+    for q in pairs(t05QuestSet) do
+        if inLog(q) then return true end
+    end
+    return false
+end
+
+-- Live helper for Dungeons.lua Set Tracker: your current Tier 0.5 upgrade step, so tracked
+-- Tier 0 / Tier 0.5 sets show the live upgrade quest right inside the Set section.
+-- phase (A.Steps states: "ready" = can be picked up, "active" = in the quest log):
+--   "pickup"     not in the log yet: go to the quest giver (dest = where)
+--   "objectives" in the log, objectives left: progress + where to do them (farm or where)
+--   "turnin"     in the log and complete: go to the turn-in NPC (turnin or where)
+function A.ActiveT05Step()
+    local att = findT05()
     if not att then return nil end
     local steps = A.Steps(att)
     local doneN, active = 0, nil
@@ -776,10 +826,21 @@ function A.ActiveT05Step()
         end
     end
     if not active then return nil end
-    local dest = (active.state == "ready" and (active.turnin or active.where))
-        or active.farm or active.where
+    local phase, dest
+    if active.state == "ready" then
+        phase, dest = "pickup", active.where
+    elseif active.complete then
+        phase, dest = "turnin", active.turnin or active.where
+    else
+        phase, dest = "objectives", active.farm or active.where
+    end
     return {
         step      = active,
+        phase     = phase,
+        -- The quest actually in the log; before pickup only an unambiguous single-ID step
+        -- (multi-ID steps are per-class variants, so quests[1] could be the wrong one).
+        questID   = active.active or (#active.quests == 1 and active.quests[1]) or nil,
+        progress  = active.progress,
         doneCount = doneN,
         total     = #steps,
         dest      = dest,
@@ -839,10 +900,36 @@ function A.Verify()
     return problems
 end
 
-FP:On("QUEST_TURNED_IN", function() FP:Schedule("attune", 1, function() if FP.Goals then FP.Goals.Update() end; if A.Update then A.Update() end end) end)
-FP:On("QUEST_ACCEPTED", function() FP:Schedule("attune", 1, function() if FP.Goals then FP.Goals.Update() end; if A.Update then A.Update() end end) end)
-FP:On("QUEST_LOG_UPDATE", function() FP:Schedule("attune", 2, function() if FP.Goals then FP.Goals.Update() end; if A.Update then A.Update() end end) end)
-FP:On("PLAYER_LEVEL_UP", function() FP:Schedule("attune", 2, function() if FP.Goals then FP.Goals.Update() end; if A.Update then A.Update() end end) end)
+-- Goals.lua already rebuilds the tracker (shared "goals" debounce) on every quest-log and bag
+-- event, so these only refresh the open window, plus (when a chain is tracked) the tracker
+-- on level-up, which Goals doesn't watch (waits 2s for UnitLevel), and once more 1s after a
+-- turn-in. All tracker refreshes go through the same "goals" key.
+local function anyTracked()
+    if not (FP.db and FP.db.attune) then return false end
+    for _, att in ipairs(A.LIST) do
+        if FP.db.attune[att.key] then return true end
+    end
+    return false
+end
+local function refreshWindow() if A.Update then A.Update() end end
+local function refreshTrackerIfTracked()
+    if FP.Goals and FP.Goals.Update and (anyTracked() or A.T05QuestInLog()) then
+        FP:Schedule("goals", 0.05, FP.Goals.Update)
+    end
+end
+FP:On("QUEST_TURNED_IN", function()
+    FP:Schedule("attune", 1, refreshWindow)
+    -- The completed flag can lag the turn-in a little: one late tracker pass, only for a tracked chain.
+    if anyTracked() then FP:Schedule("attune_turnin", 1, refreshTrackerIfTracked) end
+end)
+FP:On("QUEST_ACCEPTED", function() FP:Schedule("attune", 1, refreshWindow) end)
+FP:On("QUEST_LOG_UPDATE", function() FP:Schedule("attune", 2, refreshWindow) end)
+FP:On("PLAYER_LEVEL_UP", function()
+    FP:Schedule("attune_lvl", 2, function()
+        refreshWindow()
+        refreshTrackerIfTracked()
+    end)
+end)
 
 ---------------------------------------------------------------------------
 -- Window (/ezgg attune)

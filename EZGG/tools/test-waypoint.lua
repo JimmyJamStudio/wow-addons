@@ -150,4 +150,53 @@ fails(W.Count() == 2, "/way <zone> <x> <y> <label> resolves zone name and adds w
 W.Command("clear")
 fails(W.Count() == 0 and not hud:IsShown(), "/way clear hides arrow and clears queue")
 
+-- 6. Coordinate scale is decided once per PAIR (if either value > 1 both are 0..100)
+local nx, ny = W.NormCoords(0.8, 45.0)
+fails(math.abs(nx - 0.008) < 1e-9 and math.abs(ny - 0.45) < 1e-9, "/way 0.8 45.0 -> (0.8%, 45%), got " .. tostring(nx) .. ", " .. tostring(ny))
+nx, ny = W.NormCoords(45.0, 0.8)
+fails(math.abs(nx - 0.45) < 1e-9 and math.abs(ny - 0.008) < 1e-9, "/way 45.0 0.8 -> (45%, 0.8%)")
+nx, ny = W.NormCoords(0.475, 0.745)
+fails(nx == 0.475 and ny == 0.745, "0..1 pair stays 0..1")
+nx, ny = W.NormCoords(47.5, 74.5)
+fails(math.abs(nx - 0.475) < 1e-9 and math.abs(ny - 0.745) < 1e-9, "0..100 pair scaled")
+W.ClearAll(true)
+W.Command("0.8 45.0 Tiny X")
+fails(math.abs(W.Active().x - 0.008) < 1e-9 and math.abs(W.Active().y - 0.45) < 1e-9, "/way 0.8 45.0 adds (0.8%, 45%)")
+
+-- 7. New waypoint on a map that can't carry a native pin clears our old pin & super-track
+local superTrack
+C_SuperTrack.SetSuperTrackedUserWaypoint = function(v) superTrack = v end
+C_Map.CanSetUserWaypointOnMap = function(m) return m ~= 1428 end
+W.ClearAll(true)
+W.Add(2482, 50, 40, { title = "Pinnable", quiet = true })
+fails(type(userPins[#userPins]) == "table" and userPins[#userPins].map == 2482 and superTrack == true, "pin + super-track on pinnable map")
+W.Add(1428, 65.1, 23.9, { title = "Unpinnable", quiet = true })
+fails(userPins[#userPins] == "CLEAR" and superTrack == false, "old native pin and super-track cleared when the new map can't take a pin")
+W.Add(2482, 50, 40, { title = "Pinnable again", quiet = true })
+fails(type(userPins[#userPins]) == "table" and userPins[#userPins].map == 2482 and superTrack == true, "pin re-placed for the next pinnable waypoint")
+C_Map.CanSetUserWaypointOnMap = function() return true end
+
+-- 8. Arrow tick: target world position cached, no text/anchor churn when nothing changed
+W.ClearAll(true)
+px, py = 0.50, 0.50
+facing = 0
+W.Add(2482, 50, 40, { title = "Quest Giver Name: Some NPC", quiet = true })
+W.Tick()
+local realWP, wpCalls = C_Map.GetWorldPosFromMapPos, 0
+C_Map.GetWorldPosFromMapPos = function(...) wpCalls = wpCalls + 1; return realWP(...) end
+local titleSets, distAnchors = 0, 0
+local realSetText, realClear = hud.title.SetText, hud.dist.ClearAllPoints
+hud.title.SetText = function(self, t) titleSets = titleSets + 1; return realSetText(self, t) end
+hud.dist.ClearAllPoints = function(self) distAnchors = distAnchors + 1; return realClear(self) end
+for _ = 1, 10 do W.Tick() end
+fails(wpCalls == 10, "only the player's world position is looked up per tick (target cached), got " .. wpCalls .. " calls for 10 ticks")
+fails(titleSets == 0, "unchanged title is not re-set every tick, got " .. titleSets)
+fails(distAnchors == 0, "distance line not re-anchored every tick, got " .. distAnchors)
+fails(hud.sub:IsShown() and hud.sub._text:find("Quest Giver Name", 1, true) and hud.title._text:find("Some NPC", 1, true),
+    "split label still shown (NPC on line 1, quest on line 2)")
+W.Add(2482, 50, 30, { title = "Plain Spot", quiet = true })
+fails(titleSets == 1 and distAnchors == 1 and not hud.sub:IsShown(), "new title set once and re-anchored once when the subtitle disappears")
+C_Map.GetWorldPosFromMapPos = realWP
+hud.title.SetText, hud.dist.ClearAllPoints = realSetText, realClear
+
 print("OK waypoint")

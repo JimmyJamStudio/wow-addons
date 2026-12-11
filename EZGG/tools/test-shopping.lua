@@ -86,4 +86,14 @@ lines = G.Shopping()
 local arc = find(lines, 12360)
 fails(arc and arc.craft == 0 and arc.short == 2, "cooldown recipe output is a buy")
 fails(not find(lines, 12359), "no Thorium line from a cooldown craft")
+
+-- No goals: empty list without counting bags or walking every recipe.
+FP.db.goals = {}
+local origInv, origLib = FP.Crafting.Inventory, FP.Crafting.Lib
+local touched = false
+FP.Crafting.Inventory = function() touched = true; return {}, {} end
+FP.Crafting.Lib = function() touched = true; return origLib() end
+lines = G.Shopping()
+fails(#lines == 0 and not touched, "no goals: empty shopping list, no inventory/recipe scan")
+FP.Crafting.Inventory, FP.Crafting.Lib = origInv, origLib
 print("OK")

@@ -342,6 +342,76 @@ fails(foundHunterBook, "Hunter sees The Greatest Race of Hunters (7501) in Dire 
 fails(D.Summary(byKey.kroldok).total >= 5, "Horde sees Forever Krol'dok Stronghold quests")
 fails(D.Summary(byKey.shapers).total >= 2, "Horde sees Forever Shaper's Terrace quests")
 
+-- 10b. Auto Tier 0.5 tracker row (Attune.lua's live step): pick up -> objectives -> turn in, with the
+--      class variant that is actually in the log, and no Tier 0.5 work at all while nothing shows it.
+do
+    faction, level, pClass = "Horde", 60, "HUNTER"
+    done, inlog, objs = {}, {}, {}
+    FP.db.attune, FP.db.dungeonSets, FP.db.dungeons = {}, {}, {}
+    local tradeWps = {}
+    FP.Trade = { Waypoint = function(title, who, area, x, y) tradeWps[#tradeWps + 1] = { title = title, who = who, area = area, x = x, y = y } end }
+    assert(loadfile(dir .. "/Attune.lua"))("EZGG", FP)
+    local A = FP.Attune
+    local stepCalls = 0
+    local origActive = A.ActiveT05Step
+    A.ActiveT05Step = function(...) stepCalls = stepCalls + 1; return origActive(...) end
+    local function autoRow()
+        local lines, keys, meta = D.SetTrackerLines()
+        for i = 1, #lines do
+            if keys[i] == "_autoT05" then return lines[i + 1], meta[i + 1], lines end
+        end
+        return nil, nil, lines
+    end
+
+    -- Nothing tracked and no Tier 0.5 quest in the log: no section, and the chain isn't even computed.
+    local row, _, lines = autoRow()
+    fails(row == nil and #lines == 0, "no auto Tier 0.5 section without a Tier 0.5 quest in the log")
+    fails(stepCalls == 0, "Tier 0.5 chain not computed when nothing shows it, got " .. stepCalls .. " calls")
+
+    -- Hunter's An Earnest Proposition (8914, not the first class variant 8913) in the log, objectives left.
+    inlog[8914] = true
+    objs[8914] = { { text = "3/15 Silithus Venom Sample", finished = false } }
+    local rowM
+    row, rowM = autoRow()
+    fails(row and row:find("T0.5 Quest:", 1, true) and not row:find("Turn in", 1, true), "in-progress step isn't labelled Turn in: " .. tostring(row))
+    fails(rowM.questID == 8914, "row uses the quest actually in the log (8914), got " .. tostring(rowM.questID))
+    fails(rowM.sub and rowM.sub:find("Silithus Venom Sample", 1, true) and rowM.sub:find("Go to:", 1, true) and rowM.sub:find("Silithus", 1, true),
+        "in-progress row shows objective progress and the farm zone: " .. tostring(rowM.sub))
+    fails(rowM.rail == "active", "in-progress rail is active")
+
+    -- Objectives done: now it's a turn-in at Mokvar (Orgrimmar), not the farm zone.
+    objs[8914] = { { text = "15/15 Silithus Venom Sample", finished = true } }
+    row, rowM = autoRow()
+    fails(row and row:find("Turn in:", 1, true), "complete step is labelled Turn in: " .. tostring(row))
+    fails(rowM.sub and rowM.sub:find("Turn in:", 1, true) and rowM.sub:find("Mokvar", 1, true) and not rowM.sub:find("Venom", 1, true),
+        "complete row points at the turn-in NPC: " .. tostring(rowM.sub))
+    fails(rowM.rail == "done", "complete rail is done")
+
+    -- Turned in; next step (A Supernatural Device) not picked up yet: tracking the Tier 0 set shows a Pick up row
+    -- at its giver, without a wrong-variant quest ID.
+    inlog[8914], done[8914] = nil, true
+    FP.db.dungeonSets.d1_hunter = true
+    local sl, _, sm = D.SetTrackerLines()
+    local pick, pickM
+    for i, l in ipairs(sl) do if l:find("A Supernatural Device", 1, true) then pick, pickM = l, sm[i] end end
+    fails(pick and pick:find("Pick up:", 1, true) and not pick:find("Turn in", 1, true), "not-yet-accepted step is a Pick up row: " .. tostring(pick))
+    fails(pickM.sub and pickM.sub:find("Pick up from:", 1, true) and pickM.sub:find("Mokvar", 1, true), "pickup row points at the quest giver: " .. tostring(pickM.sub))
+    pickM.click()
+    fails(#tradeWps == 1 and tradeWps[1].area == 1637, "pickup row click sets an arrow to Mokvar in Orgrimmar")
+    FP.db.dungeonSets.d1_hunter = nil
+
+    -- Bodley's waypoints resolve (Burning Steppes map, same spot as Dungeons' LOC.BODLEY).
+    local bodleyStep
+    for _, e in ipairs(A.Steps(A.LIST[2])) do if e.quests[1] == 8961 then bodleyStep = e end end
+    fails(bodleyStep and bodleyStep.where[1][1] == 46 and FP.ZONES[46] ~= nil, "Bodley steps point at a zone with a map (Burning Steppes)")
+    A.Waypoint(bodleyStep)
+    fails(tradeWps[#tradeWps].area == 46 and tradeWps[#tradeWps].x == 29.4 and tradeWps[#tradeWps].y == 38.3, "Bodley arrow uses LOC.BODLEY's coordinates")
+
+    FP.Attune, FP.Trade = nil, nil
+    FP.db.attune, FP.db.dungeonSets, FP.db.dungeons = nil, nil, nil
+    done, inlog, objs = {}, {}, {}
+end
+
 -- 11. Full UI build & render smoke test against REAL Theme.lua (sidebar, filters, dungeons, sets, attunements)
 local function makeMockObj(kind, name)
     local o = { _shown = true, _w = 200, _h = 20, _scripts = {}, _text = "", _checked = false }

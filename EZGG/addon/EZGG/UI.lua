@@ -928,8 +928,18 @@ local function isEpicJournalMount(spellID, name)
     return false
 end
 
-local function collectMounts()
-    local list, seen = {}, {}
+-- Mount list cache: the journal scan (one pcall + spell description per mount) and the bag
+-- scan only rerun after events that can change them, not on every aura or HUD refresh.
+local mountCache = { journal = nil, bag = nil, all = nil, last = nil }
+
+local function invalidateMounts(which)
+    if which ~= "bag" then mountCache.journal = nil end
+    if which ~= "journal" then mountCache.bag = nil end
+    mountCache.all = nil
+end
+
+local function scanJournalMounts()
+    local list = {}
     -- 1. Mount Journal (WoW: Forever / 12.0)
     if C_MountJournal and C_MountJournal.GetMountIDs and C_MountJournal.GetMountInfoByID then
         local ok, ids = pcall(C_MountJournal.GetMountIDs)
@@ -937,7 +947,6 @@ local function collectMounts()
             local okI, name, spellID, icon, isActive, isUsable, _, isFavorite, _, _, shouldHide, isCollected = pcall(C_MountJournal.GetMountInfoByID, id)
             if okI and name and isCollected and not shouldHide then
                 local k = "journal:" .. id
-                seen[k] = true
                 list[#list + 1] = {
                     key = k, kind = "journal", id = id, spellID = spellID,
                     name = name, icon = icon or DEFAULT_MOUNT_ICON,
@@ -949,6 +958,12 @@ local function collectMounts()
             end
         end
     end
+    return list
+end
+
+local function scanBagMounts()
+    local list, seen = {}, {}
+    mountCache.bagIncomplete = nil
     -- 2. Classic bag-item mounts (Miscellaneous -> Mount: classID 15, subClassID 5)
     local getInst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -962,6 +977,7 @@ local function collectMounts()
                     seen[k] = true
                     local name, _, quality, _, minLevel
                     if getInfo then name, _, quality, _, minLevel = getInfo(itemID) end
+                    if not name then mountCache.bagIncomplete = true end
                     name = name or FP.Items.Name(itemID)
                     local lvl = (UnitLevel and UnitLevel("player")) or 60
                     local isEpic = (quality and quality >= 4) or (minLevel and minLevel >= 60) or isEpicJournalMount(nil, name)
@@ -976,17 +992,37 @@ local function collectMounts()
             end
         end
     end
+    return list
+end
+
+-- fresh = rescan now (clicks and the pick menu, so a summon never uses stale data).
+-- Otherwise the cached list is used; in combat a stale list is kept rather than rescanned,
+-- since the secure button can't be shown or hidden until combat ends anyway.
+local function collectMounts(fresh)
+    if fresh then
+        invalidateMounts()
+    elseif mountCache.all then
+        return mountCache.all
+    elseif mountCache.last and InCombatLockdown and InCombatLockdown() then
+        return mountCache.last
+    end
+    mountCache.journal = mountCache.journal or scanJournalMounts()
+    mountCache.bag = mountCache.bag or scanBagMounts()
+    local list = {}
+    for _, m in ipairs(mountCache.journal) do list[#list + 1] = m end
+    for _, m in ipairs(mountCache.bag) do list[#list + 1] = m end
     table.sort(list, function(a, b)
         if a.epic ~= b.epic then return a.epic end
         if a.favorite ~= b.favorite then return a.favorite end
         return (a.name or "") < (b.name or "")
     end)
+    mountCache.all, mountCache.last = list, list
     return list
 end
 
 local function chooseMount(all)
     local cfg = mountDB()
-    all = all or collectMounts()
+    all = all or collectMounts(true)
     if #all == 0 then return nil end
 
     if cfg.mode == "pick" and cfg.pick then
@@ -1044,7 +1080,7 @@ local function mountPickEntries(includeOptions)
           tip = "Summons a random favorite mount (falls back to any usable mount if none favorited).",
           value = function() cfg.mode = "favorite"; cfg.pick = nil; UI.UpdateMountButton(); FP:Refresh() end },
     }
-    local all = collectMounts()
+    local all = collectMounts(true)
     if #all > 0 then
         entries[#entries + 1] = { divider = true }
         for _, m in ipairs(all) do
@@ -1104,11 +1140,17 @@ local function hasUsableMount()
     return false
 end
 
+-- Active journal mount while mounted: { icon, name }, false when none was found (a bag-item
+-- mount), nil when not looked up yet. Found once per mount-up (PLAYER_MOUNT_DISPLAY_CHANGED
+-- clears it) instead of rescanning the journal on every aura change.
+local activeMount
+
 local function updateMountVisuals(previewing)
     if not mountBtn then return end
     local cfg = mountDB()
     local mounted = (IsMounted and IsMounted()) and true or false
     local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+    if not mounted then activeMount = nil end
     local usable = mounted or hasUsableMount()
     local wantShown = previewing or ((cfg.shown ~= false) and usable and (not cfg.onlyMounted or mounted))
 
@@ -1124,15 +1166,21 @@ local function updateMountVisuals(previewing)
     local icon = DEFAULT_MOUNT_ICON
     local activeName
     if mounted and C_MountJournal and C_MountJournal.GetMountIDs and C_MountJournal.GetMountInfoByID then
-        local ok, ids = pcall(C_MountJournal.GetMountIDs)
-        for _, id in ipairs(ok and type(ids) == "table" and ids or {}) do
-            local okI, name, _, ic, isActive = pcall(C_MountJournal.GetMountInfoByID, id)
-            if okI and isActive then
-                icon = ic or icon
-                activeName = name
-                lastMountIcon = icon
-                break
+        if activeMount == nil then
+            activeMount = false
+            local ok, ids = pcall(C_MountJournal.GetMountIDs)
+            for _, id in ipairs(ok and type(ids) == "table" and ids or {}) do
+                local okI, name, _, ic, isActive = pcall(C_MountJournal.GetMountInfoByID, id)
+                if okI and isActive then
+                    activeMount = { icon = ic, name = name }
+                    break
+                end
             end
+        end
+        if activeMount then
+            icon = activeMount.icon or icon
+            activeName = activeMount.name
+            lastMountIcon = icon
         end
     elseif cfg.mode == "pick" and cfg.pick and cfg.pick.icon then
         icon = cfg.pick.icon
@@ -1355,7 +1403,26 @@ if FP.Layout then
     })
 end
 
-for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_MOUNT_DISPLAY_CHANGED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE", "PLAYER_REGEN_DISABLED" }) do
+-- Events that can change the mount list (FP:On skips any this client doesn't have).
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "MOUNT_JOURNAL_USABILITY_CHANGED",
+                      "NEW_MOUNT_ADDED", "COMPANION_LEARNED", "COMPANION_UNLEARNED", "PLAYER_LEVEL_UP" }) do
+    FP:On(ev, function() invalidateMounts() end)
+end
+FP:On("BAG_UPDATE_DELAYED", function() invalidateMounts("bag") end)
+-- A bag mount scanned before its item data loaded (no level/quality yet) is rescanned.
+FP:On("GET_ITEM_INFO_RECEIVED", function()
+    if mountCache.bagIncomplete then invalidateMounts("bag") end
+end)
+-- COMPANION_UPDATE also fires for other players' pets; only the player's own mounts matter.
+FP:On("COMPANION_UPDATE", function(_, kind)
+    if not (issecretvalue and issecretvalue(kind)) and kind == "MOUNT" then invalidateMounts("journal") end
+end)
+FP:On("PLAYER_MOUNT_DISPLAY_CHANGED", function() activeMount = nil end)
+UI._InvalidateMounts = invalidateMounts
+UI._CollectMounts = collectMounts
+
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_MOUNT_DISPLAY_CHANGED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE", "PLAYER_REGEN_DISABLED",
+                      "NEW_MOUNT_ADDED", "COMPANION_LEARNED" }) do
     FP:On(ev, function() FP:Schedule("mountbtn", 0.1, UI.UpdateMountButton) end)
 end
 FP:On("UNIT_AURA", function() FP:Schedule("mountbtn", 0.15, UI.UpdateMountButton) end, "player")
@@ -1742,17 +1809,21 @@ local function potDB()
     return c
 end
 
-local function itemHasUseEffect(id, link, invSlot, bag, slot)
+-- itemID -> true/false. Whether an item has a Use effect never changes, so each item is
+-- checked (and tooltip-scanned) once per session instead of on every bag update.
+local useEffectCache = {}
+
+local function scanUseEffect(id, link, invSlot, bag, slot)
     local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
     if getSpell then
         local ok, sName, sID = pcall(getSpell, link or id)
         if ok and ((type(sName) == "string" and sName ~= "") or (type(sID) == "number" and sID > 0)) then
-            return true
+            return true, true
         end
         if link and id then
             local ok2, sName2, sID2 = pcall(getSpell, id)
             if ok2 and ((type(sName2) == "string" and sName2 ~= "") or (type(sID2) == "number" and sID2 > 0)) then
-                return true
+                return true, true
             end
         end
     end
@@ -1770,12 +1841,28 @@ local function itemHasUseEffect(id, link, invSlot, bag, slot)
             for _, line in ipairs(tip.lines) do
                 local txt = line and line.leftText
                 if txt and not (issecretvalue and issecretvalue(txt)) and type(txt) == "string" then
-                    if txt:find("^Use:") or txt:find("^USE:") then return true end
+                    if txt:find("^Use:") or txt:find("^USE:") then return true, true end
                 end
             end
+            -- A filled tooltip without "Use:" is a real "no"; an empty one may just be item
+            -- data that hasn't loaded yet, so that answer isn't kept.
+            return false, #tip.lines > 0
         end
+        return false, false
     end
-    return false
+    return false, true
+end
+
+local function itemHasUseEffect(id, link, invSlot, bag, slot)
+    if id and useEffectCache[id] ~= nil then return useEffectCache[id] end
+    local has, sure = scanUseEffect(id, link, invSlot, bag, slot)
+    if id and sure and not has then
+        -- Only trust a "no" once the item's data has loaded.
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if getInfo and not getInfo(id) then sure = false end
+    end
+    if id and sure then useEffectCache[id] = has end
+    return has
 end
 
 local function bagConsumables()
@@ -2008,19 +2095,25 @@ local function isSecret(v)
     return issecretvalue and issecretvalue(v)
 end
 
+-- Multi-day cooldowns started before the PC booted report a 32-bit-wrapped start.
+local function unwrapStart(s)
+    if FP.UnwrapCooldownStart then return FP.UnwrapCooldownStart(s) end
+    return s
+end
+
 local function itemCooldown(id, eqSlot)
     if not id then return 0, 0, 0 end
     if eqSlot and GetInventoryItemCooldown then
         local ok, s, d, en = pcall(GetInventoryItemCooldown, "player", eqSlot)
         if ok and s and d and not isSecret(s) and not isSecret(d) and not isSecret(en) then
-            return s, d, en or 1
+            return unwrapStart(s), d, en or 1
         end
     end
     local fn = (C_Container and C_Container.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
     if not fn then return 0, 0, 0 end
     local ok, s, d, en = pcall(fn, id)
     if ok and s and d and not isSecret(s) and not isSecret(d) and not isSecret(en) then
-        return s, d, en or 1
+        return unwrapStart(s), d, en or 1
     end
     return 0, 0, 0
 end
@@ -2225,7 +2318,7 @@ end
 
 local potionBar
 local potBtns = {}
-local potCDTimer
+local potCDTimer, potCDTimerAt
 local pendingPotVis = false
 
 local function showPotionSlotPicker(anchor, slotIdx)
@@ -2475,18 +2568,28 @@ local function updatePotionCooldowns()
 
     -- Schedule an automatic clear right when the soonest active cooldown finishes so
     -- the spiral never gets stuck after 5+ minute cooldowns expire!
+    -- An armed timer that fires no later than needed is kept, so cooldown events don't
+    -- cancel and recreate it on every call.
+    local wantTimer = nextExpiry and nextExpiry > 0 and nextExpiry <= 3600 and C_Timer
+    local fireAt = wantTimer and (nowT + nextExpiry + 0.2)
+    if potCDTimerAt and fireAt and potCDTimerAt > nowT and potCDTimerAt <= fireAt + 0.05 then
+        return
+    end
     if potCDTimer and potCDTimer.Cancel then
         pcall(potCDTimer.Cancel, potCDTimer)
-        potCDTimer = nil
     end
-    if nextExpiry and nextExpiry > 0 and nextExpiry <= 3600 and C_Timer then
+    potCDTimer, potCDTimerAt = nil, nil
+    if wantTimer then
+        local function onExpire()
+            potCDTimer, potCDTimerAt = nil, nil
+            updatePotionCooldowns()
+        end
         if C_Timer.NewTimer then
-            potCDTimer = C_Timer.NewTimer(nextExpiry + 0.2, function()
-                potCDTimer = nil
-                updatePotionCooldowns()
-            end)
+            potCDTimer = C_Timer.NewTimer(nextExpiry + 0.2, onExpire)
+            potCDTimerAt = fireAt
         elseif C_Timer.After then
-            C_Timer.After(nextExpiry + 0.2, updatePotionCooldowns)
+            C_Timer.After(nextExpiry + 0.2, onExpire)
+            potCDTimerAt = fireAt
         end
     end
 end
@@ -3001,9 +3104,13 @@ end
 
 FP:On("PLAYER_ENTERING_WORLD", function() FP:Schedule("potbar", 0.2, UI.UpdatePotionBar) end)
 FP:On("BAG_UPDATE_DELAYED", function() FP:Schedule("potbar", 0.25, UI.UpdatePotionBar) end)
-FP:On("BAG_UPDATE_COOLDOWN", updatePotionCooldowns)
-FP:On("SPELL_UPDATE_COOLDOWN", updatePotionCooldowns)
-FP:On("ACTIONBAR_UPDATE_COOLDOWN", updatePotionCooldowns)
+-- Cooldown events fire in bursts (every GCD): merge each burst into one update.
+local function schedulePotionCooldowns()
+    if potionBar then FP:Schedule("potcd", 0.15, updatePotionCooldowns) end
+end
+FP:On("BAG_UPDATE_COOLDOWN", schedulePotionCooldowns)
+FP:On("SPELL_UPDATE_COOLDOWN", schedulePotionCooldowns)
+FP:On("ACTIONBAR_UPDATE_COOLDOWN", schedulePotionCooldowns)
 FP:On("PLAYER_EQUIPMENT_CHANGED", onPotionEquipmentChanged)
 FP:On("UNIT_SPELLCAST_SUCCEEDED", onPotionSpellCast, "player")
 FP:On("PLAYER_REGEN_ENABLED", function()
@@ -3024,15 +3131,16 @@ local catRows = {}
 
 local function numberBox(parent, width, onSet)
     local box = T.Input(parent, width, 20, { numeric = true, maxLetters = 5, align = "CENTER", small = true })
+    -- Enter and Escape only drop focus; losing focus commits, so each edit commits
+    -- (and refreshes) once instead of once per handler.
     local function commit(self)
         local n = tonumber(self:GetText())
         if n then onSet(n) end
-        self:ClearFocus()
         FP:Refresh()
     end
-    box:SetScript("OnEnterPressed", commit)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     box:SetScript("OnEditFocusLost", commit)
-    box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); FP:Refresh() end)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     return box
 end
 

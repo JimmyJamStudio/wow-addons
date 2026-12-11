@@ -1690,14 +1690,23 @@ function D.DisplayRows(dungeon, includeOtherFaction, hideDone)
     return out
 end
 
-local function collectReadyPickups(dungeon)
-    local rows = D.DisplayRows(dungeon, false, true)
+-- list: an already-built D.Quests(dungeon, false) result, so D.Summary doesn't build it twice
+-- (done parents never have prereq rows and aren't "ready", so hideDone changes nothing here).
+local function collectReadyPickups(dungeon, list)
     local out, seen = {}, {}
-    for _, e in ipairs(rows) do
+    local function consider(e)
         if e.state == "ready" and e.where and e.where[2] and e.where[3] and not seen[e.id] then
             seen[e.id] = true
             out[#out + 1] = e
         end
+    end
+    if list then
+        for _, p in ipairs(list) do
+            consider(p)
+            for _, sub in ipairs(p.prereqRows or {}) do consider(sub) end
+        end
+    else
+        for _, e in ipairs(D.DisplayRows(dungeon, false, true)) do consider(e) end
     end
     return out
 end
@@ -1735,7 +1744,7 @@ function D.Summary(dungeon)
             end
         end
     end
-    local readyPickups = collectReadyPickups(dungeon)
+    local readyPickups = collectReadyPickups(dungeon, list)
     return {
         total = total, done = done, active = active, ready = ready,
         inside = inside, insideTotal = insideTotal, prereq = prereq, prereqToGet = prereqToGet,
@@ -1749,9 +1758,13 @@ end
 ---------------------------------------------------------------------------
 local function uiMapFor(zone)
     if not zone then return nil end
-    if zone[2] then return zone[2] end
-    if FP.Merchant and FP.Merchant.UiMapForArea then return FP.Merchant.UiMapForArea(zone[1]) end
-    return nil
+    if type(zone[2]) == "number" then return zone[2] end
+    if FP.Merchant and FP.Merchant.MapForArea then
+        local ok, map = pcall(FP.Merchant.MapForArea, zone[1])
+        if ok and map then return map end
+    end
+    local z = FP.ZONES and zone[1] and FP.ZONES[zone[1]]
+    return z and z[1] or nil
 end
 
 function D.Waypoint(where, title, quiet, multi)
@@ -2423,6 +2436,18 @@ local function levelRangeColor(levelsStr, playerLvl)
     end
 end
 
+-- Sidebar progress badges for all 28 dungeons, cached until the quest state they count
+-- (quest log contents, completions, level) changes: see invalidateSummaries below.
+local summaryCache = {}
+local function cachedSummary(dg)
+    local s = summaryCache[dg]
+    if not s then
+        s = D.Summary(dg)
+        summaryCache[dg] = s
+    end
+    return s
+end
+
 local function updateSidebar()
     if not sideBody then return end
     for _, fb in ipairs(sideFilterBtns) do
@@ -2467,7 +2492,7 @@ local function updateSidebar()
             r.sub:SetText(string.format("%sLv %s|r%s", lvCol, dg.levels or "?", facBadge))
 
             -- Right-aligned quest progress badge (Done / 3/10 / 10q)
-            local s = D.Summary and D.Summary(dg)
+            local s = cachedSummary(dg)
             if s and s.total and s.total > 0 then
                 if s.done >= s.total then
                     r.count:SetText(acHex .. "Done|r")
@@ -2716,6 +2741,7 @@ function D.Update()
     end
     local dg = currentDungeon()
     local s = D.Summary(dg)
+    summaryCache[dg] = s
     local faction = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
     local preNeed = s.prereqToGet or 0
     local toGet = s.ready + preNeed
@@ -3295,31 +3321,42 @@ function D.SetTrackedSet(key, on)
     D.Update()
 end
 
+-- t05 comes from FP.Attune.ActiveT05Step(): phase "pickup" (not in the log yet),
+-- "objectives" (in the log, work left) or "turnin" (in the log and complete).
+local T05_BADGE = {
+    pickup     = "|cffffd240! Pick up:|r ",
+    objectives = "|cffffd240● T0.5 Quest:|r ",
+    turnin     = "|cff33f29e? Turn in:|r ",
+}
+local T05_DEST_PREFIX = {
+    pickup     = "|cffffd240Pick up from:|r ",
+    objectives = "|cff6bb0ffGo to:|r ",
+    turnin     = "|cff33f29eTurn in:|r ",
+}
+local T05_RAIL = { pickup = "ready", objectives = "active", turnin = "done" }
+
 local function appendT05QuestRow(out, meta, t05)
     local e = t05.step
+    local phase = t05.phase or "objectives"
     local qIdx = #out + 1
-    local badge = (e.state == "ready") and "|cff33f29e? Turn in:|r " or "|cffffd240● T0.5 Quest:|r "
-    out[qIdx] = badge .. "|cffffffff" .. (e.title or "Tier 0.5 Upgrade") .. "|r"
+    out[qIdx] = (T05_BADGE[phase] or T05_BADGE.objectives) .. "|cffffffff" .. (e.title or "Tier 0.5 Upgrade") .. "|r"
     local subParts = {}
-    if e.objectives and #e.objectives > 0 then
-        for _, o in ipairs(e.objectives) do
-            local col = o.finished and "|cff33f29e" or "|cffd6dbe5"
-            subParts[#subParts + 1] = col .. o.text .. "|r"
-        end
+    if phase == "objectives" and t05.progress and t05.progress ~= "" then
+        subParts[#subParts + 1] = t05.progress
     end
     if t05.destText then
-        local prefix = (e.state == "ready") and "|cff33f29eTurn in:|r " or "|cff6bb0ffGo to:|r "
-        subParts[#subParts + 1] = prefix .. t05.destText
+        subParts[#subParts + 1] = (T05_DEST_PREFIX[phase] or T05_DEST_PREFIX.objectives) .. t05.destText
     end
     local eRef, destRef = e, t05.dest
     meta[qIdx] = {
         indent  = 8,
-        rail    = (e.state == "ready") and "done" or "active",
+        rail    = T05_RAIL[phase] or "active",
         sub     = #subParts > 0 and table.concat(subParts, "\n") or nil,
-        questID = e.activeId or (e.quests and e.quests[1]) or nil,
+        questID = t05.questID,
         click   = function()
-            if destRef and destRef[2] and destRef[3] then
-                D.Waypoint(destRef, eRef.title or "Tier 0.5", false)
+            -- dest is in Attune's { zone, x, y, label } format: let Attune set the arrow.
+            if destRef and destRef[2] and destRef[3] and FP.Attune and FP.Attune.WaypointTo then
+                FP.Attune.WaypointTo(destRef, eRef.title or "Tier 0.5", eRef.dungeon)
             elseif FP.Attune and FP.Attune.Show then
                 FP.Attune.Show("t05")
             end
@@ -3336,7 +3373,23 @@ function D.SetTrackerLines()
     local out, keys, meta = {}, {}, {}
     FP.db.dungeonSets = FP.db.dungeonSets or {}
     local shownT05 = (FP.db.attune and FP.db.attune.t05) and true or false
-    local t05 = (FP.Attune and FP.Attune.ActiveT05Step) and FP.Attune.ActiveT05Step() or nil
+    -- The Tier 0.5 step (A.Steps over the whole chain: 200+ API calls) is only needed when
+    -- something shows it: an incomplete tracked Tier 0/0.5 set, or the auto section, which
+    -- appears while a Tier 0.5 quest is in the log.
+    local t05
+    if not shownT05 and FP.Attune and FP.Attune.ActiveT05Step then
+        local wantT05 = false
+        for _, setDef in ipairs(D.SETS) do
+            if FP.db.dungeonSets[setDef.key] and (setDef.tier == "D1" or setDef.tier == "D2") then
+                wantT05 = true
+                break
+            end
+        end
+        if not wantT05 and not FP.db.dungeonSets._hideAutoT05 then
+            wantT05 = (not FP.Attune.T05QuestInLog) or FP.Attune.T05QuestInLog()
+        end
+        if wantT05 then t05 = FP.Attune.ActiveT05Step() end
+    end
     for _, setDef in ipairs(D.SETS) do
         if FP.db.dungeonSets[setDef.key] then
             local owned, total, pieces = D.SetProgress(setDef)
@@ -3796,15 +3849,50 @@ function D.Toggle(key)
     end
 end
 
-local function soon()
-    local tracked = (FP.db and FP.db.dungeons and next(FP.db.dungeons))
-        or (FP.db and FP.db.dungeonSets and next(FP.db.dungeonSets))
-    if (win and win:IsShown()) or tracked then
+-- Quest IDs in the log, sorted: QUEST_LOG_UPDATE fires on every objective tick, but the
+-- sidebar counts only change when quests enter or leave the log. nil = can't tell.
+local function questLogSignature()
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
+    local ok, n = pcall(QL.GetNumQuestLogEntries)
+    if not ok or type(n) ~= "number" then return nil end
+    local ids = {}
+    for i = 1, n do
+        local okI, info = pcall(QL.GetInfo, i)
+        local qid = okI and type(info) == "table" and not info.isHeader and info.questID
+        if qid then ids[#ids + 1] = qid end
+    end
+    table.sort(ids)
+    return table.concat(ids, ",")
+end
+
+local lastLogSig
+local SUMMARY_EVENTS = { QUEST_ACCEPTED = true, QUEST_TURNED_IN = true, QUEST_REMOVED = true, PLAYER_LEVEL_UP = true }
+local function invalidateSummaries(event)
+    if event == "QUEST_LOG_UPDATE" then
+        local sig = questLogSignature()
+        if sig and sig == lastLogSig then return end
+        lastLogSig = sig
+    elseif not SUMMARY_EVENTS[event] then
+        return
+    end
+    summaryCache = {}
+end
+
+-- Goals.lua rebuilds the tracker itself (shared "goals" debounce) on quest-log and bag
+-- events; level-ups and gear changes (owned set pieces) need a nudge when something's tracked.
+local GOALS_WATCHES = { QUEST_LOG_UPDATE = true, QUEST_ACCEPTED = true, QUEST_TURNED_IN = true, QUEST_REMOVED = true, BAG_UPDATE_DELAYED = true }
+local function soon(event)
+    invalidateSummaries(event)
+    if win and win:IsShown() then
         FP:Schedule("dungeons", 0.4, function()
             if win and win:IsShown() then D.Update() end
-            if tracked and FP.Goals then FP.Goals.Update() end
         end)
     end
+    if GOALS_WATCHES[event] or not (FP.Goals and FP.Goals.Update) then return end
+    local tracked = (FP.db and FP.db.dungeons and next(FP.db.dungeons))
+        or (FP.db and FP.db.dungeonSets and next(FP.db.dungeonSets))
+    if tracked then FP:Schedule("goals", 0.5, FP.Goals.Update) end
 end
 for _, ev in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
     FP:On(ev, soon)

@@ -10,6 +10,13 @@ FP.Market = M
 local MAX_HISTORY_DAYS = 45
 local DAY_SEC = 86400
 local PROCESS_BATCH_SIZE = 450 -- chunk size per frame so 25k auctions never freeze the client
+local STALE_DAYS = 7           -- prices last seen longer ago than this never raise Buy/Sell signals
+local MAIL_KEEP_SEC = 30 * DAY_SEC -- AH mail is deleted after 30 days: forget undelivered purchases then
+local MAIL_GRACE_SEC = 120     -- a purchase this new may not have reached the inbox yet
+
+-- Cached M.Analyze results: [itemID] = { rec = record, day = day computed, a = analysis }.
+-- Dropped when the item's record changes (RecordItemSnapshot / PruneHistory) or the day rolls over.
+local analyzeCache = {}
 
 local scanState = {
     active       = false,
@@ -141,6 +148,7 @@ function M.RecordItemSnapshot(itemID, name, icon, quality, prices, totalVol, lis
         rec = { hist = {} }
         rdb.items[itemID] = rec
     end
+    analyzeCache[itemID] = nil
     if name and name ~= "" then rec.name = name end
     if icon then rec.icon = icon end
     if quality ~= nil then rec.q = quality end
@@ -175,10 +183,17 @@ function M.GetRecord(itemID)
 end
 
 -- Primary price lookup for Crafting Goals, Shopping Lists, and Tooltips!
+-- Returns lowest unit buyout, when it was seen, and whether that is stale (older than
+-- STALE_DAYS). Prices older than the history window (watched items keep their record)
+-- are not returned at all.
 function M.Price(itemID)
     local rec = M.GetRecord(itemID)
     if rec and rec.min and rec.min > 0 then
-        return rec.min, rec.last
+        local last = rec.last or 0
+        local nowT = (time and time()) or last
+        local age = nowT - last
+        if age > MAX_HISTORY_DAYS * DAY_SEC then return nil end
+        return rec.min, rec.last, age > STALE_DAYS * DAY_SEC
     end
     return nil
 end
@@ -215,28 +230,37 @@ local function bagCount(itemID)
     return 0
 end
 
-local function bagItemIDs()
+-- Every item in your bags plus EZGG's bank snapshot, in one pass: { [itemID] = count }
+-- (what bagCount() gives per item, without a client call per item).
+local function inventoryCounts()
     local counts = {}
     local GetNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local GetInfo = C_Container and C_Container.GetContainerItemInfo
     local GetID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
-    if not GetNumSlots then return counts end
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
-        local okN, slots = pcall(GetNumSlots, bag)
-        for slot = 1, (okN and slots or 0) do
-            local id, stack, bound
-            if GetInfo then
-                local okI, info = pcall(GetInfo, bag, slot)
-                if okI and type(info) == "table" then
-                    id, stack, bound = info.itemID, info.stackCount or 1, info.isBound
+    if GetNumSlots then
+        for bag = 0, (NUM_BAG_SLOTS or 4) do
+            local okN, slots = pcall(GetNumSlots, bag)
+            for slot = 1, (okN and slots or 0) do
+                local id, stack
+                if GetInfo then
+                    local okI, info = pcall(GetInfo, bag, slot)
+                    if okI and type(info) == "table" then
+                        id, stack = info.itemID, info.stackCount or 1
+                    end
+                elseif GetID then
+                    local okID, iid = pcall(GetID, bag, slot)
+                    if okID then id, stack = iid, 1 end
                 end
-            elseif GetID then
-                local okID, iid = pcall(GetID, bag, slot)
-                if okID then id, stack = iid, 1 end
+                if id and id > 0 then
+                    counts[id] = (counts[id] or 0) + (stack or 1)
+                end
             end
-            if id and id > 0 and not bound then
-                counts[id] = (counts[id] or 0) + (stack or 1)
-            end
+        end
+    end
+    local bank = type(FP.db) == "table" and type(FP.db.bank) == "table" and FP.db.bank.all
+    if type(bank) == "table" then
+        for id, n in pairs(bank) do
+            if type(n) == "number" then counts[id] = (counts[id] or 0) + n end
         end
     end
     return counts
@@ -262,7 +286,7 @@ end
 ---------------------------------------------------------------------------
 -- Built-In AH Shopping List (Crafting Queue Mats + Custom Items + 1-Click Buy)
 ---------------------------------------------------------------------------
-local boughtSession = {}    -- [key] = qty bought at AH this session (items sit in mailbox until collected)
+local boughtSession = {}    -- [key] = manual "bought" marks for rows without an itemID (session only)
 local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
 local pendingPrefill = nil  -- { id = itemID, qty = quantity } for auto-filling AH qty box
 local quickBuy = {          -- live 2-click commodity buy helper inside the EZGG Shopping Drawer
@@ -388,6 +412,263 @@ local function lookupItemMeta(itemID, fallbackName)
     return name or (itemID and ("Item " .. itemID)) or "Unknown", icon or 134400, q or 1
 end
 
+---------------------------------------------------------------------------
+-- "In the mail" ledger (per character: FP.db.ahMail)
+---------------------------------------------------------------------------
+-- AH purchases wait in the mailbox, and Goals.Shopping only counts bags + bank, so every
+-- purchase (Quick Buy, Blizzard's own Buy button, or a manual "ok" tick) is remembered:
+--   { id, qty, t = time bought, base = bags+bank count then, bagBase = bags-only count then,
+--     custom = how much of qty was bought for a custom shopping entry, manual = ticked by hand }
+-- Delivery: per item, the oldest pending entry's bases are the counts last seen. Mail lands in
+-- the bags, so a rise in BOTH the bags-only and bags+bank count is credited to the oldest
+-- entries (partially, if only some of the mail was taken). A one-sided rise (taking items out
+-- of the bank, bank contents loading) or any drop (mats crafted, sold) just moves the bases.
+-- While the mailbox is open, pending qty that is no longer in any mail is delivered too
+-- (taken and used before the bags were checked). Entries expire after 30 days (AH mail
+-- retention), so nothing is stuck forever.
+-- Remaining to buy = crafting shortfall (from bags+bank) - pending crafting part
+--                  + custom qty - pending custom part.
+-- Delivered items are in bags+bank, so they are never subtracted twice.
+-- Custom entries (EZGGMarketDB.shop) ignore bags, so they shrink instead: a purchase fills the
+-- crafting-queue shortfall first and only what's left counts toward the custom entry; when that
+-- part is delivered the entry's qty drops by it, and the entry is removed when it reaches 0.
+local invReady = false -- bag counts are trusted once the bags have loaded after login
+
+local function mailLedger()
+    local db = FP.db
+    if type(db) ~= "table" then return nil end
+    if type(db.ahMail) ~= "table" then db.ahMail = {} end
+    return db.ahMail
+end
+
+-- Bags-only and bags+bank counts of an item.
+local function heldCounts(itemID)
+    local all = bagCount(itemID)
+    local bag
+    if C_Item and C_Item.GetItemCount then
+        local ok, n = pcall(C_Item.GetItemCount, itemID, false)
+        if ok and type(n) == "number" then bag = n end
+    end
+    if not bag and GetItemCount then
+        local ok, n = pcall(GetItemCount, itemID, false)
+        if ok and type(n) == "number" then bag = n end
+    end
+    bag = bag or all
+    if all < bag then all = bag end
+    return bag, all
+end
+
+-- Undelivered qty of an item: the part bought for the crafting queue, and for a custom entry.
+local function pendingFor(list, itemID)
+    local craft, custom = 0, 0
+    for _, e in ipairs(list or {}) do
+        if e.id == itemID then
+            local q = e.qty or 0
+            local cu = math.min(q, e.custom or 0)
+            custom = custom + cu
+            craft = craft + q - cu
+        end
+    end
+    return craft, custom
+end
+
+local function customShopQty(itemID)
+    local _, root = M.DB()
+    local n = 0
+    for _, c in ipairs(root.shop or {}) do
+        if c.id == itemID then n = n + math.max(1, tonumber(c.qty) or 1) end
+    end
+    return n
+end
+
+local function craftShortFor(itemID)
+    local fn = FP.Goals and (FP.Goals.Shopping or FP.Goals.ShoppingList)
+    if not fn then return 0 end
+    local ok, list = pcall(fn)
+    if not (ok and type(list) == "table") then return 0 end
+    for _, l in ipairs(list) do
+        if l.id == itemID and l.source ~= "craft" then
+            return l.short or math.max(0, (l.need or 0) - (l.have or 0))
+        end
+    end
+    return 0
+end
+
+-- The part of a new purchase that goes to the custom entry (crafting shortfall first).
+local function customShare(itemID, qty)
+    local customQty = customShopQty(itemID)
+    if customQty <= 0 then return 0 end
+    local pendCraft, pendCustom = pendingFor(mailLedger(), itemID)
+    local craftOpen = math.max(0, craftShortFor(itemID) - pendCraft)
+    local customOpen = math.max(0, customQty - pendCustom)
+    return math.min(customOpen, math.max(0, qty - craftOpen))
+end
+
+local function reduceCustomShop(itemID, n)
+    local _, root = M.DB()
+    local i = 1
+    while n > 0 and i <= #root.shop do
+        local c = root.shop[i]
+        if c.id == itemID then
+            local q = math.max(1, tonumber(c.qty) or 1)
+            local take = math.min(q, n)
+            n = n - take
+            if q - take <= 0 then
+                table.remove(root.shop, i)
+            else
+                c.qty = q - take
+                i = i + 1
+            end
+        else
+            i = i + 1
+        end
+    end
+end
+
+-- Mark d of an entry delivered: the crafting part arrives first, then the custom part.
+local function deliverFrom(e, d)
+    if d <= 0 then return end
+    local cu = math.min(e.qty, e.custom or 0)
+    local du = math.max(0, d - (e.qty - cu))
+    e.qty = e.qty - d
+    if du > 0 then
+        e.custom = cu - du
+        reduceCustomShop(e.id, du)
+    end
+end
+
+local function creditOldest(group, amount, nowT, minAge)
+    for _, e in ipairs(group) do
+        if amount <= 0 then break end
+        if e.qty > 0 and (not minAge or nowT - (e.t or 0) >= minAge) then
+            local d = math.min(amount, e.qty)
+            deliverFrom(e, d)
+            amount = amount - d
+        end
+    end
+end
+
+-- Item counts across every mail in the inbox, or nil when the client can't show them all.
+local function mailboxContents()
+    local getNum, getItem = _G.GetInboxNumItems, _G.GetInboxItem
+    if type(getNum) ~= "function" or type(getItem) ~= "function" then return nil end
+    local ok, shown, total = pcall(getNum)
+    if not ok or type(shown) ~= "number" then return nil end
+    if type(total) == "number" and total > shown then return nil end
+    local maxAtt = tonumber(_G.ATTACHMENTS_MAX_RECEIVE) or 16
+    local counts = {}
+    for i = 1, shown do
+        for a = 1, maxAtt do
+            local okI, _, itemID, _, count = pcall(getItem, i, a)
+            if okI and type(itemID) == "number" and not (issecretvalue and issecretvalue(itemID)) and itemID > 0 then
+                local n = (type(count) == "number" and count > 0) and count or 1
+                counts[itemID] = (counts[itemID] or 0) + n
+            end
+        end
+    end
+    return counts
+end
+
+-- Expire old entries and credit deliveries. mailCounts (optional): inbox contents.
+-- Returns true when the pending quantities changed.
+function M.ReconcileMail(nowT, mailCounts)
+    local list = mailLedger()
+    if not list or #list == 0 then return false end
+    nowT = nowT or (time and time()) or 0
+    local changed = false
+    for i = #list, 1, -1 do
+        local e = list[i]
+        if type(e) ~= "table" or not e.id or (tonumber(e.qty) or 0) <= 0
+            or (nowT > 0 and nowT - (e.t or 0) > MAIL_KEEP_SEC) then
+            table.remove(list, i)
+            changed = true
+        end
+    end
+    if not invReady or #list == 0 then return changed end
+
+    local groups, order = {}, {}
+    for _, e in ipairs(list) do
+        local g = groups[e.id]
+        if not g then
+            g = {}
+            groups[e.id] = g
+            order[#order + 1] = e.id
+        end
+        g[#g + 1] = e
+    end
+    local now = {}
+    for _, id in ipairs(order) do
+        local g = groups[id]
+        local head = g[1]
+        local bag, all = heldCounts(id)
+        now[id] = { bag, all }
+        local bBase = math.min(head.bagBase or bag, bag)
+        local aBase = math.min(head.base or all, all)
+        local rise = math.max(0, math.min(bag - bBase, all - aBase))
+        local before = 0
+        for _, e in ipairs(g) do before = before + e.qty end
+        creditOldest(g, rise, nowT)
+        if mailCounts then
+            local left = 0
+            for _, e in ipairs(g) do left = left + e.qty end
+            local missing = left - (mailCounts[id] or 0)
+            if missing > 0 then creditOldest(g, missing, nowT, MAIL_GRACE_SEC) end
+        end
+        local after = 0
+        for _, e in ipairs(g) do after = after + e.qty end
+        if after ~= before then changed = true end
+    end
+    for i = #list, 1, -1 do
+        if list[i].qty <= 0 then table.remove(list, i) end
+    end
+    -- The oldest pending entry of each item carries the counts last seen.
+    local seen = {}
+    for _, e in ipairs(list) do
+        if not seen[e.id] then
+            seen[e.id] = true
+            e.bagBase, e.base = now[e.id][1], now[e.id][2]
+        end
+    end
+    return changed
+end
+
+local function addToLedger(itemID, qty, manual)
+    local list = mailLedger()
+    if not (list and itemID and qty and qty > 0) then return end
+    local share = customShare(itemID, qty)
+    local bag, all = heldCounts(itemID)
+    list[#list + 1] = {
+        id = itemID, qty = qty, t = (time and time()) or 0,
+        base = all, bagBase = bag, custom = share, manual = manual or nil,
+    }
+end
+
+-- Undo up to qty pending for an item, newest first.
+local function removeFromLedger(itemID, qty)
+    local list = mailLedger()
+    if not list then return end
+    for i = #list, 1, -1 do
+        if qty <= 0 then break end
+        local e = list[i]
+        if e.id == itemID then
+            local d = math.min(qty, e.qty or 0)
+            e.qty = (e.qty or 0) - d
+            e.custom = math.min(e.custom or 0, e.qty)
+            qty = qty - d
+            if e.qty <= 0 then table.remove(list, i) end
+        end
+    end
+end
+
+-- Pending purchases, oldest first: { id, qty, t } (for display / tests).
+function M.InTheMail()
+    local out = {}
+    for _, e in ipairs(mailLedger() or {}) do
+        out[#out + 1] = { id = e.id, qty = e.qty, t = e.t, custom = e.custom, manual = e.manual }
+    end
+    return out
+end
+
 -- Returns combined AH shopping entries:
 --   1) Active Crafting Queue missing materials (auto-synced with FP.Goals.Shopping();
 --      AH/farm mats sort first, vendor-buyable mats stay visible underneath tagged isVendor!)
@@ -397,6 +678,8 @@ function M.ShoppingItems()
     local _, root = M.DB()
     local rows = {}
     local byKey = {}
+    M.ReconcileMail()
+    local ledger = mailLedger()
 
     -- 1. Crafting Queue missing materials
     local shopFn = FP.Goals and (FP.Goals.Shopping or FP.Goals.ShoppingList)
@@ -408,7 +691,8 @@ function M.ShoppingItems()
                 if l.id and short > 0 and l.source ~= "craft" then
                     local k = shopKey(l.id)
                     local name, icon, q = lookupItemMeta(l.id, l.name)
-                    local bought = boughtSession[k] or 0
+                    -- Only the still-undelivered crafting part: delivered items are already in short.
+                    local bought = (pendingFor(ledger, l.id))
                     local remain = math.max(0, short - bought)
                     local unitP = M.Price(l.id) or 0
                     local isVend = (l.source == "vendor")
@@ -436,6 +720,7 @@ function M.ShoppingItems()
     end
 
     -- 2. Custom user shopping entries (supports itemID OR plain item name)
+    local customLeft = {}
     for _, c in ipairs(root.shop or {}) do
         if c and (c.id or (c.name and c.name ~= "")) then
             local id = c.id
@@ -454,15 +739,26 @@ function M.ShoppingItems()
             local k = shopKey(id, c.name)
             local qty = math.max(1, tonumber(c.qty) or 1)
             local existing = byKey[k]
+            -- Undelivered purchases bought for custom entries of this item, shared across
+            -- its custom entries in list order.
+            local pendCustom = 0
+            if id then
+                customLeft[id] = customLeft[id] or select(2, pendingFor(ledger, id))
+                pendCustom = math.min(qty, customLeft[id])
+                customLeft[id] = customLeft[id] - pendCustom
+            else
+                pendCustom = math.min(qty, boughtSession[k] or 0)
+            end
             if existing then
                 existing.need = existing.need + qty
-                existing.remain = math.max(0, existing.need - existing.bought)
+                existing.bought = existing.bought + pendCustom
+                existing.remain = existing.remain + math.max(0, qty - pendCustom)
                 existing.estCost = existing.unitPrice * existing.remain
                 existing.done = (existing.remain <= 0)
                 existing.hasCustom = true
             else
                 local name, icon, q = lookupItemMeta(id, c.name)
-                local bought = boughtSession[k] or 0
+                local bought = pendCustom
                 local remain = math.max(0, qty - bought)
                 local unitP = (id and M.Price(id)) or 0
                 local row = {
@@ -575,17 +871,38 @@ function M.RemoveShopItem(key)
         end
     end
     boughtSession[key] = nil
+    -- Purchases still in the mail no longer belong to a custom entry (they still cover crafting).
+    local id = tonumber(tostring(key):match("^id:(%d+)$"))
+    if id then
+        for _, e in ipairs(mailLedger() or {}) do
+            if e.id == id then e.custom = 0 end
+        end
+    end
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
 end
 
+-- Manual "bought" tick: kept in the in-the-mail ledger like a real purchase (it clears itself
+-- once the items reach your bags, or after 30 days). Rows without an itemID stay session-only.
 function M.MarkShopBought(key, delta)
     if not key then return end
-    boughtSession[key] = math.max(0, (boughtSession[key] or 0) + (delta or 1))
+    delta = delta or 1
+    local id = tonumber(tostring(key):match("^id:(%d+)$"))
+    if id then
+        if delta > 0 then
+            addToLedger(id, delta, true)
+        elseif delta < 0 then
+            removeFromLedger(id, -delta)
+        end
+    else
+        boughtSession[key] = math.max(0, (boughtSession[key] or 0) + delta)
+    end
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
 end
 
+-- Forget every bought mark, including purchases still waiting in the mail.
 function M.ResetShopBought()
     boughtSession = {}
+    if type(FP.db) == "table" then FP.db.ahMail = {} end
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
 end
 
@@ -691,9 +1008,13 @@ end
 ---------------------------------------------------------------------------
 -- Market Analytics Engine: Trends, Averages, Signals & Recommendations
 ---------------------------------------------------------------------------
-function M.Analyze(itemID)
+-- Everything but the bag count, cached per item (see analyzeCache).
+local function analyzeCore(itemID)
     local rec = M.GetRecord(itemID)
     if not (rec and rec.min and rec.min > 0) then return nil end
+    local today = currentDay()
+    local cached = analyzeCache[itemID]
+    if cached and cached.rec == rec and cached.day == today then return cached.a end
     local hist = rec.hist or {}
     local n = #hist
 
@@ -710,7 +1031,11 @@ function M.Analyze(itemID)
     -- Baseline average prefers prior days when >= 2 days of history exist so today's
     -- own price dip/spike doesn't dilute the comparison!
     local baseSum, baseCnt = 0, 0
-    local latestDay = (n > 0 and hist[n].d) or currentDay(rec.last)
+    -- Ages count from today, not from the item's last candle, so old data never looks current.
+    local latestDay = today
+    local lastDay = (n > 0 and hist[n].d) or currentDay(rec.last)
+    local ageDaysLast = math.max(0, today - math.max(lastDay or 0, currentDay(rec.last or 0)))
+    local stale = ageDaysLast > STALE_DAYS
 
     for i = 1, n do
         local c = hist[i]
@@ -759,7 +1084,10 @@ function M.Analyze(itemID)
     -- Signal classification (requires >= 2 days of history to avoid false alarms on scan #1)
     local signal = "FAIR"
     local advice
-    if n < 2 then
+    if stale then
+        signal = "STALE"
+        advice = string.format("Last seen on the AH %d days ago — scan again for a current price.", ageDaysLast)
+    elseif n < 2 then
         signal = "NEW"
         advice = "Baseline recorded! Scan the AH again on another day/session to unlock price trends and Buy/Sell alerts."
     elseif pctVsAvg <= -22 and avgVol >= 2 then
@@ -811,8 +1139,7 @@ function M.Analyze(itemID)
         end
     end
 
-    local inBags = bagCount(itemID)
-    return {
+    local a = {
         id        = itemID,
         name      = resolvedName or ("Item " .. itemID),
         icon      = resolvedIcon or 134400,
@@ -832,38 +1159,53 @@ function M.Analyze(itemID)
         trend     = trend,
         signal    = signal,
         advice    = advice,
-        inBags    = inBags,
-        bagValue  = inBags * curMin,
+        stale     = stale,
+        inBags    = 0,
+        bagValue  = 0,
         days      = n,
         hist      = hist,
     }
+    -- Don't cache an unresolved name/icon: the item info may arrive a moment later.
+    if resolvedName and resolvedIcon then
+        analyzeCache[itemID] = { rec = rec, day = today, a = a }
+    end
+    return a
+end
+
+-- Full analysis of one item, with its current bags + bank count. The returned table is
+-- shared with the cache: treat it as read-only apart from the per-update fields
+-- (inBags, bagValue, watched, craftMat).
+function M.Analyze(itemID)
+    local a = analyzeCore(itemID)
+    if not a then return nil end
+    a.inBags = bagCount(itemID)
+    a.bagValue = a.inBags * a.curMin
+    return a
 end
 
 -- Build categorized Market Radar lists: drops (Price Drops), rises (Price Rises), deals, sellBags, watchlist, all
 function M.Radar(query)
     local rdb, root = M.DB()
     local qLow = query and query ~= "" and query:lower() or nil
-    local bags = bagItemIDs()
+    local held = inventoryCounts() -- one bag scan per update instead of a count per item
     local craftMats = craftingMatIDs()
 
     local drops, rises, deals, sellBags, watchlist, all = {}, {}, {}, {}, {}, {}
 
     for id in pairs(rdb.items) do
-        local a = M.Analyze(id)
+        local a = analyzeCore(id)
         if a then
             local matches = (not qLow) or a.name:lower():find(qLow, 1, true)
             if matches then
                 a.watched = root.watch[id] and true or false
                 a.craftMat = craftMats[id] and true or false
-                if bags[id] and bags[id] > a.inBags then
-                    a.inBags = bags[id]
-                    a.bagValue = a.inBags * a.curMin
-                end
+                a.inBags = held[id] or 0
+                a.bagValue = a.inBags * a.curMin
                 all[#all + 1] = a
                 if a.watched or a.craftMat then
                     watchlist[#watchlist + 1] = a
                 end
-                if a.days >= 2 and a.curMin >= 500 then -- skip trivial <5s gray spam
+                if a.days >= 2 and a.curMin >= 500 and not a.stale then -- skip trivial <5s gray spam & old data
                     if a.pctVsAvg <= -3 then
                         drops[#drops + 1] = a
                     elseif a.pctVsAvg >= 3 then
@@ -873,7 +1215,7 @@ function M.Radar(query)
                 if a.signal == "BUY" and a.curMin >= 500 then
                     deals[#deals + 1] = a
                 end
-                if a.inBags > 0 and (a.signal == "SELL" or a.pctVsAvg >= 12 or a.bagValue >= 5000) then
+                if a.inBags > 0 and (a.signal == "SELL" or (a.pctVsAvg >= 12 and not a.stale) or a.bagValue >= 5000) then
                     sellBags[#sellBags + 1] = a
                 end
             end
@@ -916,6 +1258,18 @@ end
 ---------------------------------------------------------------------------
 local procFrame
 
+-- AH browse events can arrive many times a second: redraw the Market window at most every 0.3s.
+local function scheduleUIUpdate()
+    if not (FP.MarketUI and FP.MarketUI.Update) then return end
+    if FP.Schedule then
+        FP:Schedule("marketUIUpdate", 0.3, function()
+            if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+        end)
+    else
+        FP.MarketUI.Update()
+    end
+end
+
 local function finishScan(isFull)
     local agg = scanState.agg
     local updated = 0
@@ -942,6 +1296,7 @@ local function finishScan(isFull)
     scanState.pendingMore  = false
     scanState.maxPct       = 0
     scanState.agg          = nil
+    scanState.seen         = nil
     if procFrame then procFrame:SetScript("OnUpdate", nil) end
 
     if isFull then
@@ -1020,7 +1375,7 @@ local function captureCurrentPage()
         M.RecordItemSnapshot(id, e.name, e.icon, e.q, e.prices, e.vol, e.cnt, nowT)
         changed = true
     end
-    if changed and FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+    if changed then scheduleUIUpdate() end
 end
 
 -- Modern AH (WoW: Forever 1.60.1 / C_AuctionHouse) Browse Summary helpers
@@ -1058,15 +1413,24 @@ local function resolveModernMeta(itemKey, itemID)
     return name, icon, quality
 end
 
-local function ingestModernResults(results, agg)
-    if type(results) ~= "table" then return 0 end
-    local added = 0
+-- seen (optional): itemKeys already taken this scan. GetBrowseResults() returns every page so
+-- far, and the client may report a page through both _UPDATED and _ADDED, so each itemKey is
+-- counted once per scan. Returns rows added and how many itemKeys were new.
+local function ingestModernResults(results, agg, seen)
+    if type(results) ~= "table" then return 0, 0 end
+    local added, fresh = 0, 0
     for _, r in ipairs(results) do
         local itemKey = r and r.itemKey
         local itemID = itemKey and itemKey.itemID
         local price = r and r.minPrice
         local qty = r and r.totalQuantity
-        if itemID and itemID > 0 and price and price > 0 and qty and qty > 0 then
+        local isNew = true
+        if seen and type(itemKey) == "table" then
+            local k = tostring(itemID) .. ":" .. tostring(itemKey.itemLevel or 0) .. ":"
+                .. tostring(itemKey.itemSuffix or 0) .. ":" .. tostring(itemKey.battlePetSpeciesID or 0)
+            if seen[k] then isNew = false else seen[k] = true; fresh = fresh + 1 end
+        end
+        if isNew and itemID and itemID > 0 and price and price > 0 and qty and qty > 0 then
             local e = agg[itemID]
             if not e then
                 local name, icon, q = resolveModernMeta(itemKey, itemID)
@@ -1079,7 +1443,7 @@ local function ingestModernResults(results, agg)
             added = added + 1
         end
     end
-    return added
+    return added, fresh
 end
 
 local function modernReady()
@@ -1139,9 +1503,19 @@ end
 local function handleModernBrowseBatch(results)
     if type(results) ~= "table" then return end
     if scanState.active and scanState.mode == "modern" then
+        scanState.seen = scanState.seen or {}
+        local added, fresh = ingestModernResults(results, scanState.agg, scanState.seen)
+        if fresh == 0 and (scanState.batches or 0) > 0 then
+            -- Nothing new: a second notice for a page already taken (and already followed by a
+            -- "request more"). Only finish if the server says that was everything.
+            if C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults then
+                local okF, full = pcall(C_AuctionHouse.HasFullBrowseResults)
+                if okF and full then finishScan(true) end
+            end
+            return
+        end
         scanState.stage = "processing"
         scanState.batches = (scanState.batches or 0) + 1
-        local added = ingestModernResults(results, scanState.agg)
         scanState.cursor = scanState.cursor + added
         if scanState.total and scanState.total > 0 then
             local rawPct = math.min(99, math.floor((scanState.cursor / scanState.total) * 100))
@@ -1158,7 +1532,7 @@ local function handleModernBrowseBatch(results)
             for id, e in pairs(agg) do
                 M.RecordItemSnapshot(id, e.name, e.icon, e.q, e.prices, e.vol, e.cnt, nowT)
             end
-            if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
+            scheduleUIUpdate()
         end
     end
 end
@@ -1195,6 +1569,7 @@ function M.StartFullScan()
     scanState.pendingStart = false
     scanState.pendingMore  = false
     scanState.agg          = {}
+    scanState.seen         = {}
     scanState.startedAt    = (GetTime and GetTime()) or 0
 
     if isModernAH() then
@@ -1225,6 +1600,7 @@ function M.CancelScan()
     scanState.pendingStart = false
     scanState.pendingMore  = false
     scanState.agg          = nil
+    scanState.seen         = nil
     if procFrame then procFrame:SetScript("OnUpdate", nil) end
     if FP.MarketUI and FP.MarketUI.UpdateScanBar then FP.MarketUI.UpdateScanBar() end
 end
@@ -1252,6 +1628,8 @@ local function addMarketTooltip(tt, itemID)
         tag = string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg)
     elseif a.signal == "SELL" then
         tag = string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg)
+    elseif a.stale then
+        tag = "|cff7c8594old price|r"
     elseif a.days >= 2 then
         tag = string.format("|cff9aa4b4%s%d%% avg|r", a.pctVsAvg >= 0 and "+" or "", a.pctVsAvg)
     else
@@ -1283,6 +1661,7 @@ end)
 ---------------------------------------------------------------------------
 local function onAHShow()
     ahOpen = true
+    invReady = true
     if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
 end
 
@@ -1318,6 +1697,7 @@ function M.PruneHistory(nowT)
     local cutoffT = nowT - MAX_HISTORY_DAYS * DAY_SEC
     local watch = EZGGMarketDB.watch or {}
     local removed = 0
+    analyzeCache = {}
     for _, rdb in pairs(EZGGMarketDB.realms) do
         for id, rec in pairs(rdb.items or {}) do
             local hist = rec.hist
@@ -1338,6 +1718,7 @@ function M.PruneHistory(nowT)
 end
 
 FP:On("PLAYER_LOGIN", function() pcall(M.PruneHistory) end)
+FP:On("PLAYER_LOGIN", function() pcall(M.ReconcileMail) end) -- expire 30-day-old mail entries
 FP:On("PLAYER_LOGIN", ensurePurchaseHook)
 
 FP:On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
@@ -1378,9 +1759,8 @@ end)
 
 FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
     if pendingPurchase and pendingPurchase.id then
-        local k = shopKey(pendingPurchase.id)
         local qty = pendingPurchase.qty or 1
-        boughtSession[k] = (boughtSession[k] or 0) + qty
+        addToLedger(pendingPurchase.id, qty)
         if pendingPurchase.name then
             local costTxt = (pendingPurchase.total and pendingPurchase.total > 0)
                 and (" for " .. M.FormatGold(pendingPurchase.total)) or ""
@@ -1402,9 +1782,17 @@ FP:On("COMMODITY_PURCHASE_FAILED", function()
 end)
 
 FP:On("BAG_UPDATE_DELAYED", function()
+    invReady = true
+    M.ReconcileMail()
     if M.IsAHOpen() and FP.MarketUI and FP.MarketUI.UpdateShopping then
         FP.MarketUI.UpdateShopping()
     end
+end)
+
+-- Inbox contents: purchases taken from the mail (even if used straight away) are delivered.
+FP:On("MAIL_INBOX_UPDATE", function()
+    invReady = true
+    M.ReconcileMail(nil, mailboxContents())
 end)
 
 FP:On("AUCTION_HOUSE_SHOW", function()

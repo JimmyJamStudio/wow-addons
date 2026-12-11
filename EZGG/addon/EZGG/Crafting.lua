@@ -84,6 +84,10 @@ end
 function C.IsLearned(profID, recipeID)
     local cache = FP.db.learned and FP.db.learned[profID]
     if cache and cache[recipeID] then return true end
+    -- Learned before this profession was ever scanned (NEW_RECIPE_LEARNED): kept apart so
+    -- HasScan stays false and the "open it once so EZGG can scan" prompt still shows.
+    local early = FP.db.learnedUnscanned and FP.db.learnedUnscanned[profID]
+    if early and early[recipeID] then return true end
     if IsPlayerSpell then
         local ok, yes = pcall(IsPlayerSpell, recipeID)
         if ok and yes then return true end
@@ -211,6 +215,7 @@ local function scanOpenProfession()
     if not any then return end
     FP.db.learned = FP.db.learned or {}
     FP.db.learned[profID] = set
+    if FP.db.learnedUnscanned then FP.db.learnedUnscanned[profID] = nil end
     C.ApplyAllFixes()
     local ok, err = pcall(checkAgainstGame, profID, ids, base.skillLevel or 0)
     if not ok then geterrorhandler()(err) end
@@ -226,9 +231,14 @@ FP:On("NEW_RECIPE_LEARNED", function(_, recipeID)
     if not (lib and recipeID) then return end
     for _, p in ipairs(C.Professions()) do
         if lib:HasRecipe(p.id, recipeID) then
-            FP.db.learned = FP.db.learned or {}
-            FP.db.learned[p.id] = FP.db.learned[p.id] or {}
-            FP.db.learned[p.id][recipeID] = true
+            if FP.db.learned and FP.db.learned[p.id] then
+                FP.db.learned[p.id][recipeID] = true
+            else
+                -- Never scanned: don't create a one-recipe "scan" (HasScan would turn true).
+                FP.db.learnedUnscanned = FP.db.learnedUnscanned or {}
+                FP.db.learnedUnscanned[p.id] = FP.db.learnedUnscanned[p.id] or {}
+                FP.db.learnedUnscanned[p.id][recipeID] = true
+            end
         end
     end
     if FP.CraftUI then FP.CraftUI.Update() end
@@ -525,16 +535,23 @@ end
 
 local TICK_WRAP_SEC = 4294967.296 -- 2^32 / 1000 (WoW 32-bit GetTime() ms wrap-around ~49.71d)
 
+-- WoW encodes multi-day cooldowns started before OS/client boot as unsigned 32-bit
+-- negative offsets near 2^32 ms (~49.71 days ahead of GetTime()). Unwrap them!
+-- Use on any GetItemCooldown / GetSpellCooldown start before showing it (SetCooldown)
+-- or doing remaining-time math. Secret or non-number starts are returned untouched.
+function C.UnwrapCooldownStart(start)
+    if issecretvalue and issecretvalue(start) then return start end
+    if type(start) ~= "number" or not GetTime then return start end
+    if start > GetTime() + 60 then return start - TICK_WRAP_SEC end
+    return start
+end
+
 local function unwrapCooldownRemaining(start, dur, maxCap)
     if not (start and dur) then return 0 end
     if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then return 0 end
     if dur <= 60 then return 0 end
     local now = (GetTime and GetTime()) or 0
-    -- WoW encodes multi-day cooldowns started before OS/client boot as unsigned 32-bit
-    -- negative offsets near 2^32 ms (~49.71 days ahead of GetTime()). Unwrap them!
-    if start > now + 60 then
-        start = start - TICK_WRAP_SEC
-    end
+    start = C.UnwrapCooldownStart(start)
     local rem = (start + dur) - now
     if rem <= 0 then return 0 end
     -- Once start is unwrapped, rem can't exceed dur, so a value past the known cooldown

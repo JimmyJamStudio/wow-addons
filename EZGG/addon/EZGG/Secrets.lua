@@ -486,12 +486,34 @@ function S.SetSecretDone(key, on)
     S.Update()
 end
 
+-- A "pick up" step: its quest is turned in by a later step of the same secret (or the
+-- step says pickup = true). Having that quest in the log means the pickup is done.
+local function isPickupStep(sec, i)
+    local st = sec.steps[i]
+    if st.pickup then return true end
+    if not st.quests then return false end
+    for j = i + 1, #sec.steps do
+        for _, later in ipairs(sec.steps[j].quests or {}) do
+            for _, qid in ipairs(st.quests) do
+                if qid == later then return true end
+            end
+        end
+    end
+    return false
+end
+
 function S.State(sec)
     local db = secDB()
     local manualSteps = db.steps[sec.key] or {}
     local overallDone = (db.done[sec.key] == true)
         or (sec.doneQuest and isQuestDone(sec.doneQuest))
-        or (sec.rewardItem and itemCount(sec.rewardItem) > 0)
+    if not overallDone and sec.rewardItem and itemCount(sec.rewardItem) > 0 then
+        overallDone = true
+        -- Without a completion quest, the reward item is the only sign it's done, and learning
+        -- a pet consumes it (Musical Gustjumper): remember it. "Mark not done" clears this.
+        if not sec.doneQuest then db.done[sec.key] = true end
+    end
+    overallDone = overallDone and true or false
 
     local stepStates = {}
     local n = #sec.steps
@@ -505,9 +527,13 @@ function S.State(sec)
             done = true
         else
             if st.quests then
+                local pickup = isPickupStep(sec, i)
                 for _, qid in ipairs(st.quests) do
                     if isQuestDone(qid) then done = true; break end
-                    if isQuestInLog(qid) then active = true end
+                    if isQuestInLog(qid) then
+                        if pickup then done = true; break end
+                        active = true
+                    end
                 end
             end
             if not done and st.item and bagHave >= bagNeed then
@@ -537,7 +563,7 @@ function S.State(sec)
     for i = n, 1, -1 do
         if stepStates[i].done then
             seenLaterDone = true
-        elseif seenLaterDone and sec.steps[i].manual then
+        elseif seenLaterDone and (sec.steps[i].manual or isPickupStep(sec, i)) then
             stepStates[i].done = true
         end
     end
@@ -1254,12 +1280,11 @@ function S.Toggle(key)
     end
 end
 
--- Auto-refresh when quests or bags change
+-- Auto-refresh the open window when quests or bags change. The tracker isn't refreshed
+-- here: Goals.lua already rebuilds it on these same events (shared "goals" debounce).
 local function refreshSoon()
-    FP:Schedule("secrets_refresh", 0.3, function()
-        S.Update()
-        if FP.Goals and FP.Goals.Update then FP.Goals.Update() end
-    end)
+    if not (win and win:IsShown()) then return end
+    FP:Schedule("secrets_refresh", 0.3, S.Update)
 end
 
 FP:On("QUEST_LOG_UPDATE",  refreshSoon)

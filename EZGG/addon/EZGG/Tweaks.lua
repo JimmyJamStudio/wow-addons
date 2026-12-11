@@ -26,6 +26,9 @@ local function setCVar(name, value)
     local fn = (C_CVar and C_CVar.SetCVar) or SetCVar
     if not fn then return false end
     local ok = pcall(fn, name, tostring(value))
+    -- The player chose this value on purpose (Fast Interact / Apply / Reset): Fishing must not
+    -- "restore" its remembered pre-fishing value over it when the pole comes off.
+    if ok and FP.Fishing and FP.Fishing.ForgetSavedCVar then FP.Fishing.ForgetSavedCVar(name) end
     return ok and true or false
 end
 

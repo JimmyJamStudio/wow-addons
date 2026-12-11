@@ -570,6 +570,10 @@ end
 
 local lastAutoMounted = isMountedNow()
 local pendingEquip, pendingRestore = false, false
+-- Last "Normal gear not found in bags" set reported by an automatic retry: banked/mailed gear is
+-- retried quietly after every fight (db.wearing & savedNormal are kept so nothing is lost), but
+-- the same missing set is only announced once.
+local lastMissingReport = nil
 
 function Travel.EquipTravel(quiet)
     local db = travelDB()
@@ -642,7 +646,8 @@ function Travel.EquipTravel(quiet)
     return swapped > 0
 end
 
-function Travel.RestoreNormal(quiet)
+-- auto = automatic retry (combat ended): repeat "not found in bags" warnings are suppressed.
+function Travel.RestoreNormal(quiet, auto)
     local db = travelDB()
     if InCombatLockdown and InCombatLockdown() then
         pendingRestore = true
@@ -702,8 +707,18 @@ function Travel.RestoreNormal(quiet)
     if restored > 0 or (#missing == 0 and #failed == 0) then
         db.wearing = false
     end
+    local missingKey
+    if #missing > 0 then
+        local sorted = {}
+        for i, n in ipairs(missing) do sorted[i] = tostring(n) end
+        table.sort(sorted)
+        missingKey = table.concat(sorted, "\031")
+    end
+    local repeatMissing = auto and restored == 0 and missingKey ~= nil and missingKey == lastMissingReport
+    if #missing == 0 then lastMissingReport = nil end
     if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
-    if not quiet then
+    if not quiet and not repeatMissing then
+        if missingKey and restored == 0 then lastMissingReport = missingKey end
         if restored > 0 then
             local msg = string.format("|cff4de6c8Normal gear restored|r (%d %s swapped back).", restored, restored == 1 and "slot" or "slots")
             if #missing > 0 then msg = msg .. " |cffffd240Not in bags:|r " .. table.concat(missing, ", ") end
@@ -790,7 +805,7 @@ FP:On("UNIT_AURA", scheduleTravelSync, "player")
 FP:On("PLAYER_REGEN_ENABLED", function()
     local db = travelDB()
     if pendingRestore or (db.wearing and db.autoSwap ~= false and not isMountedNow()) then
-        Travel.RestoreNormal(false)
+        Travel.RestoreNormal(false, true)
     elseif pendingEquip and isMountedNow() then
         Travel.EquipTravel(true)
     end
@@ -1023,6 +1038,10 @@ local function pickupMaxSpell(entry)
     return false
 end
 
+-- True while UpgradeAll runs: each UpgradeOne skips its own Macros.Update() (a full spellbook +
+-- 144-slot rescan); UpgradeAll refreshes once at the end.
+local batchUpgrading = false
+
 function SpellRanks.UpgradeOne(entry, quiet)
     if not entry then return false end
     if InCombatLockdown and InCombatLockdown() then
@@ -1039,7 +1058,7 @@ function SpellRanks.UpgradeOne(entry, quiet)
             FP:Print(string.format("|cff33f29eUpgraded:|r %s (Rank %d -> Rank %d) on Bar %d, Slot %d.",
                 entry.name, entry.curRank, entry.maxRank, entry.bar, entry.pos))
         end
-        if Macros.Update then Macros.Update() end
+        if Macros.Update and not batchUpgrading then Macros.Update() end
         return ok
     elseif entry.kind == "macro" and entry.macroID and GetMacroInfo and EditMacro then
         local okM, mName, mIcon, body = pcall(GetMacroInfo, entry.macroID)
@@ -1052,7 +1071,7 @@ function SpellRanks.UpgradeOne(entry, quiet)
                 FP:Print(string.format("|cff33f29eUpgraded macro \"%s\":|r %s (Rank %d -> Rank %d).",
                     mName or "?", entry.name, entry.curRank, entry.maxRank))
             end
-            if Macros.Update then Macros.Update() end
+            if Macros.Update and not batchUpgrading then Macros.Update() end
             return okE
         end
     end
@@ -1066,11 +1085,16 @@ function SpellRanks.UpgradeAll()
     end
     local list = SpellRanks.Scan(false)
     local count = 0
-    for _, e in ipairs(list) do
-        if SpellRanks.UpgradeOne(e, true) then
-            count = count + 1
+    batchUpgrading = true
+    local okLoop, err = pcall(function()
+        for _, e in ipairs(list) do
+            if SpellRanks.UpgradeOne(e, true) then
+                count = count + 1
+            end
         end
-    end
+    end)
+    batchUpgrading = false
+    if not okLoop then error(err, 0) end
     if count > 0 then
         FP:Print(string.format("|cff33f29eUpgraded %d outdated spell %s|r to max rank!",
             count, count == 1 and "slot" or "slots"))

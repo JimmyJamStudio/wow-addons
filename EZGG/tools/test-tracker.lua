@@ -299,6 +299,38 @@ FP.ScreenAlert("Floating alert test")
 fails(_G.EZGGAlertBanner and _G.EZGGAlertBanner:IsShown() and _G.EZGGAlertBanner._fpBg._color[4] == 0,
     "alertStyle='minimal' shows transparent floating alert banner")
 
+-- 3b. Alert banner fade: per frame only alpha changes; text/size rebuild only when the set of alerts changes.
+do
+    local banner = _G.EZGGAlertBanner
+    local onUpdate = banner._scripts.OnUpdate
+    fails(onUpdate, "Alert banner runs an OnUpdate while an alert is showing")
+    local textSets, sizeSets = 0, 0
+    local origSetText, origSetSize = banner.text.SetText, banner.SetSize
+    banner.text.SetText = function(self, t) textSets = textSets + 1; return origSetText(self, t) end
+    banner.SetSize = function(self, w, h) sizeSets = sizeSets + 1; return origSetSize(self, w, h) end
+    local start = nowTime
+    for i = 1, 30 do nowTime = start + i * 0.05; onUpdate(banner, 0.05) end
+    fails(textSets == 0 and sizeSets == 0, "Steady alert frames don't rebuild text/size (text " .. textSets .. ", size " .. sizeSets .. ")")
+    FP.ScreenAlert("Second alert")
+    fails(textSets == 1 and banner.text._text:find("Second alert", 1, true) and banner.text._text:find("Floating alert test", 1, true),
+        "A new alert rebuilds the text once with both alerts")
+    nowTime = start + 4.4 -- first alert fading
+    onUpdate(banner, 0.05)
+    fails(textSets == 1 and banner._alpha == 1, "Fading the older alert only changes alpha while a newer one holds")
+    nowTime = start + 4.85 -- first alert gone
+    onUpdate(banner, 0.05)
+    fails(textSets == 2 and not banner.text._text:find("Floating alert test", 1, true),
+        "An expired alert drops out of the text")
+    nowTime = start + 1.5 + 4.4 -- second alert fading
+    onUpdate(banner, 0.05)
+    fails(textSets == 2 and banner._alpha > 0 and banner._alpha < 1, "Fade lowers alpha without rebuilding text")
+    nowTime = start + 10
+    onUpdate(banner, 0.05)
+    fails(not banner:IsShown() and banner._scripts.OnUpdate == nil, "Banner hides and stops its OnUpdate when every alert expired")
+    banner.text.SetText, banner.SetSize = origSetText, origSetSize
+    nowTime = start
+end
+
 -- 4. Zone Quest Tracker: cross-zone promotion, de-dup, prereq tags, [52D] tag, auto-collapse other zones!
 FP.db.hudStyle, FP.db.hudFont, FP.db.hudFontSize = "glass", "sans", "normal"
 G.Update()
@@ -670,5 +702,67 @@ _G.GetItemInfoInstant = origGetInst
 _G.LibQuestieDB.Quest.objectives = origQObjs
 _G.LibQuestieDB.Item.npcDrops = origItemDrops
 _G.LibQuestieDB.Npc.spawns = origNpcSpawns2
+
+-- 14. Quest-item button cooldown swipe: a multi-day cooldown started before the PC booted
+--     comes back from GetItemCooldown ~49.7 days ahead (32-bit wrap). The tracker must unwrap it
+--     (via the real Crafting.UnwrapCooldownStart) instead of showing "51 days".
+do
+    local FPc = { db = {} }
+    function FPc:On() end
+    function FPc:Print() end
+    function FPc:Schedule() end
+    assert(loadfile(dir .. "/Crafting.lua"))("EZGG", FPc)
+    FP.Crafting.UnwrapCooldownStart = FPc.Crafting.UnwrapCooldownStart
+    local WRAP = 4294967.296
+    nowTime = 5000
+    local realStart = nowTime - 86400          -- started 1 day ago
+    C_Container.GetItemCooldown = function() return realStart + WRAP, 3 * 86400, 1 end
+    local swipes = {}
+    for _, r in ipairs(tracker.rows) do
+        if r.item and r.item.cd then
+            r.item.cd.SetCooldown = function(_, start, dur) swipes[#swipes + 1] = { start, dur } end
+        end
+    end
+    G.Update()
+    fails(#swipes > 0, "tracker quest-item buttons set a cooldown swipe")
+    for _, sw in ipairs(swipes) do
+        fails(math.abs(sw[1] - realStart) < 0.01, "wrapped item cooldown start unwrapped for the swipe, got " .. tostring(sw[1]))
+    end
+    -- A normal (unwrapped) start is passed through untouched.
+    swipes = {}
+    C_Container.GetItemCooldown = function() return nowTime - 30, 60, 1 end
+    G.Update()
+    fails(#swipes > 0 and swipes[1][1] == nowTime - 30, "normal item cooldown start passes through unchanged")
+    C_Container.GetItemCooldown = nil
+end
+
+-- 15. Combat: quest-item buttons are secure, so a tracker layout or hide in combat can't move
+--     or hide them. They must fade out (alpha only) when out of place, and come back after combat.
+do
+    local function shownItemButtons()
+        local list = {}
+        for _, r in ipairs(tracker.rows) do
+            if r.item and r.item:IsShown() then list[#list + 1] = r.item end
+        end
+        return list
+    end
+    G.Update()
+    local btns = shownItemButtons()
+    fails(#btns > 0, "quest-item buttons shown before combat")
+    inCombat = true
+    -- Same layout in combat: buttons are still exactly where their rows are, so they stay visible.
+    G.Update()
+    for _, ib in ipairs(btns) do fails(ib:GetAlpha() == 1, "in-place quest-item button stays visible in combat") end
+    -- Hiding the tracker in combat (OnHide -> syncItemButtons()) must fade them, not leave them clickable on screen.
+    local okHide, errHide = pcall(function() tracker:Hide() end)
+    fails(okHide, "hiding the tracker in combat makes no protected calls: " .. tostring(errHide))
+    for _, ib in ipairs(btns) do fails(ib:GetAlpha() == 0, "quest-item button fades out when the tracker hides in combat") end
+    inCombat = false
+    tracker:Show()
+    FP:Fire("PLAYER_REGEN_ENABLED")
+    local after = shownItemButtons()
+    fails(#after > 0, "quest-item buttons come back after combat")
+    for _, ib in ipairs(after) do fails(ib:GetAlpha() == 1, "quest-item button visible again after combat") end
+end
 
 print("OK tracker")

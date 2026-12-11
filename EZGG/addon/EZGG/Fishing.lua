@@ -59,14 +59,17 @@ local function fishingSkill()
 end
 
 local castBtn          -- hidden SecureActionButtonTemplate: EZGGFishCastBtn
-local keyReelOwner     -- SecureHandlerStateTemplate: holds temporary keybind -> INTERACTTARGET override while bobbing
+local keyOwner         -- SecureHandlerStateTemplate: owns the fish key's priority override bindings
+                       --   (key -> EZGGFishCastBtn while a pole is equipped, key -> INTERACTTARGET while bobbing)
 local dblClickOwner    -- SecureHandlerStateTemplate: holds brief (0.38s) BUTTON2 double-right-click override
 local isChanneling = false
 local dblClickSeq = 0
 local lastWorldRightDown = 0
 local lastWorldRightDownX, lastWorldRightDownY = 0, 0
 local lastWorldRightUp = 0
+local dblConsumedAt = 0 -- when an armed BUTTON2 override fired (cast/reel): swallow that 2nd click's mouse-up
 local DOUBLE_CLICK_WINDOW = 0.38
+local CONSUMED_UP_WINDOW = 1.0
 local MAX_TAP_HOLD = 0.25
 local MAX_TAP_MOVE_PX = 14
 
@@ -171,15 +174,78 @@ local function fishSpellName()
     return "Fishing"
 end
 
-function F.EnsureBobberSoftInteract()
-    if InCombatLockdown and InCombatLockdown() then return end
+-- Account-wide Soft-Interact CVars that make the bobber interactable. EZGG records each
+-- original value (in FP.db, so a /reload mid-fishing keeps it) the first time it changes one,
+-- and puts it back when the pole comes off.
+local BOBBER_CVARS = {
+    { name = "SoftTargetInteract",       value = "3",
+      ok = function(v) return tostring(v) == "3" end },
+    { name = "SoftTargetInteractArc",    value = "2",
+      ok = function(v) return tostring(v) == "2" end },
+    { name = "SoftTargetInteractRange",  value = "60",
+      ok = function(v) return (tonumber(v) or 0) >= 45 end,
+      ours = function(v) return tonumber(v) == 60 end },
+    { name = "SoftTargetIconGameObject", value = "1",
+      ok = function(v) return tostring(v) == "1" end },
+}
+
+local function cvarFns()
     local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
     local getCVar = (C_CVar and C_CVar.GetCVar) or GetCVar
+    return setCVar, getCVar
+end
+
+local function readCVar(getCVar, name)
+    local ok, v = pcall(getCVar, name)
+    if ok and v ~= nil then return tostring(v) end
+    return nil
+end
+
+function F.EnsureBobberSoftInteract()
+    if InCombatLockdown and InCombatLockdown() then return end
+    local setCVar, getCVar = cvarFns()
     if not (setCVar and getCVar) then return end
-    if tostring(getCVar("SoftTargetInteract")) ~= "3" then pcall(setCVar, "SoftTargetInteract", "3") end
-    if tostring(getCVar("SoftTargetInteractArc")) ~= "2" then pcall(setCVar, "SoftTargetInteractArc", "2") end
-    if (tonumber(getCVar("SoftTargetInteractRange")) or 0) < 45 then pcall(setCVar, "SoftTargetInteractRange", "60") end
-    if tostring(getCVar("SoftTargetIconGameObject")) ~= "1" then pcall(setCVar, "SoftTargetIconGameObject", "1") end
+    local cfg = fishDB()
+    for _, cv in ipairs(BOBBER_CVARS) do
+        local cur = readCVar(getCVar, cv.name)
+        if not cv.ok(cur) then
+            if cur ~= nil then
+                cfg.savedCVars = cfg.savedCVars or {}
+                if cfg.savedCVars[cv.name] == nil then cfg.savedCVars[cv.name] = cur end
+            end
+            pcall(setCVar, cv.name, cv.value)
+        end
+    end
+end
+
+-- Put back the player's own Soft-Interact values once the pole is off. A value that
+-- something else changed since (the player, or Tweaks' Fast Interact) is left alone.
+function F.RestoreSoftInteract()
+    if InCombatLockdown and InCombatLockdown() then return end
+    local cfg = fishDB()
+    local saved = cfg.savedCVars
+    if not saved then return end
+    local setCVar, getCVar = cvarFns()
+    if not (setCVar and getCVar) then return end
+    for _, cv in ipairs(BOBBER_CVARS) do
+        local orig = saved[cv.name]
+        if orig ~= nil then
+            local cur = readCVar(getCVar, cv.name)
+            local stillOurs
+            if cv.ours then stillOurs = cv.ours(cur) else stillOurs = (cur == cv.value) end
+            if stillOurs then pcall(setCVar, cv.name, orig) end
+        end
+    end
+    cfg.savedCVars = nil
+end
+
+-- Called by Tweaks when the player sets one of these CVars on purpose (Fast Interact,
+-- Apply/Reset): their choice wins, so fishing must not "restore" over it later.
+function F.ForgetSavedCVar(name)
+    local cfg = FP.db and FP.db.fishing
+    if not (cfg and cfg.savedCVars and name) then return end
+    cfg.savedCVars[name] = nil
+    if next(cfg.savedCVars) == nil then cfg.savedCVars = nil end
 end
 
 local function createCombatSafeOwner(name)
@@ -199,8 +265,13 @@ local function createCombatSafeOwner(name)
     return f
 end
 
-local function clearDoubleClickOverride()
+-- consumed = the armed BUTTON2 override just did its job (cast fired / channel began or ended):
+-- the 2nd click's own mouse-up is still on its way and must not re-arm another window.
+local function clearDoubleClickOverride(consumed)
     dblClickSeq = dblClickSeq + 1
+    if consumed and lastWorldRightUp > 0 then
+        dblConsumedAt = (GetTime and GetTime()) or 0
+    end
     lastWorldRightUp = 0
     if dblClickOwner and ClearOverrideBindings and not (InCombatLockdown and InCombatLockdown()) then
         pcall(ClearOverrideBindings, dblClickOwner)
@@ -219,13 +290,13 @@ local function ensureFrames()
         b:SetAttribute("type", "spell")
         b:SetAttribute("spell", fishSpellName())
         b:SetScript("PostClick", function()
-            clearDoubleClickOverride()
+            clearDoubleClickOverride(true)
         end)
         castBtn = b
     end
-    if not keyReelOwner then
+    if not keyOwner then
         if InCombatLockdown and InCombatLockdown() then return false end
-        keyReelOwner = createCombatSafeOwner("EZGGFishKeyReelOwner")
+        keyOwner = createCombatSafeOwner("EZGGFishKeyOwner")
     end
     if not dblClickOwner then
         if InCombatLockdown and InCombatLockdown() then return false end
@@ -252,10 +323,82 @@ function F.SyncCastButton()
     end
 end
 
-function F.GetBoundKeys()
+-- Two kinds of fish keys:
+--   * EZGG's own key (FP.db.fishing.fishKey, per character): a priority OVERRIDE binding that only
+--     exists while a Fishing Pole is equipped and you're out of combat, so the key's normal
+--     action (camera zoom, action button...) is untouched the rest of the time.
+--   * A normal binding the player made in Blizzard's Key Bindings UI (Bindings.xml entry):
+--     left alone as a permanent binding; EZGG only adds the reel override on top while bobbing.
+local function permanentKeys()
     if not GetBindingKey then return nil, nil end
-    local k1, k2 = GetBindingKey(BIND_CMD)
-    return (k1 and k1 ~= "" and k1 or nil), (k2 and k2 ~= "" and k2 or nil)
+    local ok, k1, k2 = pcall(GetBindingKey, BIND_CMD)
+    if not ok then return nil, nil end
+    k1 = (type(k1) == "string" and k1 ~= "") and k1 or nil
+    k2 = (type(k2) == "string" and k2 ~= "") and k2 or nil
+    if not k1 then k1, k2 = k2, nil end
+    return k1, k2
+end
+
+local function ezKey()
+    local cfg = FP.db and FP.db.fishing
+    local k = cfg and cfg.fishKey
+    return (type(k) == "string" and k ~= "") and k or nil
+end
+
+-- EZGG's key first, then any Blizzard Key Bindings key(s) for the cast command, deduped.
+local function allKeys()
+    local out = {}
+    local function add(k)
+        if not k then return end
+        for _, v in ipairs(out) do if v == k then return end end
+        out[#out + 1] = k
+    end
+    add(ezKey())
+    local p1, p2 = permanentKeys()
+    add(p1)
+    add(p2)
+    return out
+end
+
+function F.GetFishKey() return ezKey() end
+
+function F.GetBoundKeys()
+    local keys = allKeys()
+    return keys[1], keys[2]
+end
+
+-- (Re)build the fish-key overrides for the current state. Protected: never runs in combat
+-- (the [combat] state driver has already cleared them; PLAYER_REGEN_ENABLED re-applies).
+local function applyKeyOverrides()
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not ensureFrames() then return end
+    if ClearOverrideBindings then pcall(ClearOverrideBindings, keyOwner) end
+    if isChanneling then
+        -- Bobbing: the same key(s) reel in via Soft-Interact
+        if SetOverrideBinding then
+            for _, k in ipairs(allKeys()) do
+                pcall(SetOverrideBinding, keyOwner, true, k, "INTERACTTARGET")
+            end
+        end
+    else
+        local k = ezKey()
+        if k and SetOverrideBindingClick and F.IsFishingPoleEquipped() then
+            pcall(SetOverrideBindingClick, keyOwner, true, k, "EZGGFishCastBtn", "LeftButton")
+        end
+    end
+end
+
+-- Everything that depends on "is a pole equipped / are we bobbing": cast button, key
+-- overrides, and the bobber Soft-Interact CVars (applied with a pole, restored without).
+local function syncState()
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not isChanneling then F.SyncCastButton() end
+    applyKeyOverrides()
+    if F.IsFishingPoleEquipped() then
+        F.EnsureBobberSoftInteract()
+    else
+        F.RestoreSoftInteract()
+    end
 end
 
 function F.SetKeybind(key)
@@ -263,42 +406,49 @@ function F.SetKeybind(key)
         FP:Print("Can't change Fishing keybind during combat. Try right after combat!")
         return false
     end
-    if not SetBinding then return false end
-    ensureFrames()
-    F.SyncCastButton()
-    F.EnsureBobberSoftInteract()
+    if not ensureFrames() then return false end
+    if key == "" then key = nil end
+    local cfg = fishDB()
+    cfg.fishKey = key
+    syncState()
 
-    -- Clear any previous key bound to our Fishing command so old keys don't linger
-    local old1, old2 = F.GetBoundKeys()
-    if old1 then pcall(SetBinding, old1) end
-    if old2 then pcall(SetBinding, old2) end
-
-    if key and key ~= "" then
-        local ok = pcall(SetBinding, key, BIND_CMD)
-        if not ok then return false end
-    end
-    if SaveBindings and GetCurrentBindingSet then
-        pcall(SaveBindings, GetCurrentBindingSet())
-    end
-    local short = (FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(key)) or key
-    if key and key ~= "" then
-        FP:Print(string.format("|cff33f29eOne-Button Fishing bound to [%s]!|r Press |cffffd240[%s]|r to cast (auto-lure) and press |cffffd240[%s]|r again on splash to reel in!", short, short, short))
+    local short = key and ((FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(key)) or key)
+    if key then
+        FP:Print(string.format("|cff33f29eOne-Button Fishing bound to [%s]!|r Press |cffffd240[%s]|r to cast (auto-lure) and press |cffffd240[%s]|r again on splash to reel in! |cff9aa4b4(Only while a Fishing Pole is equipped and out of combat — otherwise [%s] keeps its normal action.)|r",
+            short, short, short, short))
     else
-        FP:Print("Cleared One-Button Fishing keybind.")
+        local p1 = permanentKeys()
+        if p1 then
+            local pShort = (FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(p1)) or p1
+            FP:Print(string.format("Cleared EZGG's Fishing key. |cffffd240[%s]|r is still bound in Blizzard's Key Bindings (AddOns > EZGG).", pShort))
+        else
+            FP:Print("Cleared One-Button Fishing keybind.")
+        end
     end
     if FP.Tweaks and FP.Tweaks.Refresh then FP.Tweaks.Refresh() end
     return true
 end
 
-local function applyReelKeyOverride(active)
-    if InCombatLockdown and InCombatLockdown() then return end
-    if not ensureFrames() then return end
-    if ClearOverrideBindings then pcall(ClearOverrideBindings, keyReelOwner) end
-    if not active then return end
-    if not SetOverrideBinding then return end
-    local k1, k2 = F.GetBoundKeys()
-    if k1 then pcall(SetOverrideBinding, keyReelOwner, true, k1, "INTERACTTARGET") end
-    if k2 then pcall(SetOverrideBinding, keyReelOwner, true, k2, "INTERACTTARGET") end
+-- 0.3.8 wrote the fish key as a permanent SetBinding + SaveBindings (wiping whatever the key did)
+-- and never recorded it. Once per character, move such a binding into the override system and
+-- drop the permanent one (nothing else is restored). 0.3.8's SetKeybind only ever left ONE key, so
+-- two keys mean at least one was made by hand in Key Bindings: those are left untouched.
+local hadFishingDB -- FP.db.fishing existed at login = this character ran 0.3.8+
+local function migrateLegacyBinding()
+    local cfg = fishDB()
+    if cfg.bindMigrated then return end
+    if InCombatLockdown and InCombatLockdown() then return end -- retried on PLAYER_REGEN_ENABLED
+    cfg.bindMigrated = true
+    if not hadFishingDB then return end
+    local k1, k2 = permanentKeys()
+    if not k1 or k2 or not SetBinding then return end
+    if not pcall(SetBinding, k1) then return end -- unbind the permanent key
+    if SaveBindings and GetCurrentBindingSet then
+        pcall(SaveBindings, GetCurrentBindingSet())
+    end
+    if not cfg.fishKey then cfg.fishKey = k1 end
+    local short = (FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(k1)) or k1
+    FP:Print(string.format("|cff33f29eOne-Button Fishing:|r |cffffd240[%s]|r is now a fishing-only key (active while a Fishing Pole is equipped). It no longer has a permanent binding — re-bind it in Key Bindings if it used to do something else.", short))
 end
 
 local function isFishingChannelSpell(spellID)
@@ -316,17 +466,17 @@ end
 function F.OnChannelStart(spellID)
     if not isFishingChannelSpell(spellID) then return end
     isChanneling = true
-    clearDoubleClickOverride()
+    clearDoubleClickOverride(true)
     F.EnsureBobberSoftInteract()
-    applyReelKeyOverride(true)
+    applyKeyOverrides()
 end
 
 function F.OnChannelStop()
     if not isChanneling then return end
     isChanneling = false
-    clearDoubleClickOverride()
-    applyReelKeyOverride(false)
+    clearDoubleClickOverride(true)
     F.SyncCastButton()
+    applyKeyOverrides()
 end
 
 function F.IsChanneling() return isChanneling end
@@ -345,6 +495,16 @@ end
 --   Single Right-Click + drag (held > 0.25s or moved > 14px) turns your camera normally and NEVER arms!
 function F.HandleWorldMouseUp(button)
     if button ~= "RightButton" then return false end
+    -- The 2nd click of a double-click already fired the cast/reel (its key-down hit the BUTTON2
+    -- override): its mouse-up must not re-arm a fresh window, or a 3rd press would recast/reel.
+    if dblConsumedAt > 0 then
+        local since = ((GetTime and GetTime()) or 0) - dblConsumedAt
+        dblConsumedAt = 0
+        if since >= 0 and since <= CONSUMED_UP_WINDOW then
+            lastWorldRightDown = 0
+            return true
+        end
+    end
     local cfg = fishDB()
     if cfg.doubleClick == false then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
@@ -412,25 +572,29 @@ function F.TogglePole()
     end
     local cfg = fishDB()
     if F.IsFishingPoleEquipped() then
-        local restored = 0
-        if cfg.savedMH and EquipItemByName then
-            local bag = findItemInBags(cfg.savedMH)
-            if bag then
-                pcall(EquipItemByName, cfg.savedMH, 16)
+        -- Only forget a saved weapon once it's actually re-equipped: one that's banked/mailed
+        -- stays remembered for the next swap-back.
+        local restored, missing = 0, {}
+        local function swapBack(field, slot)
+            local id = cfg[field]
+            if not id then return end
+            if EquipItemByName and findItemInBags(id) and pcall(EquipItemByName, id, slot) then
                 restored = restored + 1
+                cfg[field] = nil
+            else
+                missing[#missing + 1] = (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("item " .. tostring(id))
             end
         end
-        if cfg.savedOH and EquipItemByName then
-            local bag = findItemInBags(cfg.savedOH)
-            if bag then
-                pcall(EquipItemByName, cfg.savedOH, 17)
-                restored = restored + 1
-            end
-        end
-        cfg.savedMH, cfg.savedOH = nil, nil
+        swapBack("savedMH", 16)
+        swapBack("savedOH", 17)
         F.OnChannelStop()
-        FP:Print(restored > 0 and "|cff33f29eFishing Mode OFF|r — swapped your combat weapon(s) back on."
-            or "|cff33f29eFishing Mode OFF.|r")
+        FP:Schedule("fishsync", 0.25, syncState)
+        local msg = restored > 0 and "|cff33f29eFishing Mode OFF|r — swapped your combat weapon(s) back on."
+            or "|cff33f29eFishing Mode OFF.|r"
+        if #missing > 0 then
+            msg = msg .. " |cffffd240Not in bags:|r " .. table.concat(missing, ", ") .. " (EZGG still remembers it for next time)."
+        end
+        FP:Print(msg)
         if FP.Tweaks and FP.Tweaks.Refresh then FP.Tweaks.Refresh() end
         return true
     else
@@ -439,13 +603,19 @@ function F.TogglePole()
             FP:Print("No Fishing Pole found in your bags!")
             return false
         end
-        local curMH = GetInventoryItemID and select(2, pcall(GetInventoryItemID, "player", 16))
-        local curOH = GetInventoryItemID and select(2, pcall(GetInventoryItemID, "player", 17))
-        if curMH and not F.IsFishingPoleID(curMH) then cfg.savedMH = curMH end
-        if curOH then cfg.savedOH = curOH end
+        local function invID(slot)
+            if not GetInventoryItemID then return nil end
+            local ok, id = pcall(GetInventoryItemID, "player", slot)
+            return (ok and type(id) == "number") and id or nil
+        end
+        -- Snapshot what's worn right now (including "nothing") so a stale weapon from an
+        -- older session is never swapped back in.
+        local curMH, curOH = invID(16), invID(17)
+        cfg.savedMH = (curMH and not F.IsFishingPoleID(curMH)) and curMH or nil
+        cfg.savedOH = curOH
         if EquipItemByName then pcall(EquipItemByName, poleID, 16) end
         F.EnsureBobberSoftInteract()
-        FP:Schedule("fishsync", 0.25, F.SyncCastButton)
+        FP:Schedule("fishsync", 0.25, syncState)
         local k1 = F.GetBoundKeys()
         local kHint = k1 and ("Press |cffffd240[" .. ((FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(k1)) or k1) .. "]|r")
             or "Double Right-Click the water"
@@ -462,13 +632,15 @@ function F.AttachKeyCapture(btn, onChanged)
     if not btn then return end
     local capturing = false
     btn:RegisterForClicks("AnyUp")
-    btn:EnableMouseWheel(true)
+    -- Mouse wheel is only grabbed while capturing, so it never swallows scrolling of the Tweaks list.
+    btn:EnableMouseWheel(false)
     if btn.EnableKeyboard then btn:EnableKeyboard(false) end
 
     local function finish(key)
         capturing = false
         btn:SetScript("OnKeyDown", nil)
         if btn.EnableKeyboard then btn:EnableKeyboard(false) end
+        btn:EnableMouseWheel(false)
         if key and key ~= "ESCAPE" then
             F.SetKeybind(key)
         elseif key == "ESCAPE" then
@@ -491,6 +663,7 @@ function F.AttachKeyCapture(btn, onChanged)
             capturing = false
             btn:SetScript("OnKeyDown", nil)
             if btn.EnableKeyboard then btn:EnableKeyboard(false) end
+            btn:EnableMouseWheel(false)
         end
     end)
     btn:SetScript("OnMouseWheel", function(_, delta)
@@ -516,6 +689,7 @@ function F.AttachKeyCapture(btn, onChanged)
         capturing = true
         btn:SetScript("OnKeyDown", function(_, key) capture(key) end)
         if btn.EnableKeyboard then btn:EnableKeyboard(true) end
+        btn:EnableMouseWheel(true)
         btn:SetText("|cffffd240Press key/MB4...|r")
     end)
 end
@@ -536,10 +710,11 @@ local function hookWorldFrame()
 end
 
 FP:On("PLAYER_LOGIN", function()
+    hadFishingDB = (FP.db and FP.db.fishing) ~= nil
     ensureFrames()
     hookWorldFrame()
-    F.SyncCastButton()
-    if F.IsFishingPoleEquipped() then F.EnsureBobberSoftInteract() end
+    migrateLegacyBinding()
+    syncState()
 end)
 
 FP:On("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spellID)
@@ -551,22 +726,16 @@ FP:On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit)
 end)
 
 FP:On("PLAYER_REGEN_ENABLED", function()
-    if isChanneling then
-        -- Combat cleared the reel override mid-cast: put it back so the key reels in, not recasts.
-        applyReelKeyOverride(true)
-    else
-        applyReelKeyOverride(false)
-        clearDoubleClickOverride()
-        F.SyncCastButton()
-    end
+    migrateLegacyBinding() -- no-op unless login happened in combat
+    if not isChanneling then clearDoubleClickOverride() end
+    -- Combat cleared the key overrides: put back the reel (still bobbing) or the pole-only cast key,
+    -- and apply/restore the bobber CVars for whatever got (un)equipped during the fight.
+    syncState()
 end)
 
 for _, ev in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED", "UNIT_SPELLCAST_SUCCEEDED" }) do
     FP:On(ev, function(_, unit)
         if (ev == "UNIT_INVENTORY_CHANGED" or ev == "UNIT_SPELLCAST_SUCCEEDED") and unit ~= "player" then return end
-        FP:Schedule("fishsync", 0.2, function()
-            if not isChanneling then F.SyncCastButton() end
-            if F.IsFishingPoleEquipped() then F.EnsureBobberSoftInteract() end
-        end)
+        FP:Schedule("fishsync", 0.2, syncState)
     end)
 end

@@ -791,6 +791,59 @@ fails(#alerts == alertsBeforeHover + 1 and fakeLinesAdded == 1,
     "Hovering the real 3D world object 'Bijou's Belongings' fires the pickup alert cleanly")
 _G.GameTooltip, _G.GameTooltipTextLeft1, _G.GetMouseFoci = origGT, origGTL1, origFoci
 
+-- 12j. A C_QuestLog.IsComplete error must not read as "complete" (pcall's 2nd return is the
+--      error message): the quest's mobs stay targeted.
+local origIsComplete = C_QuestLog.IsComplete
+C_QuestLog.IsComplete = function() error("IsComplete unavailable") end
+QM.Changed(true)
+fails(QM.MatchMob(6, "Kobold Vermin") ~= nil, "IsComplete error doesn't drop an unfinished quest's targets")
+C_QuestLog.IsComplete = origIsComplete
+QM.Changed(true)
+
+-- 12k. QUEST_LOG_UPDATE with nothing changed doesn't rebuild targets or re-scan visible units;
+--      a real objective change still does.
+local origRefresh = QM.RefreshVisible
+local refreshes = 0
+QM.RefreshVisible = function(...) refreshes = refreshes + 1; return origRefresh(...) end
+fire("QUEST_LOG_UPDATE")
+refreshes = 0
+fire("QUEST_LOG_UPDATE")
+fire("QUEST_LOG_UPDATE")
+fire("BAG_UPDATE_DELAYED")
+fails(refreshes == 0, "unchanged quest log: no target rebuild / unit rescan, got " .. refreshes)
+quests[3].objectives[1].numFulfilled = 5
+quests[3].objectives[1].text = "5/10 Kobold Vermin slain"
+fire("QUEST_LOG_UPDATE")
+fails(refreshes == 1, "objective progress triggers one refresh, got " .. refreshes)
+
+-- 12l. A pack of nameplates appearing at once: each new plate is inspected on its own and the
+--      full distance re-sort runs once for the batch, not once per plate.
+local queued, queueOrder = {}, {}
+local origSchedule = FP.Schedule
+FP.Schedule = function(_, key, _, fn)
+    if queued[key] then return end
+    queued[key] = fn
+    queueOrder[#queueOrder + 1] = key
+end
+refreshes = 0
+for i = 1, 4 do
+    local tok = "nameplate" .. (40 + i)
+    units[tok] = { guid = "Creature-0-1-0-0-6-09" .. i, name = "Kobold Vermin", hostile = true, raidIcon = 0, dist = 10 + i }
+    plates[#plates + 1] = ensurePlate(tok)
+    fire("NAME_PLATE_UNIT_ADDED", tok)
+end
+fails(refreshes == 0 and queued.questmarks_rescan, "plate adds queue one batched refresh instead of refreshing per plate")
+FP.Schedule = origSchedule
+for _, key in ipairs(queueOrder) do queued[key]() end
+fails(refreshes == 1, "batched refresh runs once for 4 new plates, got " .. refreshes)
+QM.RefreshVisible = origRefresh
+for i = 1, 4 do
+    local tok = "nameplate" .. (40 + i)
+    units[tok] = nil
+    plates[#plates] = nil
+    fire("NAME_PLATE_UNIT_REMOVED", tok)
+end
+
 -- 13. Turning off clears all our marks/overlays and leaves foreign marks untouched.
 FP.db.questMarks.on = false
 QM.Changed()

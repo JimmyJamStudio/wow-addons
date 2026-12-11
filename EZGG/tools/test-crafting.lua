@@ -103,7 +103,9 @@ local FP = {
         [357] = { 1444, "Feralas" },
     },
 }
-function FP:On() end
+local handlers = {}
+function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn) end
+local function fire(ev, ...) for _, fn in ipairs(handlers[ev] or {}) do fn(ev, ...) end end
 function FP:Print() end
 function FP:Schedule(_, _, fn) if fn then fn() end end
 FP.Goals = { Update = function() end }
@@ -347,6 +349,58 @@ do
     fails(FP.db.profCDs[saltCD.key] - fakeUnix < 200000, "Healed timestamp persisted back to FP.db.profCDs")
 
     GetTime, time, C_Container = origGetTime, origTime, origCContainer
+end
+
+-- NEW_RECIPE_LEARNED for a profession EZGG never scanned must NOT count as a scan
+-- (the "open it once so EZGG can scan" prompt stays), but the new recipe is still known.
+do
+    local ENCH, NEWREC, NEWREC2, OTHER = 333, 990001, 990002, 990003
+    local origProfs, origInfo, origLibStub = GetProfessions, GetProfessionInfo, _G.LibStub
+    function GetProfessions() return 1 end
+    function GetProfessionInfo() return "Enchanting", 1, 200, 300, 0, 0, ENCH end
+    local fakeLib = {
+        HasProfession = function() return true end,
+        HasRecipe = function(_, prof, id) return prof == ENCH and (id == NEWREC or id == NEWREC2 or id == OTHER) end,
+        GetRecipes = function() return {} end,
+    }
+    _G.LibStub = function() return fakeLib end
+    FP.db.learned[ENCH] = nil
+    FP.db.learnedUnscanned = nil
+
+    fire("NEW_RECIPE_LEARNED", NEWREC)
+    fails(not C.HasScan(ENCH), "a recipe learned before any scan doesn't make the profession look scanned")
+    fails(FP.db.learned[ENCH] == nil, "no one-recipe learned cache is created for an unscanned profession")
+    fails(C.IsLearned(ENCH, NEWREC), "the newly learned recipe still counts as learned before the scan")
+    fails(not C.IsLearned(ENCH, OTHER), "other recipes aren't learned")
+
+    -- Opening the profession performs the real scan: HasScan turns true and the interim list is dropped.
+    C_TradeSkillUI = {
+        GetBaseProfessionInfo = function() return { professionID = ENCH, skillLevel = 200 } end,
+        GetAllRecipeIDs = function() return { NEWREC, OTHER } end,
+        GetRecipeInfo = function(id) return { learned = (id == NEWREC) } end,
+    }
+    fire("TRADE_SKILL_SHOW")
+    fails(C.HasScan(ENCH), "opening the profession scans it")
+    fails(C.IsLearned(ENCH, NEWREC) and not C.IsLearned(ENCH, OTHER), "scan result drives IsLearned")
+    fails(not (FP.db.learnedUnscanned and FP.db.learnedUnscanned[ENCH]), "interim learned list cleared by the scan")
+
+    -- After a scan, newly learned recipes go straight into the scanned cache.
+    fire("NEW_RECIPE_LEARNED", NEWREC2)
+    fails(FP.db.learned[ENCH][NEWREC2] == true and C.IsLearned(ENCH, NEWREC2), "recipe learned after a scan joins the scan cache")
+
+    C_TradeSkillUI = nil
+    GetProfessions, GetProfessionInfo, _G.LibStub = origProfs, origInfo, origLibStub
+end
+
+-- C.UnwrapCooldownStart: shared by the HUD tracker's item-button swipe.
+do
+    local origGetTime = GetTime
+    GetTime = function() return 1000 end
+    local WRAP = 4294967.296
+    fails(math.abs(C.UnwrapCooldownStart(1000 - 3600 + WRAP) - (1000 - 3600)) < 0.001, "wrapped start unwrapped")
+    fails(C.UnwrapCooldownStart(990) == 990, "normal start untouched")
+    fails(C.UnwrapCooldownStart(nil) == nil, "nil start untouched")
+    GetTime = origGetTime
 end
 
 print("OK crafting")

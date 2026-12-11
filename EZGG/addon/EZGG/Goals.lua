@@ -288,6 +288,8 @@ end)
 --   craft = how many you'll make yourself (its reagents are listed too)
 --   short = how many you still have to get
 function G.Shopping()
+    -- No goals, no lines: skip the bag count and the makers() pass over every recipe.
+    if #goals() == 0 then return {} end
     local bags, bank = C.Inventory()
     local pool, lines, byID = {}, {}, {}
     for id, n in pairs(bags) do pool[id] = n end
@@ -1556,6 +1558,10 @@ local function updateItemCooldown(ib)
     if not getCD then return end
     local ok, start, dur, enable = pcall(getCD, ib.itemID)
     if ok and start and dur and dur > 0 and enable ~= 0 then
+        -- Multi-day cooldowns started before the PC booted come back ~49.7 days ahead
+        -- (32-bit wrap): without this the swipe reads "51 days" (Refined Deeprock Salt).
+        local unwrap = FP.Crafting and FP.Crafting.UnwrapCooldownStart
+        if unwrap then start = unwrap(start) end
         ib.cd:SetCooldown(start, dur)
     elseif ib.cd.Clear then
         ib.cd:Clear()
@@ -1586,23 +1592,53 @@ hideItemButtonsDuringDrag = function()
     end
 end
 
-syncItemButtons = function(fadeInCombat)
-    if not (tracker and tracker.rows) then return end
-    if InCombatLockdown and InCombatLockdown() then
-        pendingCombatTracker = true
-        if fadeInCombat then
-            -- Alpha is allowed during combat: fade detached secure buttons invisible when scrolling/collapsing mid-fight.
-            for _, r in ipairs(tracker.rows) do
-                if r.item and r.item:IsShown() then r.item:SetAlpha(0) end
-            end
-        end
-        return
+-- Where a row's quest-item button belongs: itemID, right x and top y (UIParent BOTTOMLEFT
+-- space). nil when the row has no item; nil, true when it has one but is scrolled out of view.
+local function itemButtonSpot(r, visible, sTop, sBot, cRight)
+    local itemID = visible and r.hit and r.hit:IsShown() and r._useItemID
+    local rTop = itemID and r.hit:GetTop()
+    local rH = itemID and (r.hit:GetHeight() or 22) or 0
+    if not (itemID and cRight and rTop and sTop and sBot) then return nil end
+    local yTop = r._useIsSec and (rTop - math.floor((rH - 22) / 2)) or rTop
+    local yBot = yTop - 22
+    if yTop <= sTop + 3 and yBot >= sBot - 3 then
+        return itemID, cRight + (r._useXOff or -2), yTop
     end
+    return nil, true
+end
+
+local function trackerViewport()
     local collapsed = FP.db.tracker and FP.db.tracker.collapsed and true or false
     local visible = tracker:IsShown() and not collapsed and tracker.scroll and tracker.scroll:IsShown()
     local sTop = visible and tracker.scroll:GetTop()
     local sBot = visible and tracker.scroll:GetBottom()
     local cRight = visible and tracker.content and tracker.content:GetRight()
+    return visible, sTop, sBot, cRight
+end
+
+syncItemButtons = function(fadeInCombat)
+    if not (tracker and tracker.rows) then return end
+    if InCombatLockdown and InCombatLockdown() then
+        -- Secure buttons can't be moved, shown or hidden in combat; alpha is allowed.
+        -- fadeInCombat (scrolling/collapsing mid-fight): fade every one. Otherwise (layout,
+        -- tracker hidden) fade each button that is no longer exactly where its row wants it,
+        -- and un-fade one whose row lines up with it again. The rest waits for combat to end.
+        pendingCombatTracker = true
+        local visible, sTop, sBot, cRight = trackerViewport()
+        for _, r in ipairs(tracker.rows) do
+            local ib = r.item
+            if ib and ib:IsShown() then
+                local keep = false
+                if not fadeInCombat then
+                    local itemID, x, y = itemButtonSpot(r, visible, sTop, sBot, cRight)
+                    keep = itemID ~= nil and itemID == ib.itemID and x == ib._spotX and y == ib._spotY
+                end
+                ib:SetAlpha(keep and 1 or 0)
+            end
+        end
+        return
+    end
+    local visible, sTop, sBot, cRight = trackerViewport()
     if visible and (not sTop or not cRight) then
         if C_Timer and C_Timer.After then C_Timer.After(0, syncItemButtons) end
         return
@@ -1613,36 +1649,30 @@ syncItemButtons = function(fadeInCombat)
     for _, r in ipairs(tracker.rows) do
         local ib = r.item
         if ib then
-            local itemID = visible and r.hit and r.hit:IsShown() and r._useItemID
-            local rTop = itemID and r.hit:GetTop()
-            local rH = itemID and (r.hit:GetHeight() or 22) or 0
-            if itemID and cRight and rTop and sTop and sBot then
-                local yTop = r._useIsSec and (rTop - math.floor((rH - 22) / 2)) or rTop
-                local yBot = yTop - 22
-                if yTop <= sTop + 3 and yBot >= sBot - 3 then
-                    ib:SetScale(tScale)
-                    ib:SetFrameLevel(tLevel)
-                    ib:SetAlpha(1)
-                    ib.itemID = itemID
-                    ib:SetAttribute("type", "item")
-                    ib:SetAttribute("item", "item:" .. itemID)
-                    local iconTex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
-                        or (GetItemIcon and GetItemIcon(itemID))
-                        or "Interface\\Icons\\INV_Misc_QuestionMark"
-                    ib.icon:SetTexture(iconTex)
-                    local cnt = (C_Item and C_Item.GetItemCount and tonumber((select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))))
-                        or (GetItemCount and GetItemCount(itemID, false)) or 0
-                    ib.count:SetText(cnt > 1 and tostring(cnt) or "")
-                    local xRight = cRight + (r._useXOff or -2)
-                    ib:ClearAllPoints()
-                    ib:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", xRight, yTop)
-                    ib:Show()
-                    updateItemCooldown(ib)
-                else
-                    ib:Hide()
-                end
+            local itemID, xRight, yTop = itemButtonSpot(r, visible, sTop, sBot, cRight)
+            local offscreen = (itemID == nil) and xRight
+            if itemID then
+                ib:SetScale(tScale)
+                ib:SetFrameLevel(tLevel)
+                ib:SetAlpha(1)
+                ib.itemID = itemID
+                ib:SetAttribute("type", "item")
+                ib:SetAttribute("item", "item:" .. itemID)
+                local iconTex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
+                    or (GetItemIcon and GetItemIcon(itemID))
+                    or "Interface\\Icons\\INV_Misc_QuestionMark"
+                ib.icon:SetTexture(iconTex)
+                local cnt = (C_Item and C_Item.GetItemCount and tonumber((select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))))
+                    or (GetItemCount and GetItemCount(itemID, false)) or 0
+                ib.count:SetText(cnt > 1 and tostring(cnt) or "")
+                ib:ClearAllPoints()
+                ib:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", xRight, yTop)
+                ib._spotX, ib._spotY = xRight, yTop
+                ib:Show()
+                updateItemCooldown(ib)
             else
-                ib.itemID = nil
+                if not offscreen then ib.itemID = nil end
+                ib._spotX, ib._spotY = nil, nil
                 ib:Hide()
             end
         end
@@ -3386,6 +3416,12 @@ end
 
 local function updateTracker(lines)
     local shown = not (FP.db.tracker and FP.db.tracker.hidden)
+    if not shown then
+        -- Hidden by the player: skip building every section.
+        if tracker then tracker:Hide() end
+        applyExternalTrackerHide()
+        return
+    end
     local cdLines, cdKeys, cdMeta = {}, {}, {}
     if FP.Crafting and FP.Crafting.TrackerCooldownLines then cdLines, cdKeys, cdMeta = FP.Crafting.TrackerCooldownLines() end
     local attune, attuneKeys, attuneMeta = {}, {}, {}

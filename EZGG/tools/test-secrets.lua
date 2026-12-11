@@ -94,6 +94,58 @@ S.SetSecretDone("musical_gustjumper", true)
 st = S.State(frog)
 assert(st.done == true and st.doneCount == 3)
 
+-- 6b. "Pick up" steps count as done while their quest is in the log (Smolderweb step 1 used
+--     to stay the active step for the whole quest).
+doneQuests, logQuests, bags = {}, {}, {}
+local web = S.ByKey("smolderweb")
+st = S.State(web)
+assert(st.nextIdx == 1 and not st.steps[1].done, "Smolderweb starts at the pickup step")
+logQuests[4862] = true -- En-Ay-Es-Tee-Why accepted
+st = S.State(web)
+assert(st.steps[1].done == true, "pickup step done once its quest is in the log")
+assert(st.nextIdx == 2 and st.doneCount == 1, "next step is collecting the eggs, got " .. tostring(st.nextIdx))
+assert(st.steps[3].active == true and not st.steps[3].done, "turn-in step shows the quest as active, not done")
+bags[12530] = 15 -- all eggs
+st = S.State(web)
+assert(st.nextIdx == 3 and st.doneCount == 2, "eggs collected -> turn in next")
+logQuests[4862] = nil; doneQuests[4862] = true
+st = S.State(web)
+assert(st.done == true and st.doneCount == 3, "turning in completes Smolderweb")
+-- Weevil: the pickup step's quest is the same one the last step turns in.
+doneQuests, logQuests, bags = {}, {}, {}
+local weevil = S.ByKey("weevil_neevil")
+logQuests[93176] = true
+st = S.State(weevil)
+assert(st.steps[1].done and not st.steps[5].done and st.steps[5].active and st.nextIdx == 2,
+    "Weevil pickup done while My Little Friends is in the log; turn-in step still open")
+-- Non-pickup quest steps (Cozy Sleeping Bag chain) are NOT done just by being in the log.
+local cozy = S.ByKey("cozy_sleeping_bag")
+logQuests[79192] = true
+st = S.State(cozy)
+assert(not st.steps[2].done and st.steps[2].active, "a quest step that isn't a pickup stays active while in the log")
+doneQuests, logQuests, bags = {}, {}, {}
+
+-- 6c. Musical Gustjumper has no completion quest: once its reward item is seen, it stays done
+--     even after learning the pet consumes the item.
+FP.db.secrets.done.musical_gustjumper = nil
+FP.db.secrets.steps.musical_gustjumper = nil
+st = S.State(frog)
+assert(st.done == false, "Gustjumper not done without the frog")
+bags[268109] = 1
+st = S.State(frog)
+assert(st.done == true, "Gustjumper done with the frog in bags")
+bags[268109] = nil -- learned the pet: the item is gone
+st = S.State(frog)
+assert(st.done == true and st.doneCount == 3, "Gustjumper stays done after the frog item is consumed")
+S.SetSecretDone("musical_gustjumper", false)
+st = S.State(frog)
+assert(st.done == false, "Mark not done still resets it")
+-- Secrets with a completion quest don't persist from the item (the quest flag is authoritative).
+bags[12529] = 1
+st = S.State(web)
+assert(st.done == true and not FP.db.secrets.done.smolderweb, "item-based done isn't persisted when a doneQuest exists")
+bags = {}
+
 -- 7. Ta'shkal Hunter radar matches Corrupted Cat Figurine, Lonely Lantern & Ta'shkal in Hyjal!
 _G.C_Map = { GetBestMapForUnit = function() return 2482 end } -- Mount Hyjal
 local figHit = S.MatchSecretObject(nil, "Corrupted Cat Figurine")

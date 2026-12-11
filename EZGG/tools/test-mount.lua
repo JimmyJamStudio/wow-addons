@@ -223,6 +223,7 @@ end
 
 -- 2. Level 40 with a 60% bag mount (Horn of the Brown Wolf): preferEpic=true falls back to 60%!
 bagSlots = { { itemID = 5668, stackCount = 1 } }
+fire("BAG_UPDATE_DELAYED") -- the mount list is cached until bags (or the journal) change
 UI.UpdateMountButton()
 mb = _G.EZGGMountButton
 fails(mb and mb:IsShown(), "Character with 60% bag mount shows Mount button")
@@ -265,6 +266,56 @@ fails(mb:IsShown(), "onlyMounted=true shows DISMOUNT button while mounted")
 local beforeDismount = dismountedCount
 clickMount(mb)
 fails(dismountedCount == beforeDismount + 1, "Clicking Mount button while mounted calls Dismount()")
+FP.db.mountBtn.onlyMounted = false
+isMounted = false
+
+-- 4b. Mount list cache: aura/refresh updates reuse the list; only list-changing events rescan.
+local infoCalls = 0
+local origMountInfo = C_MountJournal.GetMountInfoByID
+C_MountJournal.GetMountInfoByID = function(id) infoCalls = infoCalls + 1; return origMountInfo(id) end
+UI.UpdateMountButton()
+infoCalls = 0
+for _ = 1, 10 do
+    fire("UNIT_AURA", "player")
+    UI.UpdateMountButton()
+end
+fire("COMPANION_UPDATE", nil) -- another player's pet
+fire("PLAYER_REGEN_DISABLED")
+fails(infoCalls == 0, "Aura changes and HUD refreshes reuse the cached mount list (journal calls: " .. infoCalls .. ")")
+journalMounts[3] = { name = "Black Wolf", spellID = 6653, icon = 132267, isUsable = true, isCollected = true, isFav = false }
+fire("NEW_MOUNT_ADDED")
+fails(infoCalls == 3, "NEW_MOUNT_ADDED rescans the journal once, got " .. infoCalls .. " journal calls")
+local cached = UI._CollectMounts()
+local hasBlack = false
+for _, m in ipairs(cached) do if m.id == 3 then hasBlack = true end end
+fails(hasBlack, "Newly learned mount appears in the cached list")
+infoCalls = 0
+fire("BAG_UPDATE_DELAYED")
+UI.UpdateMountButton()
+fails(infoCalls == 0, "Bag updates rescan only bag mounts, not the journal")
+fire("COMPANION_UPDATE", "MOUNT")
+UI.UpdateMountButton()
+fails(infoCalls == 3, "The player's own COMPANION_UPDATE (MOUNT) rescans the journal")
+-- Mounted: the active mount is looked up once per mount-up, not on every aura change.
+journalMounts[3].active = true
+local origInfo2 = C_MountJournal.GetMountInfoByID
+C_MountJournal.GetMountInfoByID = function(id)
+    infoCalls = infoCalls + 1
+    local m = journalMounts[id]
+    if not m then return nil end
+    return m.name, m.spellID, m.icon, m.active or false, m.isUsable, 0, m.isFav, false, nil, false, m.isCollected, id
+end
+isMounted = true
+fire("PLAYER_MOUNT_DISPLAY_CHANGED")
+infoCalls = 0
+for _ = 1, 5 do fire("UNIT_AURA", "player") end
+fails(infoCalls == 0 and mb._activeMountName == "Black Wolf" and mb.icon._tex == 132267,
+    "Active mount is cached while mounted (calls " .. infoCalls .. ", name " .. tostring(mb._activeMountName) .. ")")
+isMounted = false
+fire("PLAYER_MOUNT_DISPLAY_CHANGED")
+C_MountJournal.GetMountInfoByID = origMountInfo
+journalMounts[3] = nil
+fire("NEW_MOUNT_ADDED")
 
 -- 5. Restock Counter layout modes: bar, vertical, grid2, grid3 + HUD styles
 FP.db.counter.layout = "bar"
@@ -610,5 +661,91 @@ fails(UI._SlotAutoSwapEnabled({}, 16787) == false, "Amulet of Draconic Subversio
 fails(UI._SlotAutoSwapEnabled({}, 19141) == true, "Luffa (19141) defaults to auto swap-back after use")
 fails(UI._SlotAutoSwapEnabled({ autoSwapBack = false }, 19141) == false, "Per-slot toggle can switch Luffa to manual swap-back")
 fails(UI._SlotAutoSwapEnabled({ autoSwapBack = true }, 16787) == true, "Per-slot toggle can switch any gear to auto swap-back")
+
+-- 13. Use-effect cache: each bag item is tooltip-scanned at most once per session.
+local tipScans = {}
+_G.C_TooltipInfo.GetBagItem = function(bag, slot)
+    local it = bag == 0 and bagSlots[slot]
+    if not it then return nil end
+    tipScans[it.itemID] = (tipScans[it.itemID] or 0) + 1
+    if it.itemID == 20003 then return { lines = { { leftText = "Gadget" }, { leftText = "Use: Does a thing." } } } end
+    if it.itemID == 20004 then return { lines = {} } end -- item data not loaded yet
+    return { lines = { { leftText = "Plain Helm" }, { leftText = "Armor 50" } } }
+end
+itemMeta[20002] = { name = "Plain Helm", classID = 4, subClassID = 1, equipLoc = "INVTYPE_HEAD", icon = 133071 }
+itemMeta[20003] = { name = "Custom Gadget", classID = 4, subClassID = 0, equipLoc = "INVTYPE_TRINKET", icon = 133072 }
+bagSlots = {
+    { itemID = 20002, stackCount = 1, hyperlink = "|Hitem:20002:|h[Plain Helm]|h" },
+    { itemID = 20003, stackCount = 1, hyperlink = "|Hitem:20003:|h[Custom Gadget]|h" },
+    { itemID = 20004, stackCount = 1, hyperlink = "|Hitem:20004:|h[Unloaded Thing]|h" },
+    { itemID = 13446, stackCount = 5, hyperlink = "|Hitem:13446:|h[Major Healing Potion]|h" },
+}
+for _ = 1, 3 do fire("BAG_UPDATE_DELAYED") end
+UI.UpdatePotionBar()
+fails(tipScans[20002] == 1, "Item without a Use effect is tooltip-scanned once, got " .. tostring(tipScans[20002]))
+fails(tipScans[20003] == 1, "Item with a tooltip Use effect is tooltip-scanned once, got " .. tostring(tipScans[20003]))
+fails((tipScans[20004] or 0) >= 4, "Item whose data hasn't loaded is checked again later, got " .. tostring(tipScans[20004]))
+local gadgetInList = false
+for _, it in ipairs(UI._UsableEquipment({ { id = 20003, isEquip = true, hasUse = true, count = 1 } })) do
+    if it.id == 20003 then gadgetInList = true end
+end
+fails(gadgetInList, "Cached Use-effect item still lists as usable equipment")
+
+-- 14. Cooldown events are debounced into one update; the expiry timer isn't recreated each time.
+local origSchedule = FP.Schedule
+local queued = {}
+FP.Schedule = function(_, key, _, fn) if not queued[key] then queued[key] = fn end end
+local pb1b = _G.EZGGPotionBtn1
+local cdReads = 0
+local cdStart, cdDur = 1000 - 10, 300
+fakeNow = 1000
+_G.GetTime = function() return fakeNow end
+C_Container.GetItemCooldown = function() cdReads = cdReads + 1; return cdStart, cdDur, 1 end
+local setArgs
+pb1b.cd.SetCooldown = function(_, st, du) setArgs = { st, du } end
+for i = 1, 8 do
+    local b = _G["EZGGPotionBtn" .. i]
+    if b then b._itemID, b._count, b._eqSlot = nil, 0, nil end
+end
+pb1b._itemID, pb1b._count, pb1b._eqSlot = 13446, 5, nil
+for _ = 1, 5 do
+    fire("SPELL_UPDATE_COOLDOWN")
+    fire("ACTIONBAR_UPDATE_COOLDOWN")
+    fire("BAG_UPDATE_COOLDOWN")
+end
+fails(cdReads == 0 and queued.potcd, "A burst of cooldown events queues one debounced update")
+local run = queued.potcd
+queued.potcd = nil
+run()
+fails(cdReads == 1 and setArgs and setArgs[1] == 990, "The debounced update reads cooldowns once, got " .. cdReads)
+FP.Schedule = origSchedule
+
+local timersMade, timersCancelled = 0, 0
+local savedTimer = _G.C_Timer
+_G.C_Timer = { NewTimer = function()
+    timersMade = timersMade + 1
+    return { Cancel = function() timersCancelled = timersCancelled + 1 end }
+end, After = function() end }
+for _ = 1, 5 do UI._UpdatePotionCooldowns() end
+fails(timersMade == 1 and timersCancelled == 0, "Expiry timer is created once, not per update (made " .. timersMade .. ")")
+cdStart, cdDur = 1000, 30 -- a sooner expiry needs an earlier timer
+UI._UpdatePotionCooldowns()
+fails(timersMade == 2 and timersCancelled == 1, "A sooner expiry replaces the timer")
+
+-- 15. Wrapped multi-day cooldown start (cooldown begun before the PC booted) is unwrapped.
+local coreNS = {}
+local savedSlash, savedEZGG = _G.SlashCmdList, _G.EZGG
+_G.SlashCmdList = _G.SlashCmdList or {}
+assert(loadfile(dir .. "/Core.lua"))("EZGG", coreNS)
+_G.SlashCmdList, _G.EZGG = savedSlash, savedEZGG
+FP.UnwrapCooldownStart = coreNS.UnwrapCooldownStart
+fails(type(FP.UnwrapCooldownStart) == "function", "Core.lua provides FP.UnwrapCooldownStart")
+cdStart, cdDur = (fakeNow - 3600) + 4294967.296, 3 * 86400
+setArgs = nil
+UI._UpdatePotionCooldowns()
+fails(setArgs and math.abs(setArgs[1] - (fakeNow - 3600)) < 0.01,
+    "Potion bar unwraps a 32-bit-wrapped cooldown start, got " .. tostring(setArgs and setArgs[1]))
+_G.C_Timer = savedTimer
+_G.GetTime = origGetTime
 
 print("OK mount & counter & potions")

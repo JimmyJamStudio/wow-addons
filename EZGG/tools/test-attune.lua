@@ -130,5 +130,30 @@ FP.db.attuneShowUpcoming = true
 fails(#A.VisibleList() == 4, "VisibleList shows all 4 chains when attuneShowUpcoming is enabled")
 FP.db.attuneShowUpcoming = nil
 
+-- Tier 0.5 live step (feeds the Dungeons set tracker): "ready" means not picked up yet.
+FP.db.attune = {}
+faction, level, done, log = "Horde", 60, {}, {}
+local objDone = false
+C_QuestLog.GetQuestObjectives = function() return { { text = "Venom Sample", finished = objDone } } end
+local st = A.ActiveT05Step()
+fails(st and st.phase == "pickup" and st.dest == st.step.where and st.questID == nil,
+    "unaccepted Tier 0.5 step is a pickup at its giver, no guessed class-variant quest ID")
+fails(not A.T05QuestInLog(), "no Tier 0.5 quest in the log")
+log[8916] = true
+st = A.ActiveT05Step()
+fails(st.phase == "objectives" and st.questID == 8916 and st.progress and st.progress:find("Venom Sample", 1, true)
+    and st.dest == st.step.farm, "accepted step: objectives phase, real quest ID, progress, farm zone")
+fails(A.T05QuestInLog(), "Tier 0.5 quest in the log (quest-ID fallback)")
+objDone = true
+st = A.ActiveT05Step()
+fails(st.phase == "turnin" and st.dest == st.step.where, "complete step: turn in at Mokvar")
+-- Quest-log scan path (C_QuestLog.GetInfo)
+C_QuestLog.GetNumQuestLogEntries = function() return 2 end
+C_QuestLog.GetInfo = function(i) return i == 1 and { isHeader = true } or { questID = 8916 } end
+fails(A.T05QuestInLog(), "Tier 0.5 quest found by the quest-log scan")
+C_QuestLog.GetInfo = function(i) return i == 1 and { isHeader = true } or { questID = 4903 } end
+fails(not A.T05QuestInLog(), "non-Tier 0.5 quest isn't counted")
+C_QuestLog.GetNumQuestLogEntries, C_QuestLog.GetInfo = nil, nil
+
 for _, l in ipairs(tLines) do print("TRACKER", l) end
 print("OK")

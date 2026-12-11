@@ -239,7 +239,12 @@ local function buildTargets()
         end
         local qid = info and not info.isHeader and not info.isHidden and info.questID
         if qid and qid > 0 then
-            local done = QL.IsComplete and select(2, pcall(QL.IsComplete, qid))
+            -- pcall's 2nd return is the error message on failure: only a real true counts.
+            local done = false
+            if QL.IsComplete then
+                local okC, isDone = pcall(QL.IsComplete, qid)
+                done = okC and isDone == true
+            end
             if not done then
                 local title = info.title or ("Quest " .. qid)
                 local okObjs, objs = pcall(QL.GetQuestObjectives or function() return {} end, qid)
@@ -1801,7 +1806,9 @@ function QM.RefreshVisible()
     end
 end
 
-function QM.InspectUnit(unit)
+-- batch: queue the full re-sort (QM.RefreshVisible) instead of running it now, so a burst
+-- of NAME_PLATE_UNIT_ADDED doesn't re-probe every visible unit once per new plate.
+function QM.InspectUnit(unit, batch)
     if not cfg().on then return false end
     if unit == "target" then updateTargetBadge() end
     if not isValidMobUnit(unit) then
@@ -1817,14 +1824,16 @@ function QM.InspectUnit(unit)
         return false
     end
     rememberMob(guid, npcID, name, hits, unit)
+    local refresh = batch and function() FP:Schedule("questmarks_rescan", 0.05, QM.RefreshVisible) end
+        or QM.RefreshVisible
     if inInstance() then
         if hits[1] and hits[1].mechanic then
-            QM.RefreshVisible()
+            refresh()
         end
         return true
     end
     -- Re-evaluate visible mobs sorted by distance so closest mobs always get top icons immediately.
-    QM.RefreshVisible()
+    refresh()
     return true
 end
 
@@ -1905,6 +1914,66 @@ function QM.Changed(silentSeed)
         checkProgress(silentSeed)
         cleanupMarks(false)
         QM.RefreshVisible()
+    end)
+end
+
+-- Cheap fingerprint of what buildTargets reads: each visible quest, whether it's complete,
+-- and each objective's type, progress and finished flag. nil = can't tell (rebuild).
+local function buildTargetSignature()
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
+    local okN, n = pcall(QL.GetNumQuestLogEntries)
+    if not okN or type(n) ~= "number" then return nil end
+    local parts = {}
+    for i = 1, n do
+        local okI, info = pcall(QL.GetInfo, i)
+        local qid = okI and type(info) == "table" and not info.isHeader and not info.isHidden and info.questID
+        if qid then
+            local okC, isDone = false, nil
+            if QL.IsComplete then okC, isDone = pcall(QL.IsComplete, qid) end
+            parts[#parts + 1] = qid .. ((okC and isDone == true) and "c" or "")
+            if QL.GetQuestObjectives then
+                local okO, objs = pcall(QL.GetQuestObjectives, qid)
+                if okO and type(objs) == "table" then
+                    for _, o in ipairs(objs) do
+                        parts[#parts + 1] = string.format("%s%s:%s/%s%s", tostring(o.type), tostring(o.text),
+                            tostring(o.numFulfilled), tostring(o.numRequired), o.finished and "f" or "")
+                    end
+                end
+            end
+        end
+    end
+    return table.concat(parts, "|")
+end
+
+local function questTargetSignature()
+    local ok, sig = pcall(buildTargetSignature)
+    return ok and sig or nil
+end
+
+-- Quest-log / bag events: rebuild the target cache only when its quests or objectives
+-- changed. QUEST_LOG_UPDATE fires in bursts and for unrelated reasons (and bags change
+-- constantly while looting), so most of these are no-ops now.
+local lastTargetSig
+local function targetsChanged()
+    local sig = questTargetSignature()
+    if sig == nil or sig ~= lastTargetSig then
+        lastTargetSig = sig
+        dirty = true
+        return true
+    end
+    return false
+end
+
+local function onQuestLogEvent(silentSeed)
+    FP:Schedule("questmarks", 0.2, function()
+        -- Progress only advances when the signature changes, so an unchanged log needs no
+        -- checkProgress pass either (unless it was never seeded).
+        if targetsChanged() or progressSeen == nil then checkProgress(silentSeed) end
+        if dirty then
+            cleanupMarks(false)
+            QM.RefreshVisible()
+        end
     end)
 end
 
@@ -2064,8 +2133,18 @@ FP:On("PLAYER_LOGIN", function()
     QM.Changed(true)
 end)
 
+-- engagedGUIDs only matters for ~3 minutes after a fight, and on this client the combat-log
+-- prune never runs (MIDNIGHT_PROTECTED): drop stale entries whenever combat ends.
+local function pruneEngaged()
+    local cutoff = now() - 180
+    for g, t in pairs(engagedGUIDs) do
+        if type(t) ~= "number" or t < cutoff then engagedGUIDs[g] = nil end
+    end
+end
+
 FP:On("PLAYER_REGEN_ENABLED", function()
     if not appliedMaxRange then QM.ApplyMaxRange(false) end
+    pruneEngaged()
 end)
 
 FP:On("PLAYER_ENTERING_WORLD", function()
@@ -2099,7 +2178,8 @@ end)
 FP:On("NAME_PLATE_UNIT_ADDED", function(_, unit)
     if unit then
         activePlates[unit] = true
-        QM.InspectUnit(unit)
+        -- Inspect only the new plate; a pack pulling in shares one batched full refresh.
+        QM.InspectUnit(unit, true)
     end
 end)
 
@@ -2215,11 +2295,18 @@ FP:On("VIGNETTE_MINIMAP_UPDATED", scanVignettes)
 FP:On("VIGNETTES_UPDATED", scanVignettes)
 
 for _, ev in ipairs({ "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE" }) do
-    FP:On(ev, function() QM.Changed(false) end)
+    FP:On(ev, function() onQuestLogEvent(false) end)
 end
-FP:On("BAG_UPDATE_DELAYED", function() dirty = true end)
-FP:On("QUEST_ACCEPTED", function() QM.Changed(true) end)
-FP:On("UNIT_QUEST_LOG_CHANGED", function() QM.Changed(false) end, "player")
+-- Bags: only peek (don't consume the signature, or the matching QUEST_LOG_UPDATE would skip
+-- its progress alert); a real change runs the normal quest-log path.
+FP:On("BAG_UPDATE_DELAYED", function()
+    FP:Schedule("questmarks_bags", 0.3, function()
+        local sig = questTargetSignature()
+        if sig == nil or sig ~= lastTargetSig then onQuestLogEvent(false) end
+    end)
+end)
+FP:On("QUEST_ACCEPTED", function() onQuestLogEvent(true) end)
+FP:On("UNIT_QUEST_LOG_CHANGED", function() onQuestLogEvent(false) end, "player")
 
 ---------------------------------------------------------------------------
 -- World Map Overlays: Patrol Routes (Un'Goro Devilsaurs + Rexxar)

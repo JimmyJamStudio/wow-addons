@@ -43,6 +43,9 @@ local seenGUID = {}     -- [guid] = best accuracy recorded this session (1 or 2)
 local lootedGUID = {}   -- [guid] = true (prevents double-counting reopened corpses)
 local seenMapMeta = {}  -- [mapID] = true
 local pendingGather = nil -- { target = name, kind = "herb"|"mine"|"open", at = time }
+local PICK_POCKET_SPELL = 921 -- Rogue: Pick Pocket
+local PICK_POCKET_WINDOW = 3  -- seconds from the cast to its loot window
+local pickPocket = nil -- { guid = target GUID or nil, at = GetTime() } of the last Pick Pocket cast
 
 ---------------------------------------------------------------------------
 -- Midnight 12.0 secret-safe helpers
@@ -178,6 +181,7 @@ function C.Reset()
     lootedGUID = {}
     seenMapMeta = {}
     pendingGather = nil
+    pickPocket = nil
 end
 
 ---------------------------------------------------------------------------
@@ -789,6 +793,32 @@ local function recordLoot()
     local touched = false
     local countedThisOpen = {}
 
+    -- Pick-pocketing a living mob opens a loot window with that mob's GUID: it's not a kill
+    -- and its items aren't drops, and the corpse must still count when it's looted later.
+    -- Recognised by a Pick Pocket cast just now, or by the source being your target while it's
+    -- still alive (a non-secret "not dead" answer; corpses are always dead).
+    local nowT = (GetTime and GetTime()) or 0
+    local pp = pickPocket and (nowT - (pickPocket.at or 0)) <= PICK_POCKET_WINDOW and pickPocket or nil
+    local targetGUID
+    if UnitGUID then
+        local okT, g = pcall(UnitGUID, "target")
+        targetGUID = okT and safeString(g) or nil
+    end
+    local targetAlive, targetDead = false, false
+    if targetGUID and UnitIsDead then
+        local okD, dead = pcall(UnitIsDead, "target")
+        if okD and type(dead) == "boolean" and not (issecretvalue and issecretvalue(dead)) then
+            targetAlive, targetDead = (dead == false), (dead == true)
+        end
+    end
+    local function isPickPocket(guid)
+        if guid == targetGUID then
+            if targetDead then return false end -- a corpse, even right after a Pick Pocket try
+            if targetAlive then return true end
+        end
+        return pp and (not pp.guid or pp.guid == guid) and true or false
+    end
+
     -- Also ensure target corpse is captured if GetLootSourceInfo is unavailable
     local fallbackKind, fallbackID, fallbackGUID
     if UnitExists and UnitIsDead and safeBool(select(2, pcall(UnitExists, "target")))
@@ -820,8 +850,20 @@ local function recordLoot()
         if sources then
             for _, src in ipairs(sources) do
                 local guid = safeString(src[1])
-                if guid and not lootedGUID[guid] then
-                    local kind, id = parseGUID(guid)
+                local kind, id = parseGUID(guid)
+                if guid and (kind == "Creature" or kind == "Vehicle") and isPickPocket(guid) then
+                    -- Kept apart from kills/drops; the GUID is not marked looted.
+                    local rec = ensureNPC(id)
+                    if not countedThisOpen[guid] then
+                        rec.picks = (rec.picks or 0) + 1
+                        countedThisOpen[guid] = "pick"
+                    end
+                    if itemID then
+                        rec.pickDrops = rec.pickDrops or {}
+                        rec.pickDrops[itemID] = (rec.pickDrops[itemID] or 0) + 1
+                    end
+                    touched = true
+                elseif guid and not lootedGUID[guid] then
                     if kind == "Creature" or kind == "Vehicle" then
                         local rec = ensureNPC(id)
                         if not countedThisOpen[guid] then
@@ -869,16 +911,27 @@ local function recordLoot()
         end
     end
 
-    for guid in pairs(countedThisOpen) do
-        lootedGUID[guid] = true
+    for guid, how in pairs(countedThisOpen) do
+        if how ~= "pick" then lootedGUID[guid] = true end
     end
     if touched then touchUpdated(db) end
+end
+
+local function notePickPocket(spellID)
+    if spellID ~= PICK_POCKET_SPELL then return end
+    local guid
+    if UnitGUID then
+        local okG, g = pcall(UnitGUID, "target")
+        guid = okG and safeString(g) or nil
+    end
+    pickPocket = { guid = guid, at = (GetTime and GetTime()) or 0 }
 end
 
 local function onSpellSent(_, unit, target, _, spellID)
     if not C.IsEnabled() then return end
     if unit ~= "player" then return end
     spellID = safeNumber(spellID)
+    notePickPocket(spellID)
     local kind = spellID and GATHER_SPELLS[spellID]
     if not kind then return end
     target = safeString(target)
@@ -891,6 +944,7 @@ local function onSpellSucceeded(_, unit, _, spellID)
     if not C.IsEnabled() then return end
     if unit ~= "player" then return end
     spellID = safeNumber(spellID)
+    notePickPocket(spellID)
     local kind = spellID and GATHER_SPELLS[spellID]
     if not kind then return end
     local nowT = (GetTime and GetTime()) or 0

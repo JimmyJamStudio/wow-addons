@@ -145,6 +145,28 @@ Travel.RestoreNormal(false)
 fails(FP.db.travel.wearing == false and equipped[14] == LINK[20005], "PickupInventoryItem fallback restored Trinket 2")
 EquipCursorItem = savedEquipCursor
 
+-- 6b. Normal gear banked while wearing Travel Gear: auto-retry after combat stays quiet after the first warning
+Travel.EquipTravel(false)
+fails(FP.db.travel.wearing == true, "Travel Gear on before banking normal gear")
+local bankedBag = bagSlots[0]
+bagSlots[0] = {}
+local function countMissingMsgs()
+    local n = 0
+    for _, m in ipairs(printed) do if m:find("Normal gear not found in bags", 1, true) then n = n + 1 end end
+    return n
+end
+local before = countMissingMsgs()
+fire("PLAYER_REGEN_ENABLED")
+fire("PLAYER_REGEN_ENABLED")
+fire("PLAYER_REGEN_ENABLED")
+fails(countMissingMsgs() - before == 1, "missing normal gear reported once, not after every fight (got " .. (countMissingMsgs() - before) .. ")")
+fails(FP.db.travel.wearing == true and next(FP.db.travel.savedNormal) ~= nil, "saved normal gear info kept for later")
+Travel.Toggle()
+fails(countMissingMsgs() - before == 2, "an explicit Restore click still reports the missing gear")
+bagSlots[0] = bankedBag
+fire("PLAYER_REGEN_ENABLED")
+fails(FP.db.travel.wearing == false and equipped[10] == LINK[20002], "quiet retry restores once the gear is back in the bags")
+
 -- 7. Already wearing Travel Gear with NO saved normal gear does NOT falsely flip db.wearing = true
 FP.db.travel.savedNormal = {}
 FP.db.travel.normalSlots = {}
@@ -209,8 +231,12 @@ SR.SetIgnored("Wing Clip:1", true)
 fails(SR.Count() == 2, "Ignoring Wing Clip Rank 1 leaves 2 outdated entries, got " .. SR.Count())
 
 -- Upgrade All upgrades BOTH Aimed Shot R4 -> R6 on Bar 1 Slot 1 AND Multi-Shot(Rank 3) -> (Rank 4) in macro!
+local realUpdate, updateCalls = FP.Macros.Update, 0
+FP.Macros.Update = function(...) updateCalls = updateCalls + 1; return realUpdate(...) end
 local nUp = SR.UpgradeAll()
+FP.Macros.Update = realUpdate
 fails(nUp == 2, "UpgradeAll upgraded 2 entries, got " .. nUp)
+fails(updateCalls == 1, "UpgradeAll refreshes the window once, not per slot (got " .. updateCalls .. ")")
 fails(actionBar[1][2] == 20904, "Action slot 1 upgraded to Aimed Shot Rank 6 (20904)")
 fails(actionBar[3][2] == 2974, "Ignored Wing Clip Rank 1 left untouched")
 fails(macroStore[10][3]:find("Multi%-Shot%(Rank 4%)") ~= nil, "Ranked macro upgraded to Multi-Shot(Rank 4)")

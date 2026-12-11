@@ -59,8 +59,8 @@ function hooksecurefunc() end
 local buyback = {}
 function GetNumBuybackItems() return #buyback end
 function GetBuybackItemLink(i) return "|Hitem:" .. buyback[i] .. ":|h" end
-local boughtBack
-function BuybackItem(i) boughtBack = buyback[i] end
+local boughtBack, boughtSlots = nil, {}
+function BuybackItem(i) boughtBack = buyback[i]; boughtSlots[#boughtSlots + 1] = i end
 StaticPopupDialogs = {}
 local popup
 function StaticPopup_Show(name, a, b) popup = { name = name, a = a, b = b }; return popup end
@@ -89,6 +89,24 @@ fails(popup and popup.a == "Black Dragonspawn Eye" and popup.b:find("Dragon's Ey
 fails(printed[#printed]:find("still need"), "chat warning")
 StaticPopupDialogs.EZGG_SOLD_KEPT.OnAccept(nil, 1)
 fails(boughtBack == 1, "buyback")
+
+-- Two kept items sold within one debounce: both are warned about and both offered for buyback.
+popup, boughtSlots = nil, {}
+local nPrinted = #printed
+bags[2], bags[3] = nil, nil
+buyback = { 1, 2, 3 }
+fire("BAG_UPDATE_DELAYED")
+fails(#printed - nPrinted == 2, "a chat warning for each kept item sold")
+fails(popup and popup.name == "EZGG_SOLD_KEPT_MANY" and popup.a:find("Thick Leather", 1, true)
+    and popup.a:find("Dark Leather Tunic", 1, true), "one popup names both sold items")
+fails(type(popup.data) == "table" and #popup.data == 2, "popup carries both item IDs")
+StaticPopupDialogs.EZGG_SOLD_KEPT_MANY.OnAccept(nil, popup.data)
+fails(#boughtSlots == 2 and boughtSlots[1] == 3 and boughtSlots[2] == 2, "buys both back, highest slot first")
+popup = nil
+fire("BAG_UPDATE_DELAYED")
+fails(not popup, "no repeat warning once the baseline is reset")
+bags[2], bags[3] = 26, 1
+fire("MERCHANT_CLOSED")
 
 -- QuestieDB item quest references (quest starter + related quest not in log)
 _G.LibQuestieDB = {

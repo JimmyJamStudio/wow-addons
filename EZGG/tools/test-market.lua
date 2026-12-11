@@ -22,7 +22,8 @@ _G.UnitFactionGroup = function() return "Horde" end
 _G.NUM_BAG_SLOTS = 1
 
 local bags = { [13468] = 8, [14047] = 40 } -- 8 Black Lotus, 40 Runecloth in bags
-_G.C_Item = { GetItemCount = function(id) return bags[id] or 0 end }
+local itemCountCalls = 0
+_G.C_Item = { GetItemCount = function(id) itemCountCalls = itemCountCalls + 1; return bags[id] or 0 end }
 _G.C_Container = {
     GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end,
     GetContainerItemInfo = function(b, s)
@@ -100,6 +101,47 @@ fails(#radar.watchlist == 1 and radar.watchlist[1].id == 13466, "Watchlist inclu
 local p, ts = M.Price(13466)
 fails(p == 9600 and ts == nowT, "M.Price returns live scanned unit buyout")
 
+-- 5b. Analyze results are cached per item until its record changes or the day rolls over,
+--     and Radar counts bags once per update instead of once per item.
+do
+    local a1 = M.Analyze(13466)
+    fails(M.Analyze(13466) == a1, "Analyze result is cached")
+    itemCountCalls = 0
+    local r1 = M.Radar()
+    local r2 = M.Radar("plague")
+    fails(itemCountCalls == 0, "Radar does not call GetItemCount per item, got " .. itemCountCalls)
+    fails(r2.all[1] == a1 and #r2.all == 1, "Radar reuses cached analyses (and search filters them)")
+    fails(r1.sellBags[1] and r1.sellBags[1].id == 13468 and r1.sellBags[1].inBags == 8, "Radar bag counts from one bag scan")
+    M.RecordItemSnapshot(13466, "Plaguebloom", 134218, 1, { 9000 }, 5, 1, nowT)
+    local a2 = M.Analyze(13466)
+    fails(a2 ~= a1 and a2.curMin == 9000, "a new scan of the item invalidates its cached analysis")
+    fails(M.Analyze(13468) == M.Analyze(13468), "other items stay cached")
+    nowT = nowT + DAY
+    fails(M.Analyze(13466) ~= a2, "the cache is recomputed when the day rolls over")
+    nowT = nowT - DAY
+    M.RecordItemSnapshot(13466, "Plaguebloom", 134218, 1, { 9600 }, 15, 2, nowT)
+end
+
+-- 5c. Old prices: a dip seen 40 days ago is not a deal today, and M.Price flags/drops old data.
+do
+    for d = 44, 41, -1 do
+        M.RecordItemSnapshot(7777, "Old Dip", 134400, 1, { 100000 }, 20, 4, nowT - d * DAY)
+    end
+    M.RecordItemSnapshot(7777, "Old Dip", 134400, 1, { 50000 }, 20, 4, nowT - 40 * DAY)
+    local a = M.Analyze(7777)
+    fails(a.stale and a.signal == "STALE", "40-day-old dip is flagged stale, got " .. tostring(a.signal))
+    local r = M.Radar("old dip")
+    fails(#r.deals == 0 and #r.drops == 0 and #r.rises == 0, "stale data never lists as a deal or mover")
+    local p7, t7, stale7 = M.Price(7777)
+    fails(p7 == 50000 and t7 == nowT - 40 * DAY and stale7 == true, "M.Price keeps the price but flags it stale")
+    local pf, _, stalef = M.Price(13468)
+    fails(pf == 630000 and stalef == false, "fresh price is not stale")
+    M.RecordItemSnapshot(7778, "Ancient", 134400, 1, { 70000 }, 1, 1, nowT - 50 * DAY)
+    fails(M.Price(7778) == nil, "a price older than the 45-day history window is ignored")
+    local rdb = M.DB()
+    rdb.items[7777], rdb.items[7778] = nil, nil
+end
+
 -- 6. Full UI + Stock Chart build & render smoke test against REAL Theme.lua!
 local function makeObj(kind, name)
     local o = { _shown = true, _w = 200, _h = 20, _text = "", _scripts = {} }
@@ -167,6 +209,21 @@ assert(loadfile(dir .. "/MarketUI.lua"))("EZGG", FP)
 FP.MarketUI.Show(13466)
 fails(_G.EZGGMarketFrame and _G.EZGGMarketFrame:IsShown(), "MarketUI + Stock Chart builds and opens cleanly")
 
+-- Typing in the search box filters through a short debounce, not once per keystroke.
+do
+    local search = _G.EZGGMarketFrame.search
+    local onText = search and search._scripts and search._scripts.OnTextChanged
+    fails(onText ~= nil, "search box has an OnTextChanged handler")
+    local origSchedule, keys = FP.Schedule, {}
+    FP.Schedule = function(_, key, _, fn) keys[#keys + 1] = key; fails(fn == FP.MarketUI.Update, "debounced call is UI.Update") end
+    search:SetText("lot")
+    onText(search)
+    fails(#keys == 1 and keys[1] == "marketSearch", "search typing is debounced")
+    FP.Schedule = origSchedule
+    search:SetText("")
+    onText(search)
+end
+
 -- 7. Modern C_AuctionHouse (WoW: Forever 1.60.1) full browse scan + docked Scan AH button (does NOT pop hub!)
 _G.EZGGMarketFrame:Hide()
 _G.CanSendAuctionQuery = nil
@@ -181,10 +238,11 @@ local batch1 = {
 local batch2 = {
     { itemKey = { itemID = 13464 }, minPrice = 8500, totalQuantity = 44 },  -- Golden Sansam 85s
 }
+local browseAll = batch1 -- GetBrowseResults() returns every page received so far
 _G.C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return readyFlag end,
     SendBrowseQuery = function() browseSent = browseSent + 1 end,
-    GetBrowseResults = function() return batch1 end,
+    GetBrowseResults = function() return browseAll end,
     HasFullBrowseResults = function() return hasFull end,
     RequestMoreBrowseResults = function() moreRequested = moreRequested + 1 end,
     GetItemKeyInfo = function(k)
@@ -212,11 +270,35 @@ readyFlag = true
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 fails(moreRequested == 1, "Resumes RequestMoreBrowseResults automatically when throttle clears")
 
--- Batch 2 arrives and completes the full scan!
-hasFull = true
+-- Batch 2 arrives through _ADDED and the client ALSO fires _UPDATED (full list re-read):
+-- each page is counted once and "request more" is sent once per page.
+browseAll = { batch1[1], batch2[1] }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch2)
+fails(moreRequested == 2 and M.ScanState().active, "page 2 requests page 3 once")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch2)
+fails(moreRequested == 2, "duplicate page notices don't request more again, got " .. moreRequested)
+fails(M.ScanState().cursor == 2, "duplicate page notices don't count items twice, got " .. tostring(M.ScanState().cursor))
+-- The server reports everything is in: the next notice completes the full scan!
+hasFull = true
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 fails(not M.ScanState().active, "Modern AH full scan completes cleanly on HasFullBrowseResults")
 fails(M.Price(13468) == 420000 and M.Price(13464) == 8500, "Modern AH scan stores Black Lotus (42g) & Golden Sansam (85s)")
+fails(M.GetRecord(13468).vol == 5 and M.GetRecord(13468).cnt == 1 and M.GetRecord(13464).vol == 44,
+    "each listing is counted once in volume")
+
+-- Passive browse capture (no scan running) redraws the Market window through a 0.3s debounce.
+do
+    local origSchedule, origUpdate = FP.Schedule, FP.MarketUI.Update
+    local scheduledKeys, directUpdates = {}, 0
+    FP.Schedule = function(_, key, delay) scheduledKeys[#scheduledKeys + 1] = key .. "@" .. delay end
+    FP.MarketUI.Update = function() directUpdates = directUpdates + 1 end
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch2)
+    fails(directUpdates == 0 and #scheduledKeys == 2 and scheduledKeys[1] == "marketUIUpdate@0.3",
+        "browse capture schedules a debounced Market redraw instead of redrawing per event")
+    FP.Schedule, FP.MarketUI.Update = origSchedule, origUpdate
+end
 fails(dock.scanBtn:GetText() == "Scan AH", "Docked Scan AH button resets to 'Scan AH' after scan finishes")
 
 -- 8. Built-in AH Shopping List: Crafting Queue mats + Custom items + 1-click AH Search & Qty Prefill + Auto-Checkoff!

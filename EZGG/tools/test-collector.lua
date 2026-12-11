@@ -234,6 +234,7 @@ fire("PLAYER_TARGET_CHANGED")
 assert(db.npcs[7200].s and #db.npcs[7200].s[1448] == 1 and db.npcs[7200].s[1448][1][3] == 1)
 curX, curY = 0.7500, 0.7500
 curLoot = { { link = "|cffffffff|Hitem:11511::::::::60:::::::|h[Cenarion Beacon]|h|r", src = "Creature-0-1-1-1-7200-000002" } }
+curUnits.target.dead = true -- killed, then looted
 fire("LOOT_READY")
 assert(#db.npcs[7200].s[1448] == 1, "looting a mob already captured alive must NOT smear its kited corpse spot")
 assert(db.npcs[7200].kills == 1 and db.npcs[7200].drops[11511] == 1)
@@ -243,6 +244,32 @@ curX, curY = 0.3550, 0.5350 -- within 2.5% of 7100's tier-3 corpse at (34.8, 53.
 curUnits.target = { guid = "Creature-0-1-1-1-7100-000100", name = "Deadwood Mob", level = 55, combat = false }
 fire("PLAYER_TARGET_CHANGED")
 assert(#db.npcs[7100].s[1448] == 1 and db.npcs[7100].s[1448][1][3] == 1, "alive idle spawn must upgrade & replace nearby tier-3 corpse spot")
+
+-- 7d. Pick Pocket: loot from a living mob is not a kill/drop, and its corpse still counts later.
+curUnits.target = { guid = "Creature-0-1-1-1-7300-000001", name = "Shadowforge Ambusher", level = 52, combat = false }
+fire("PLAYER_TARGET_CHANGED")
+fire("UNIT_SPELLCAST_SENT", "player", "Shadowforge Ambusher", nil, 921)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", nil, 921)
+curLoot = { { link = "|cffffffff|Hitem:5432::::::::60:::::::|h[Hickory Shortbow]|h|r", src = "Creature-0-1-1-1-7300-000001" } }
+fire("LOOT_READY")
+assert(db.npcs[7300].kills == nil, "pick-pocketing must not count a kill")
+assert(db.npcs[7300].drops == nil, "pick-pocketed items must not be recorded as drops")
+assert(db.npcs[7300].picks == 1 and db.npcs[7300].pickDrops[5432] == 1, "pick-pocket loot kept in its own fields")
+fakeGetTime = fakeGetTime + 30
+curUnits.target.dead = true
+curLoot = { { link = "|cffffffff|Hitem:11511::::::::60:::::::|h[Cenarion Beacon]|h|r", src = "Creature-0-1-1-1-7300-000001" } }
+fire("LOOT_READY")
+assert(db.npcs[7300].kills == 1 and db.npcs[7300].drops[11511] == 1,
+    "the corpse of a pick-pocketed mob is still counted when looted")
+fire("LOOT_READY")
+assert(db.npcs[7300].kills == 1, "reopened corpse after a pick-pocket still not double-counted")
+
+-- 7e. No cast event seen: loot whose source is your living target is still treated as a pick-pocket.
+curUnits.target = { guid = "Creature-0-1-1-1-7300-000002", name = "Shadowforge Ambusher", level = 52 }
+curLoot = { { link = "|cffffffff|Hitem:5432::::::::60:::::::|h[Hickory Shortbow]|h|r", src = "Creature-0-1-1-1-7300-000002" } }
+fire("LOOT_READY")
+assert(db.npcs[7300].kills == 1 and db.npcs[7300].picks == 2 and db.npcs[7300].pickDrops[5432] == 2,
+    "loot from a living target is a pick-pocket")
 
 -- 8. Gather spellcast capture
 fire("UNIT_SPELLCAST_SENT", "player", "Dreamfoil", nil, 2366)

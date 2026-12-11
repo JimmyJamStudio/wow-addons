@@ -819,15 +819,37 @@ local function snapshot()
     for id, r in pairs(K.All()) do before[id] = { n = counts[id] or 0, reasons = r } end
 end
 
+-- data: one itemID, or a list of them when several kept items went in one sale.
+local function buyBack(data)
+    local ids = type(data) == "table" and data or { data }
+    local slots, missing = {}, false
+    for _, id in ipairs(ids) do
+        local i = id and buybackIndex(id)
+        if i then slots[#slots + 1] = i else missing = true end
+    end
+    -- Highest slot first, so buying one back doesn't shift the slots still to buy.
+    table.sort(slots, function(a, b) return a > b end)
+    for _, i in ipairs(slots) do
+        if BuybackItem then BuybackItem(i) end
+    end
+    if missing or not BuybackItem then
+        FP:Print(#ids > 1 and "Some of them are no longer on the buyback tab." or "It's no longer on the buyback tab.")
+    end
+end
+
 if StaticPopupDialogs then
     StaticPopupDialogs.EZGG_SOLD_KEPT = {
         text = "You sold %s.\n\n%s\n\nBuy it back?",
         button1 = "Buy back",
         button2 = "No",
-        OnAccept = function(_, data)
-            local i = data and buybackIndex(data)
-            if i and BuybackItem then BuybackItem(i) else FP:Print("It's no longer on the buyback tab.") end
-        end,
+        OnAccept = function(_, data) buyBack(data) end,
+        timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs.EZGG_SOLD_KEPT_MANY = {
+        text = "You sold %s.\n\n%s\n\nBuy them back?",
+        button1 = "Buy back",
+        button2 = "No",
+        OnAccept = function(_, data) buyBack(data) end,
         timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true, preferredIndex = 3,
     }
 end
@@ -836,6 +858,8 @@ local function checkSold()
     if not atMerchant or not cfg().warn then return end
     local counts = bagCounts()
     local _, bank = FP.Crafting.Inventory()
+    -- Every kept item sold since the last check (several can go within one debounce).
+    local sold = {}
     for id, was in pairs(before) do
         local isLocked = K.IsLocked(id) ~= nil
         if isLocked or cfg().on then
@@ -847,14 +871,29 @@ local function checkSold()
                 local name = FP.Items.Name(id) or ("item " .. id)
                 local why = {}
                 for _, r in ipairs(was.reasons) do why[#why + 1] = r.text end
+                sold[#sold + 1] = { id = id, name = name, why = why }
                 FP:Print(string.format("|cffff6020You sold %s, %s|r (%s). It's on the vendor's buyback tab.",
                     name, isLocked and "which is locked" or "which you still need", table.concat(why, "; ")))
-                if FP.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING) end
-                if StaticPopup_Show then
-                    local dlg = StaticPopup_Show("EZGG_SOLD_KEPT", name, table.concat(why, "\n"))
-                    if dlg then dlg.data = id end
+            end
+        end
+    end
+    if #sold > 0 then
+        if FP.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING) end
+        if StaticPopup_Show then
+            local dlg
+            if #sold == 1 then
+                dlg = StaticPopup_Show("EZGG_SOLD_KEPT", sold[1].name, table.concat(sold[1].why, "\n"))
+                if dlg then dlg.data = sold[1].id end
+            else
+                table.sort(sold, function(a, b) return tostring(a.name) < tostring(b.name) end)
+                local names, lines, ids = {}, {}, {}
+                for _, s in ipairs(sold) do
+                    names[#names + 1] = s.name
+                    lines[#lines + 1] = s.name .. ": " .. table.concat(s.why, "; ")
+                    ids[#ids + 1] = s.id
                 end
-                break
+                dlg = StaticPopup_Show("EZGG_SOLD_KEPT_MANY", table.concat(names, ", "), table.concat(lines, "\n"))
+                if dlg then dlg.data = ids end
             end
         end
     end

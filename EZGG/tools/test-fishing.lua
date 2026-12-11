@@ -2,12 +2,16 @@
 -- camera drag guard, combat-safe override cleanup, and pole swap) with stubbed WoW APIs.
 --   luajit tools/test-fishing.lua addon/EZGG
 local dir = (arg[1] or "addon/EZGG") .. "/"
-local FP = { db = {} }
-local handlers = {}
-function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn); return true end
+local FP, handlers
 local printed = {}
-function FP:Print(m) printed[#printed + 1] = m end
-function FP:Schedule(_, _, fn) fn() end
+local function newFP(db)
+    FP = { db = db or {} }
+    handlers = {}
+    function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn); return true end
+    function FP:Print(m) printed[#printed + 1] = m end
+    function FP:Schedule(_, _, fn) fn() end
+end
+newFP()
 local function fire(ev, ...) for _, fn in ipairs(handlers[ev] or {}) do fn(ev, ...) end end
 local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
 
@@ -87,6 +91,11 @@ function EquipItemByName(id, slot)
             if bags[b][s] == id then
                 equipped[slot] = id
                 bags[b][s] = old
+                -- Fishing poles are two-handed: the off hand goes to the bags
+                if slot == 16 and (id == 19022 or id == 6256) and equipped[17] then
+                    table.insert(bags[1], equipped[17])
+                    equipped[17] = nil
+                end
                 return
             end
         end
@@ -188,7 +197,7 @@ fire("PLAYER_LOGIN")
 local castBtn = namedFrames["EZGGFishCastBtn"]
 fails(castBtn ~= nil, "EZGGFishCastBtn created")
 fails(castBtn:GetAttribute("useOnKeyDown") == true, "castBtn uses key-down so Bindings.xml & SetOverrideBindingClick fire")
-fails(stateDrivers["EZGGFishKeyReelOwner"] and stateDrivers["EZGGFishKeyReelOwner"].cond == "[combat] 1; 0", "keyReelOwner has combat-safe state driver")
+fails(stateDrivers["EZGGFishKeyOwner"] and stateDrivers["EZGGFishKeyOwner"].cond == "[combat] 1; 0", "keyOwner has combat-safe state driver")
 fails(stateDrivers["EZGGFishDblClickOwner"] and stateDrivers["EZGGFishDblClickOwner"].cond == "[combat] 1; 0", "dblClickOwner has combat-safe state driver")
 
 -- 4. TogglePole equips best pole, remembers combat weapons, enables bobber Soft-Interact
@@ -197,6 +206,11 @@ fails(F.TogglePole(), "TogglePole ON succeeds")
 fails(F.IsFishingPoleEquipped() and equipped[16] == 19022, "equipped Nat Pagle pole")
 fails(FP.db.fishing.savedMH == 19019 and FP.db.fishing.savedOH == 17182, "remembered combat MH & OH")
 fails(cvars.SoftTargetInteract == "3" and cvars.SoftTargetIconGameObject == "1", "enabled bobber Soft-Interact CVars")
+local sv = FP.db.fishing.savedCVars
+fails(sv and sv.SoftTargetInteract == "0" and sv.SoftTargetInteractArc == "0" and sv.SoftTargetInteractRange == "15"
+    and sv.SoftTargetIconGameObject == "0", "remembered the player's original Soft-Interact CVars in FP.db")
+F.EnsureBobberSoftInteract()
+fails(FP.db.fishing.savedCVars.SoftTargetInteract == "0", "a 2nd Ensure doesn't overwrite the remembered originals")
 
 -- 5. SyncCastButton auto-lure macro vs Fishing spell
 F.SyncCastButton()
@@ -215,17 +229,57 @@ FP.db.fishing.autoLure = true
 weaponEnchant = true
 F.SyncCastButton()
 
--- 6. True 1-Button Cast & Reel lifecycle on MB4
+-- 6. True 1-Button Cast & Reel lifecycle on MB4 (EZGG's key = override binding, never a permanent bind)
+local KO = "EZGGFishKeyOwner"
+local function isCastOverride(key)
+    local o = overrides[KO] and overrides[KO][key]
+    return o and o.clickBtn == "EZGGFishCastBtn" and o.clickMouse == "LeftButton"
+end
+local function isReelOverride(key)
+    local o = overrides[KO] and overrides[KO][key]
+    return o and o.cmd == "INTERACTTARGET"
+end
+bindings.BUTTON4 = "CAMERAZOOMIN" -- whatever the key normally does must survive
 fails(F.SetKeybind("BUTTON4"), "bound Fishing to BUTTON4")
-fails(F.GetBoundKeys() == "BUTTON4" and savedBindingsCount == 1, "saved BUTTON4 binding")
+fails(F.GetBoundKeys() == "BUTTON4" and F.GetFishKey() == "BUTTON4" and FP.db.fishing.fishKey == "BUTTON4",
+    "fish key stored per character in FP.db")
+fails(savedBindingsCount == 0 and bindings.BUTTON4 == "CAMERAZOOMIN", "no permanent SetBinding/SaveBindings: BUTTON4's normal binding untouched")
+fails(isCastOverride("BUTTON4"), "pole equipped: BUTTON4 priority-overridden to click EZGGFishCastBtn")
 fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620)
 fails(F.IsChanneling(), "channeling flag active")
-fails(overrides["EZGGFishKeyReelOwner"] and overrides["EZGGFishKeyReelOwner"]["BUTTON4"]
-    and overrides["EZGGFishKeyReelOwner"]["BUTTON4"].cmd == "INTERACTTARGET",
-    "BUTTON4 dynamically overridden to INTERACTTARGET while bobbing")
+fails(isReelOverride("BUTTON4"), "BUTTON4 dynamically overridden to INTERACTTARGET while bobbing")
 fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 fails(not F.IsChanneling(), "channeling flag cleared on stop")
-fails(overrides["EZGGFishKeyReelOwner"]["BUTTON4"] == nil, "BUTTON4 override cleared back to Cast on stop")
+fails(isCastOverride("BUTTON4"), "BUTTON4 override back to Cast on stop")
+
+-- 6b. Combat: the [combat] state driver clears the overrides; leaving combat re-applies them
+inCombat = true
+overrides[KO] = {} -- what the secure _onstate-combat ClearBindings() does
+fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620)
+fails(overrides[KO].BUTTON4 == nil, "no protected override calls while in combat")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(isReelOverride("BUTTON4"), "still bobbing after combat: reel override re-applied")
+fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+inCombat = true
+overrides[KO] = {}
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(isCastOverride("BUTTON4"), "idle after combat: cast override re-applied")
+
+-- 6c. A Blizzard Key Bindings (Bindings.xml) key stays a normal binding and still reels in
+bindings.BUTTON5 = "CLICK EZGGFishCastBtn:LeftButton"
+fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620)
+fails(isReelOverride("BUTTON4") and isReelOverride("BUTTON5"), "both EZGG's key and the user's Bindings.xml key reel while bobbing")
+fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+fails(bindings.BUTTON5 == "CLICK EZGGFishCastBtn:LeftButton" and overrides[KO].BUTTON5 == nil,
+    "user's Bindings.xml key is left as a permanent binding (no cast override needed)")
+local cleared = F.SetKeybind(nil)
+fails(cleared and F.GetFishKey() == nil and overrides[KO].BUTTON4 == nil, "clearing EZGG's key drops its override")
+fails(bindings.BUTTON5 == "CLICK EZGGFishCastBtn:LeftButton" and F.GetBoundKeys() == "BUTTON5",
+    "clearing EZGG's key never touches the user's own binding")
+bindings.BUTTON5 = nil
+F.SetKeybind("BUTTON4")
 
 -- 7. Double Right-Click anywhere on water + camera drag guard
 -- 7a. Held camera drag (>0.25s) must NOT arm BUTTON2
@@ -254,8 +308,16 @@ fails(overrides["EZGGFishDblClickOwner"]["BUTTON2"]
     and overrides["EZGGFishDblClickOwner"]["BUTTON2"].clickBtn == "EZGGFishCastBtn",
     "idle double-right-click arms BUTTON2 -> EZGGFishCastBtn")
 -- PostClick (2nd click firing castBtn) clears override immediately
+nowTime = 205.20
 castBtn.scripts.PostClick(castBtn)
 fails(overrides["EZGGFishDblClickOwner"]["BUTTON2"] == nil, "PostClick clears BUTTON2 override immediately")
+-- ...and the 2nd click's own mouse-up must NOT re-arm another window (a 3rd press would recast)
+nowTime = 205.27
+fails(F.HandleWorldMouseUp("RightButton"), "2nd click's mouse-up is swallowed")
+fails(overrides["EZGGFishDblClickOwner"]["BUTTON2"] == nil, "2nd click's mouse-up does not re-arm BUTTON2")
+local seqTimers = #pendingTimers
+flushTimers()
+fails(seqTimers <= 1, "no fresh double-click window was started by the 2nd mouse-up")
 
 -- 7d. Quick right-click tap while bobbing arms BUTTON2 -> INTERACTTARGET, and expires after 0.38s
 fire("UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620)
@@ -283,20 +345,123 @@ fails(not F.HandleWorldMouseUp("RightButton"), "blocked while mouselooking")
 mouselooking = false
 
 -- 8. TogglePole OFF restores combat weapons and disables double-click when pole unequipped
+cvars.SoftTargetIconGameObject = "1" -- (already ours)
 fails(F.TogglePole(), "TogglePole OFF succeeds")
 fails(equipped[16] == 19019, "restored combat MH weapon")
 fails(not F.IsFishingPoleEquipped(), "pole no longer equipped")
+fails(FP.db.fishing.savedMH == nil and FP.db.fishing.savedOH == nil, "re-equipped weapons are forgotten")
 nowTime = 220.0
 fails(not F.HandleWorldMouseUp("RightButton"), "double-right-click inactive without Fishing Pole equipped")
+fails(overrides[KO].BUTTON4 == nil, "pole unequipped: EZGG's fish key override is gone (key does its normal thing)")
+fails(F.GetFishKey() == "BUTTON4", "fish key remembered for the next time a pole is equipped")
+fails(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractArc == "0" and cvars.SoftTargetInteractRange == "15"
+    and cvars.SoftTargetIconGameObject == "0", "pole off: original Soft-Interact CVars restored")
+fails(FP.db.fishing.savedCVars == nil, "restored CVars are no longer remembered")
 
--- 9. Key capture button never leaves OnKeyDown/EnableKeyboard active at rest
+-- 8b. Fast Interact (Tweaks) set SoftTargetInteract/Arc while fishing: its values win
+assert(loadfile(dir .. "Tweaks.lua"))("EZGG", FP)
+fails(F.TogglePole(), "TogglePole ON again")
+fails(isCastOverride("BUTTON4"), "pole re-equipped: fish key override back")
+FP.Tweaks.EnableFastSkinning()
+fails(FP.db.fishing.savedCVars.SoftTargetInteract == nil and FP.db.fishing.savedCVars.SoftTargetInteractArc == nil,
+    "Fast Interact makes Fishing forget its saved Interact/Arc originals")
+F.TogglePole()
+fails(cvars.SoftTargetInteract == "3" and cvars.SoftTargetInteractArc == "2", "Fast Interact values are NOT restored over")
+fails(cvars.SoftTargetInteractRange == "15" and cvars.SoftTargetIconGameObject == "0", "other fishing CVars still restored")
+
+-- 8c. A CVar the player changed by hand while fishing isn't clobbered on restore
+cvars.SoftTargetInteract, cvars.SoftTargetInteractArc = "0", "0"
+F.TogglePole()
+cvars.SoftTargetIconGameObject = "1"; cvars.SoftTargetInteractRange = "50" -- player tweaked range by hand
+F.TogglePole()
+fails(cvars.SoftTargetInteractRange == "50", "hand-changed range kept")
+fails(cvars.SoftTargetInteract == "0", "untouched-since CVars restored")
+
+-- 8d. Reload mid-fishing keeps the originals (they live in FP.db), restored when the pole comes off later
+F.TogglePole()
+fails(FP.db.fishing.savedCVars and FP.db.fishing.savedCVars.SoftTargetInteract == "0", "originals persisted in FP.db")
+local persisted = FP.db
+newFP(persisted)
+assert(loadfile(dir .. "Fishing.lua"))("EZGG", FP)
+F = FP.Fishing
+fire("PLAYER_LOGIN")
+fails(cvars.SoftTargetInteract == "3", "after reload with pole on, bobber CVars stay on")
+equipped[16] = 19019 -- pole swapped off by hand
+fire("PLAYER_EQUIPMENT_CHANGED")
+fails(cvars.SoftTargetInteract == "0" and FP.db.fishing.savedCVars == nil, "after reload, unequipping the pole restores the originals")
+castBtn = namedFrames["EZGGFishCastBtn"]
+
+-- 8e. Swap-back: a weapon that isn't in the bags (banked) stays remembered
+for b = 0, NUM_BAG_SLOTS do for s2 = 1, #bags[b] do if bags[b][s2] == 19022 then bags[b][s2] = 0 end end end
+bags[0][1] = 19022 -- pole in bag 0 slot 1
+equipped[16], equipped[17] = 19019, 17182
+F.TogglePole() -- ON: saved MH 19019, OH 17182
+fails(FP.db.fishing.savedMH == 19019 and FP.db.fishing.savedOH == 17182, "pole ON saves current weapons")
+for b = 0, NUM_BAG_SLOTS do for s2 = 1, #bags[b] do if bags[b][s2] == 19019 then bags[b][s2] = 0 end end end -- MH banked
+F.TogglePole() -- OFF: MH missing, OH back
+fails(FP.db.fishing.savedMH == 19019, "missing main hand stays remembered (not lost)")
+fails(FP.db.fishing.savedOH == nil and equipped[17] == 17182, "found off hand re-equipped and forgotten")
+fails(printed[#printed]:find("Not in bags", 1, true), "tells the player which weapon wasn't in the bags")
+-- Equipping the pole with an empty main hand overwrites the stale saved weapon with "nothing"
+equipped[16], equipped[17] = nil, nil
+bags[1] = { 6256 }
+FP.db.fishing.savedOH = 17182 -- stale off hand from an older session too
+F.TogglePole()
+fails(equipped[16] == 19022 or equipped[16] == 6256, "pole equipped")
+fails(FP.db.fishing.savedMH == nil and FP.db.fishing.savedOH == nil, "stale saved weapons overwritten by current (empty) slots")
+
+-- 9. Key capture button never leaves OnKeyDown/EnableKeyboard/mouse wheel active at rest
 local capBtn = makeFrame("Button", "TestFishKeyCap")
 F.AttachKeyCapture(capBtn)
 fails(capBtn.kbd == false and capBtn.scripts.OnKeyDown == nil, "OnKeyDown NOT set at build time (WASD safe)")
+fails(capBtn.wheel == false, "mouse wheel NOT grabbed at rest (Tweaks list still scrolls)")
 capBtn.scripts.OnClick(capBtn, "LeftButton")
-fails(capBtn.kbd == true and capBtn.scripts.OnKeyDown ~= nil, "OnKeyDown enabled during capture")
+fails(capBtn.kbd == true and capBtn.scripts.OnKeyDown ~= nil and capBtn.wheel == true, "keyboard & wheel enabled during capture")
 capBtn.scripts.OnClick(capBtn, "Button5")
-fails(capBtn.kbd == false and capBtn.scripts.OnKeyDown == nil, "OnKeyDown cleared after MB5 capture")
+fails(capBtn.kbd == false and capBtn.scripts.OnKeyDown == nil and capBtn.wheel == false, "keyboard & wheel released after MB5 capture")
 fails(F.GetBoundKeys() == "BUTTON5", "captured MB5 as BUTTON5")
+capBtn.scripts.OnClick(capBtn, "LeftButton")
+capBtn.scripts.OnMouseWheel(capBtn, 1)
+fails(F.GetFishKey() == "MOUSEWHEELUP" and capBtn.wheel == false, "wheel capture works, then wheel released")
+capBtn.scripts.OnClick(capBtn, "LeftButton")
+capBtn.scripts.OnHide(capBtn)
+fails(capBtn.wheel == false and capBtn.kbd == false, "hiding mid-capture releases wheel & keyboard")
 
-print("PASS: Fishing.lua (1-button cast & reel, auto-lure, double right-click, drag guard, pole swap)")
+-- 10. Migration of a 0.3.8 permanent binding (SetBinding + SaveBindings, never recorded in FP.db)
+local function migrateWith(db, binds)
+    for k in pairs(bindings) do bindings[k] = nil end
+    for k, v in pairs(binds) do bindings[k] = v end
+    savedBindingsCount = 0
+    newFP(db)
+    assert(loadfile(dir .. "Fishing.lua"))("EZGG", FP)
+    F = FP.Fishing
+    fire("PLAYER_LOGIN")
+    return F
+end
+local CMD = "CLICK EZGGFishCastBtn:LeftButton"
+equipped[16] = 19022
+migrateWith({ fishing = { doubleClick = true, autoLure = true } }, { MOUSEWHEELUP = CMD, W = "MOVEFORWARD" })
+fails(bindings.MOUSEWHEELUP == nil and savedBindingsCount == 1, "0.3.8 permanent MOUSEWHEELUP fish bind removed & saved")
+fails(bindings.W == "MOVEFORWARD", "nothing else touched")
+fails(FP.db.fishing.fishKey == "MOUSEWHEELUP" and FP.db.fishing.bindMigrated, "moved into the per-character override key")
+fails(isCastOverride("MOUSEWHEELUP"), "migrated key works as an override while the pole is equipped")
+-- runs only once: a binding the player later makes in Key Bindings stays a normal binding
+bindings.BUTTON5 = CMD
+fire("PLAYER_LOGIN")
+fails(bindings.BUTTON5 == CMD and savedBindingsCount == 1, "migration never runs twice")
+-- two permanent keys = at least one hand-made: leave both alone
+migrateWith({ fishing = {} }, { BUTTON4 = CMD, BUTTON5 = CMD })
+fails(bindings.BUTTON4 == CMD and bindings.BUTTON5 == CMD and savedBindingsCount == 0 and F.GetFishKey() == nil,
+    "two permanent keys are left as normal bindings")
+-- a character that never ran 0.3.8 (no fishing table yet) never migrates
+migrateWith({}, { BUTTON4 = CMD })
+fails(bindings.BUTTON4 == CMD and savedBindingsCount == 0 and F.GetFishKey() == nil, "fresh character: Bindings.xml key untouched")
+-- login in combat: deferred until combat ends
+inCombat = true
+migrateWith({ fishing = {} }, { BUTTON3 = CMD })
+fails(bindings.BUTTON3 == CMD, "no SetBinding in combat")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(bindings.BUTTON3 == nil and F.GetFishKey() == "BUTTON3", "migration completes after combat")
+
+print("PASS: Fishing.lua (1-button cast & reel, override keys + migration, CVar restore, auto-lure, double right-click, drag guard, pole swap)")

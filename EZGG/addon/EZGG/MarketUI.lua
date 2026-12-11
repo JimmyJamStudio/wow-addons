@@ -367,7 +367,12 @@ local function buildWindow()
         searchQuery = self:GetText() or ""
         dropsShown = 10
         risesShown = 10
-        UI.Update()
+        -- Typing fires once per key: filter shortly after (the latest text is read when it runs).
+        if FP.Schedule then
+            FP:Schedule("marketSearch", 0.15, UI.Update)
+        else
+            UI.Update()
+        end
     end)
 
     local tabDefs = {
@@ -764,7 +769,9 @@ function UI.Update()
         r.sub:SetText(subStr)
         r.price:SetText(Mk.FormatGold(a.curMin, true))
 
-        if a.days >= 2 and a.pctVsAvg <= -15 then
+        if a.stale then
+            r.badge:SetText("|cff646c7aold price|r")
+        elseif a.days >= 2 and a.pctVsAvg <= -15 then
             r.badge:SetText(string.format("|cff33f29e%d%% DROP|r", a.pctVsAvg))
         elseif a.days >= 2 and a.pctVsAvg >= 15 then
             r.badge:SetText(string.format("|cffffd240+%d%% RISE|r", a.pctVsAvg))
@@ -950,6 +957,8 @@ function UI.Update()
         win.hdr.signalBadge:SetText("|cff6bb0ffLOW SUPPLY|r")
     elseif sel.signal == "NEW" then
         win.hdr.signalBadge:SetText("|cff8a909eBASELINE (1d)|r")
+    elseif sel.signal == "STALE" then
+        win.hdr.signalBadge:SetText("|cff8a909eOLD PRICE (rescan)|r")
     else
         win.hdr.signalBadge:SetText(string.format("|cff9aa4b4FAIR (%s%d%%)|r", sel.pctVsAvg >= 0 and "+" or "", sel.pctVsAvg))
     end
@@ -1271,6 +1280,9 @@ function UI.UpdateShopping()
                 or "|cff6bb0ffCrafting Queue|r · Click to buy"
         else
             tag = "|cff9aa4b4Custom|r · Click to buy"
+        end
+        if not item.done and (item.bought or 0) > 0 then
+            tag = tag .. string.format(" · |cff33f29e%d in mail|r", item.bought)
         end
         r.sub:SetText(tag)
 

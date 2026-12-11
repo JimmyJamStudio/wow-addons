@@ -33,14 +33,22 @@ local function cfg()
     return FP.db.waypoint
 end
 
--- Normalize coordinates: accepts either 0..100 (e.g. 47.5, 74.5) or 0..1 (e.g. 0.475, 0.745).
-local function normCoord(v)
-    v = tonumber(v)
-    if not v then return nil end
-    if v > 1.0001 then v = v / 100.0 end
-    if v < 0 then v = 0 elseif v > 1 then v = 1 end
+-- Normalize a coordinate PAIR: accepts either 0..100 (e.g. 47.5, 74.5) or 0..1 (e.g. 0.475, 0.745).
+-- The scale is decided once for both values: if either is > 1 the pair is 0..100, so
+-- `/way 0.8 45.0` means (0.8%, 45%) rather than (80%, 45%).
+local function clamp01(v)
+    if v < 0 then return 0 elseif v > 1 then return 1 end
     return v
 end
+local function normCoords(x, y)
+    x, y = tonumber(x), tonumber(y)
+    if not (x and y) then return nil, nil end
+    if x > 1.0001 or y > 1.0001 then
+        x, y = x / 100.0, y / 100.0
+    end
+    return clamp01(x), clamp01(y)
+end
+W.NormCoords = normCoords
 
 -- Normalize angle to [-PI, PI]
 local function wrapAngle(a)
@@ -71,11 +79,21 @@ local function safeNum(v)
     return v
 end
 
+-- One reusable input vector for GetWorldPosFromMapPos (read synchronously by the API), so the
+-- 30Hz arrow tick doesn't allocate a fresh Vector2D per call.
+local scratchVec
+local function mapVec(x, y)
+    if not scratchVec then
+        scratchVec = CreateVector2D and CreateVector2D(x, y) or { GetXY = function(s) return s.x, s.y end }
+    end
+    scratchVec.x, scratchVec.y = x, y
+    return scratchVec
+end
+
 -- Convert (mapID, x[0..1], y[0..1]) into WoW world yards (instanceID, worldX_north, worldY_west).
 local function toWorldPos(mapID, x, y)
     if not (mapID and x and y and C_Map and C_Map.GetWorldPosFromMapPos) then return nil end
-    local vec = CreateVector2D and CreateVector2D(x, y) or { x = x, y = y, GetXY = function(s) return s.x, s.y end }
-    local ok, instID, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, vec)
+    local ok, instID, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, mapVec(x, y))
     if not (ok and instID and pos) then return nil end
     instID = safeNum(instID)
     if not instID then return nil end
@@ -117,15 +135,29 @@ local function playerMapPos()
     return mapID, nil, nil
 end
 
--- Compute (distYards, bearingRadCCWFromNorth, sameContinent) from player to waypoint `wp`.
-function W.ComputeVector(wp)
-    if not wp then return nil, nil, false end
+-- A waypoint's map position never changes, so its world position is looked up once and cached.
+local function targetWorldPos(wp)
+    if wp._wInst == nil then
+        local inst, wx, wy = toWorldPos(wp.mapID, wp.x, wp.y)
+        if not inst then return nil end
+        wp._wInst, wp._wx, wp._wy = inst, wx, wy
+    end
+    return wp._wInst, wp._wx, wp._wy
+end
+
+-- Player (mapID, x, y, instanceID, worldX, worldY), computed once per tick / per closest-search.
+local function playerWorld()
     local pMap, px, py = playerMapPos()
+    if not (pMap and px and py) then return nil end
+    local pInst, pwx, pwy = toWorldPos(pMap, px, py)
+    return pMap, px, py, pInst, pwx, pwy
+end
+
+local function vectorTo(wp, pMap, px, py, pInst, pwx, pwy)
     if not (pMap and px and py) then return nil, nil, false end
 
     -- 1. Preferred: cross-zone world yard coordinates via C_Map.GetWorldPosFromMapPos
-    local pInst, pwx, pwy = toWorldPos(pMap, px, py)
-    local tInst, twx, twy = toWorldPos(wp.mapID, wp.x, wp.y)
+    local tInst, twx, twy = targetWorldPos(wp)
     if pInst and tInst then
         if pInst ~= tInst then
             return nil, nil, false -- different continent / instance
@@ -156,6 +188,12 @@ function W.ComputeVector(wp)
     return nil, nil, false
 end
 
+-- Compute (distYards, bearingRadCCWFromNorth, sameContinent) from player to waypoint `wp`.
+function W.ComputeVector(wp)
+    if not wp then return nil, nil, false end
+    return vectorTo(wp, playerWorld())
+end
+
 -- Sync Blizzard's native World Map / Minimap User Waypoint pin to the active waypoint
 local function syncNativePin(wp)
     local c = cfg()
@@ -170,7 +208,11 @@ local function syncNativePin(wp)
     end
     local key = string.format("%d:%.4f:%.4f", wp.mapID, wp.x, wp.y)
     if key == lastPinKey then return end
-    local canSet = (not C_Map.CanSetUserWaypointOnMap) or select(2, pcall(C_Map.CanSetUserWaypointOnMap, wp.mapID))
+    local canSet = true
+    if C_Map.CanSetUserWaypointOnMap then
+        local okC, can = pcall(C_Map.CanSetUserWaypointOnMap, wp.mapID)
+        canSet = (not okC) or can -- an API error still tries, as before
+    end
     if canSet then
         local okPt, pt = pcall(UiMapPoint.CreateFromCoordinates, wp.mapID, wp.x, wp.y)
         if okPt and pt then
@@ -179,7 +221,17 @@ local function syncNativePin(wp)
                 pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
             end
             lastPinKey = key
+            return
         end
+    end
+    -- The new target can't carry a native pin: don't leave our old pin / super-track pointing
+    -- at the previous waypoint while the arrow points somewhere else.
+    if lastPinKey then
+        if C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+            pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, false)
+        end
+        lastPinKey = nil
     end
 end
 
@@ -196,8 +248,9 @@ function W.SelectClosest()
         return nil
     end
     local bestIdx, bestDist = nil, math.huge
+    local pMap, px, py, pInst, pwx, pwy = playerWorld()
     for i, wp in ipairs(queue) do
-        local dist, _, same = W.ComputeVector(wp)
+        local dist, _, same = vectorTo(wp, pMap, px, py, pInst, pwx, pwy)
         if same and dist and dist < bestDist then
             bestDist = dist
             bestIdx = i
@@ -252,6 +305,7 @@ local function setArrowAngle(tex, relRad)
     if not tex then return end
     local a = (relRad or 0) % TWO_PI
     local idx = math.floor((a / TWO_PI) * 64 + 0.5) % 64
+    if tex._frameIdx == idx then return end
     local col = idx % 8
     local row = math.floor(idx / 8)
     local u1, u2 = col / 8, (col + 1) / 8
@@ -545,19 +599,41 @@ local function formatWaypointLabels(raw)
     return "|cffffffff" .. raw .. "|r", nil
 end
 
+-- Labels are parsed once per waypoint title (the 30Hz tick reuses them).
+local function waypointLabels(wp)
+    local raw = wp.title or mapName(wp.mapID)
+    if wp._lblRaw ~= raw then
+        wp._lblRaw = raw
+        wp._lblMain, wp._lblSub = formatWaypointLabels(raw)
+    end
+    return wp._lblMain, wp._lblSub
+end
+
+local function wpMapName(wp)
+    if not wp._mapName then wp._mapName = mapName(wp.mapID) end
+    return wp._mapName
+end
+
+-- Only touch a FontString when its text actually changes.
+local function setTextIfChanged(fs, text)
+    text = text or ""
+    if fs._ezText ~= text then
+        fs._ezText = text
+        fs:SetText(text)
+    end
+end
+
 local function setWaypointText(primary, secondary)
-    hud.title:SetText(primary or "")
+    setTextIfChanged(hud.title, primary)
     if hud.sub then
-        if secondary and secondary ~= "" then
-            hud.sub:SetText(secondary)
-            hud.sub:Show()
+        local hasSub = (secondary and secondary ~= "") and true or false
+        setTextIfChanged(hud.sub, hasSub and secondary or "")
+        -- Re-anchor the distance line only when the subtitle appears / disappears.
+        if hud._subShown ~= hasSub then
+            hud._subShown = hasSub
+            if hasSub then hud.sub:Show() else hud.sub:Hide() end
             hud.dist:ClearAllPoints()
-            hud.dist:SetPoint("TOP", hud.sub, "BOTTOM", 0, -2)
-        else
-            hud.sub:SetText("")
-            hud.sub:Hide()
-            hud.dist:ClearAllPoints()
-            hud.dist:SetPoint("TOP", hud.title, "BOTTOM", 0, -2)
+            hud.dist:SetPoint("TOP", hasSub and hud.sub or hud.title, "BOTTOM", 0, -2)
         end
     end
 end
@@ -566,8 +642,8 @@ function W.Tick()
     if not hud then return end
     if hudPreviewing and #queue == 0 then
         setWaypointText("|cffffe066Myranda the Hag|r", "|cffb8c4d8The Testament of Rexxar|r")
-        hud.dist:SetText("|cffffffff142 yd|r |cff8a909e· 14s|r")
-        hud.qBadge:SetText("|cff8a909e1/3|r")
+        setTextIfChanged(hud.dist, "|cffffffff142 yd|r |cff8a909e· 14s|r")
+        setTextIfChanged(hud.qBadge, "|cff8a909e1/3|r")
         hud.arrow:SetVertexColor(0.20, 0.95, 0.62, 1)
         setArrowAngle(hud.arrow, 0.22)
         hud:Show()
@@ -579,9 +655,9 @@ function W.Tick()
         return
     end
 
-    local mainLbl, subLbl = formatWaypointLabels(wp.title or mapName(wp.mapID))
+    local mainLbl, subLbl = waypointLabels(wp)
     setWaypointText(mainLbl, subLbl)
-    hud.qBadge:SetText(#queue > 1 and string.format("|cff33f29e%d|r|cff7c8594/%d|r", activeIdx, #queue) or "")
+    setTextIfChanged(hud.qBadge, #queue > 1 and string.format("|cff33f29e%d|r|cff7c8594/%d|r", activeIdx, #queue) or "")
 
     local dist, bearing, same = W.ComputeVector(wp)
     local nowT = (GetTime and GetTime()) or 0
@@ -630,18 +706,19 @@ function W.Tick()
             hud.arrow:SetVertexColor(r, g, b, 1)
             local eta = formatETA(dist, smoothSpeed)
             local dStr = formatDistance(dist)
-            hud.dist:SetText(eta and (string.format("|cffffffff%s|r |cff8a909e· %s|r", dStr, eta))
-                or string.format("|cffffffff%s|r |cff8a909e· %s|r", dStr, mapName(wp.mapID)))
+            setTextIfChanged(hud.dist, string.format("|cffffffff%s|r |cff8a909e· %s|r", dStr, eta or wpMapName(wp)))
         else
             -- Inside an instance where WoW hides GetPlayerFacing()
             hud.arrow:SetVertexColor(0.55, 0.62, 0.72, 0.65)
-            hud.dist:SetText(string.format("|cffffffff%s|r |cff8a909e(in instance)|r", formatDistance(dist)))
+            setTextIfChanged(hud.dist, string.format("|cffffffff%s|r |cff8a909e(in instance)|r", formatDistance(dist)))
         end
     else
         hud.arrow:SetVertexColor(0.65, 0.72, 0.84, 0.70)
         setArrowAngle(hud.arrow, 0)
-        hud.dist:SetText(string.format("|cffffd240%s|r |cff8a909e(%.0f, %.0f)|r",
-            mapName(wp.mapID), wp.x * 100, wp.y * 100))
+        if not wp._offLabel then
+            wp._offLabel = string.format("|cffffd240%s|r |cff8a909e(%.0f, %.0f)|r", wpMapName(wp), wp.x * 100, wp.y * 100)
+        end
+        setTextIfChanged(hud.dist, wp._offLabel)
     end
     hud:Show()
 end
@@ -663,7 +740,7 @@ end
 -- opts: { title, multi (keep existing queue instead of replacing), arrival, quiet, persistent }
 function W.Add(mapID, x, y, opts)
     opts = opts or {}
-    local nx, ny = normCoord(x), normCoord(y)
+    local nx, ny = normCoords(x, y)
     if not (mapID and nx and ny) then return nil end
     local label = opts.title or string.format("%s (%.1f, %.1f)", mapName(mapID), nx * 100, ny * 100)
 
