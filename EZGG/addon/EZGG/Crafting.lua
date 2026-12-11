@@ -523,31 +523,48 @@ function C.FormatCD(sec)
     return string.format("%dm", math.max(m, 1))
 end
 
-local function liveItemCooldown(itemID)
+local TICK_WRAP_SEC = 4294967.296 -- 2^32 / 1000 (WoW 32-bit GetTime() ms wrap-around ~49.71d)
+
+local function unwrapCooldownRemaining(start, dur, maxCap)
+    if not (start and dur) then return 0 end
+    if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then return 0 end
+    if dur <= 60 then return 0 end
+    local now = (GetTime and GetTime()) or 0
+    -- WoW encodes multi-day cooldowns started before OS/client boot as unsigned 32-bit
+    -- negative offsets near 2^32 ms (~49.71 days ahead of GetTime()). Unwrap them!
+    if start > now + 60 then
+        start = start - TICK_WRAP_SEC
+    end
+    local rem = (start + dur) - now
+    if rem <= 0 then return 0 end
+    -- Once start is unwrapped, rem can't exceed dur, so a value past the known cooldown
+    -- length means the API reported an odd duration: never show more than the real CD.
+    if maxCap and rem > (maxCap + 3600) then rem = maxCap end
+    return rem
+end
+
+local function liveItemCooldown(itemID, maxCap)
     if not itemID then return 0 end
     local fn = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
     if not fn then return 0 end
     local ok, start, dur, enable = pcall(fn, itemID)
-    if ok and start and dur and dur > 60 and enable ~= 0 then
-        local rem = (start + dur) - (GetTime and GetTime() or 0)
-        if rem > 0 then return rem end
+    if ok and enable ~= 0 then
+        return unwrapCooldownRemaining(start, dur, maxCap)
     end
     return 0
 end
 
-local function liveSpellCooldown(spellID)
+local function liveSpellCooldown(spellID, maxCap)
     if not spellID then return 0 end
     if C_Spell and C_Spell.GetSpellCooldown then
         local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
-        if ok and type(info) == "table" and info.startTime and info.duration and info.duration > 60 then
-            local rem = (info.startTime + info.duration) - (GetTime and GetTime() or 0)
-            if rem > 0 then return rem end
+        if ok and type(info) == "table" then
+            return unwrapCooldownRemaining(info.startTime, info.duration, maxCap)
         end
     elseif GetSpellCooldown then
         local ok, start, dur, enable = pcall(GetSpellCooldown, spellID)
-        if ok and start and dur and dur > 60 and enable ~= 0 then
-            local rem = (start + dur) - (GetTime and GetTime() or 0)
-            if rem > 0 then return rem end
+        if ok and enable ~= 0 then
+            return unwrapCooldownRemaining(start, dur, maxCap)
         end
     end
     return 0
@@ -555,16 +572,17 @@ end
 
 -- Check live cooldown & sync persisted readyAt timestamp in FP.db.profCDs.
 local function resolveCooldownRemaining(cd)
+    local maxCap = cd.cdSec
     local rem = 0
     if cd.toolID then
-        rem = math.max(rem, liveItemCooldown(cd.toolID))
+        rem = math.max(rem, liveItemCooldown(cd.toolID, maxCap))
     end
     if cd.sharedSpells then
         for _, sid in ipairs(cd.sharedSpells) do
-            rem = math.max(rem, liveSpellCooldown(sid))
+            rem = math.max(rem, liveSpellCooldown(sid, maxCap))
         end
     elseif cd.spellID then
-        rem = math.max(rem, liveSpellCooldown(cd.spellID))
+        rem = math.max(rem, liveSpellCooldown(cd.spellID, maxCap))
     end
     FP.db = FP.db or {}
     FP.db.profCDs = FP.db.profCDs or {}
@@ -575,9 +593,19 @@ local function resolveCooldownRemaining(cd)
     end
     local saved = FP.db.profCDs[cd.key]
     if saved and saved > nowUnix then
-        -- If tool is in bags (or spell is known) and live API explicitly says 0, clear stale saved CD
-        -- only when saved is within 5 min; otherwise trust saved (handles banked tools / reload edge cases).
-        return saved - nowUnix, saved
+        local savedRem = saved - nowUnix
+        -- Auto-heal any previously persisted 49.7-day 32-bit wrapped cooldown timestamp!
+        if maxCap and savedRem > (maxCap + 3600) then
+            local unwrapped = savedRem - TICK_WRAP_SEC
+            if unwrapped > 0 and unwrapped <= (maxCap + 3600) then
+                saved = nowUnix + math.floor(unwrapped + 0.5)
+                FP.db.profCDs[cd.key] = saved
+                return unwrapped, saved
+            end
+            FP.db.profCDs[cd.key] = nil
+            return 0, nil
+        end
+        return savedRem, saved
     end
     if saved and saved <= nowUnix then FP.db.profCDs[cd.key] = nil end
     return 0, nil
@@ -897,10 +925,23 @@ local function checkBankCooldownReminder()
 end
 C.CheckBankCooldownReminder = checkBankCooldownReminder
 
+-- SPELL_UPDATE_COOLDOWN fires on every GCD: only rebuild the tracker & craft window when a
+-- profession cooldown's visible state changed (remaining time counts in whole minutes).
+local lastCDSig
 local function refreshCooldowns()
-    for _, _ in ipairs(C.ProfessionCooldowns()) do end -- syncs persisted readyAt timestamps
+    local parts = {}
+    for _, st in ipairs(C.ProfessionCooldowns()) do -- also syncs persisted readyAt timestamps
+        parts[#parts + 1] = table.concat({
+            st.cd.key, tostring(st.unlocked), tostring(st.ready), tostring(st.canCraftNow),
+            tostring(st.readyInBags), tostring(st.hasTool), tostring(st.hasRecipe), #st.missingMats,
+            math.ceil((st.remaining or 0) / 60),
+        }, ":")
+    end
     checkReadyCooldowns()
-    if FP.Goals then FP.Goals.Update() end
+    local sig = table.concat(parts, "|")
+    if sig == lastCDSig then return end
+    lastCDSig = sig
+    if FP.Goals then FP:Schedule("goals", 0.3, FP.Goals.Update) end
     if FP.CraftUI then FP.CraftUI.Update() end
     if FP.UI and FP.UI.UpdateProfCDButton then FP.UI.UpdateProfCDButton() end
 end

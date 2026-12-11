@@ -326,11 +326,16 @@ function M.ExecuteQuickBuyClick()
     if quickBuy.stage == "ready" and quickBuy.id and quickBuy.buyQty > 0 then
         if not C_AuctionHouse.StartCommoditiesPurchase then return false end
         quickBuy.stage = "locking"
+        quickBuy.quotedUnit = quickBuy.unitPrice
+        quickBuy.confirmReadyAt = nil
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
         pcall(C_AuctionHouse.StartCommoditiesPurchase, quickBuy.id, quickBuy.buyQty)
         return true
     elseif quickBuy.stage == "confirm" and quickBuy.id and quickBuy.buyQty > 0 then
         if not C_AuctionHouse.ConfirmCommoditiesPurchase then return false end
+        -- Ignore a confirm click that lands right after the server's price arrives (the
+        -- second half of a double-click): the player must see the locked total first.
+        if GetTime and quickBuy.confirmReadyAt and GetTime() < quickBuy.confirmReadyAt then return false end
         local id, qty = quickBuy.id, quickBuy.buyQty
         pendingPurchase = { id = id, qty = qty, name = quickBuy.name, total = quickBuy.totalPrice }
         pcall(C_AuctionHouse.ConfirmCommoditiesPurchase, id, qty)
@@ -1294,7 +1299,8 @@ local function ensurePurchaseHook()
     if purchaseHooked or not (hooksecurefunc and C_AuctionHouse) then return end
     if C_AuctionHouse.ConfirmCommoditiesPurchase then
         pcall(hooksecurefunc, C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
-            if itemID and quantity and quantity > 0 then
+            if itemID and quantity and quantity > 0
+                and not (pendingPurchase and pendingPurchase.id == itemID and pendingPurchase.qty == quantity) then
                 pendingPurchase = { id = itemID, qty = quantity }
             end
         end)
@@ -1302,6 +1308,36 @@ local function ensurePurchaseHook()
     end
 end
 
+-- Keep EZGGMarketDB bounded: drop daily candles older than the history window, and items
+-- not seen on the AH for that long (watched items are kept), on every realm-faction.
+function M.PruneHistory(nowT)
+    if not EZGGMarketDB or not EZGGMarketDB.realms then return 0 end
+    nowT = nowT or (time and time()) or 0
+    if nowT <= 0 then return 0 end
+    local cutoffDay = currentDay(nowT) - MAX_HISTORY_DAYS
+    local cutoffT = nowT - MAX_HISTORY_DAYS * DAY_SEC
+    local watch = EZGGMarketDB.watch or {}
+    local removed = 0
+    for _, rdb in pairs(EZGGMarketDB.realms) do
+        for id, rec in pairs(rdb.items or {}) do
+            local hist = rec.hist
+            if hist then
+                local keep = {}
+                for _, c in ipairs(hist) do
+                    if (c.d or 0) >= cutoffDay then keep[#keep + 1] = c end
+                end
+                if #keep ~= #hist then rec.hist = keep end
+            end
+            if not watch[id] and (rec.last or 0) < cutoffT then
+                rdb.items[id] = nil
+                removed = removed + 1
+            end
+        end
+    end
+    return removed
+end
+
+FP:On("PLAYER_LOGIN", function() pcall(M.PruneHistory) end)
 FP:On("PLAYER_LOGIN", ensurePurchaseHook)
 
 FP:On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
@@ -1321,6 +1357,12 @@ FP:On("COMMODITY_PRICE_UPDATED", function(_, updatedUnitPrice, updatedTotalPrice
     if quickBuy.stage == "locking" or quickBuy.stage == "confirm" then
         if updatedUnitPrice and updatedUnitPrice > 0 then quickBuy.unitPrice = updatedUnitPrice end
         if updatedTotalPrice and updatedTotalPrice > 0 then quickBuy.totalPrice = updatedTotalPrice end
+        local quoted = quickBuy.quotedUnit or 0
+        if quoted > 0 and (quickBuy.unitPrice or 0) > quoted * 1.10 then
+            FP:Print(string.format("|cffff9f43EZGG Shop:|r Price went up from %s to %s each — check the total before you confirm.",
+                M.FormatGold(quoted), M.FormatGold(quickBuy.unitPrice)))
+        end
+        quickBuy.confirmReadyAt = (GetTime and GetTime() or 0) + 0.6
         quickBuy.stage = "confirm"
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
     end

@@ -35,13 +35,28 @@ for _, p in ipairs(FISHING_POLES) do FISHING_POLE_SET[p.id] = p end
 
 -- Classic Fishing Lures sorted highest bonus first
 local FISHING_LURES = {
-    { id = 6533, bonus = 100, name = "Aquadynamic Fish Attractor" },
-    { id = 7307, bonus = 75,  name = "Flesh Eating Worm" },
-    { id = 6532, bonus = 75,  name = "Bright Baubles" },
-    { id = 6530, bonus = 50,  name = "Nightcrawlers" },
-    { id = 6811, bonus = 50,  name = "Aquadynamic Fish Lens" },
-    { id = 6529, bonus = 25,  name = "Shiny Bauble" },
+    { id = 6533, bonus = 100, name = "Aquadynamic Fish Attractor", req = 100 },
+    { id = 7307, bonus = 75,  name = "Flesh Eating Worm",          req = 100 },
+    { id = 6532, bonus = 75,  name = "Bright Baubles",             req = 100 },
+    { id = 6530, bonus = 50,  name = "Nightcrawlers",              req = 50 },
+    { id = 6811, bonus = 50,  name = "Aquadynamic Fish Lens",      req = 50 },
+    { id = 6529, bonus = 25,  name = "Shiny Bauble",               req = 0 },
 }
+
+-- Base Fishing skill (skill line 356), or nil when the client can't tell us.
+local function fishingSkill()
+    if not (GetProfessions and GetProfessionInfo) then return nil end
+    local ok0, p1, p2, p3, p4, p5 = pcall(GetProfessions)
+    if not ok0 then return nil end
+    local idx = { p1, p2, p3, p4, p5 }
+    for i = 1, 5 do
+        if idx[i] then
+            local ok, _, _, rank, _, _, _, skillLine = pcall(GetProfessionInfo, idx[i])
+            if ok and skillLine == 356 and type(rank) == "number" then return rank end
+        end
+    end
+    return nil
+end
 
 local castBtn          -- hidden SecureActionButtonTemplate: EZGGFishCastBtn
 local keyReelOwner     -- SecureHandlerStateTemplate: holds temporary keybind -> INTERACTTARGET override while bobbing
@@ -123,17 +138,24 @@ function F.FindBestPoleInBags()
 end
 
 function F.FindBestLureInBags()
+    -- Skip lures the player's Fishing skill can't use yet: a failed /use would leave
+    -- the button stuck in lure mode and never cast.
+    local skill = fishingSkill()
     local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
     if getCount then
         for _, lure in ipairs(FISHING_LURES) do
-            local ok, n = pcall(getCount, lure.id, false)
-            if ok and type(n) == "number" and n > 0 then return lure, n end
+            if not skill or skill >= (lure.req or 0) then
+                local ok, n = pcall(getCount, lure.id, false)
+                if ok and type(n) == "number" and n > 0 then return lure, n end
+            end
         end
         return nil, 0
     end
     for _, lure in ipairs(FISHING_LURES) do
-        local bag = findItemInBags(lure.id)
-        if bag then return lure, 1 end
+        if not skill or skill >= (lure.req or 0) then
+            local bag = findItemInBags(lure.id)
+            if bag then return lure, 1 end
+        end
     end
     return nil, 0
 end
@@ -529,7 +551,10 @@ FP:On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit)
 end)
 
 FP:On("PLAYER_REGEN_ENABLED", function()
-    if not isChanneling then
+    if isChanneling then
+        -- Combat cleared the reel override mid-cast: put it back so the key reels in, not recasts.
+        applyReelKeyOverride(true)
+    else
         applyReelKeyOverride(false)
         clearDoubleClickOverride()
         F.SyncCastButton()

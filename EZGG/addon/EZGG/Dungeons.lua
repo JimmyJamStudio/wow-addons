@@ -36,6 +36,7 @@ local Z = {
     BADLANDS    = { 3,     1418, "Badlands",            "|cffe5a95c", "|cffefd1a3" },
     DUNMOROGH   = { 1,     1426, "Dun Morogh",          "|cff67e8f9", "|cffbae6fd" },
     MOONGLADE   = { 493,   1450, "Moonglade",           "|cff34d399", "|cff6ee7b7" },
+    WINTERSPRING= { 618,   1452, "Winterspring",        "|cff93c5fd", "|cffdbeafe" },
     SUNKENTEMPLE= { 1417,  nil,  "Sunken Temple",       "|cff2dd4bf", "|cff99f6e4" },
     BRD         = { 1584,  nil,  "Blackrock Depths",    "|cfff97316", "|cfffdba74" },
     BRS         = { 1583,  nil,  "Blackrock Spire",     "|cfff97316", "|cfffdba74" },
@@ -2081,8 +2082,9 @@ function D.TrackedQuestRoles()
         if FP.db.dungeons[dg.key] then
             for _, q in ipairs(dg.quests or {}) do
                 if q.id then main[q.id] = dg.name end
-                if q.prereqs then
-                    for _, step in ipairs(q.prereqs) do
+                local pre = q.preSteps or q.prereqs
+                if pre then
+                    for _, step in ipairs(pre) do
                         if step.id and not main[step.id] then
                             prereq[step.id] = dg.name
                         end

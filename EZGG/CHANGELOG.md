@@ -2,6 +2,27 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.9] - 2026-12-11
+
+### Fixed
+- **Warcraft Classic Skin Crash (`Theme.lua`):** Choosing the *Warcraft Classic* window skin no longer breaks checkboxes, the Settings panel, Tweaks/Welcome windows and tracker chevrons (the skin's accent color pointed at a missing palette entry). A failing style step can also no longer freeze every later HUD style change for the session.
+- **Attunements Window Error (`Attune.lua`):** Fixed the Attunements / Tier 0.5 window erroring on any step that's ready to pick up.
+- **Quest Mob Kill Detection & Target Badges (`Core.lua`):** Events now filter units per handler, so the hunter-pet health check no longer hides target/focus/boss health events from quest marks.
+- **Profession Cooldowns Showing ~51 Days (`Crafting.lua`):** Salt Shaker, Mooncloth and Transmute timers started before your PC booted no longer show ~51 days (WoW's 32-bit timer wrap); already-saved wrong timers heal themselves.
+- **AH Quick Buy Safety (`Market.lua`):** A double-click can no longer confirm a purchase at a locked price you haven't seen, you're warned when the price rises more than 10% after you click Buy, and the "Bought N x Item for …" confirmation prints again.
+- **Shift+Right-Click on the Potion Bar (`UI.lua`):** In *Either click* mode, Shift+Right-click now only opens the slot editor instead of also drinking the potion.
+- **One-Button Fishing (`Fishing.lua`):** After a fight that starts while your bobber is out, the fish key reels in again instead of recasting; Auto-Lure skips lures your Fishing skill can't use yet instead of getting stuck.
+- **Crafting Shopping List (`Goals.lua`):** Transmutes and Mooncloth (cooldown crafts) are no longer planned as "make N today", and looping recipes (Earth ↔ Life, Water ↔ Undeath) no longer double-count needs. Batch crafts and crafts in flight during `/reload` count down correctly.
+- **Dungeon Waypoints (`Dungeons.lua`, `TradeData.lua`):** Haleh (Winterspring) steps get a zone and an arrow again, and dungeon-quest zones are no longer dropped from the built-in zone list (arrows without QuestieDB). Open-world dungeon prerequisite quests get their `[Dungeon pre]` tag.
+- **Quest Mark Range Checks in Combat (`QuestMarks.lua`):** Item-range probes on hostile units are skipped in combat, where the client restricts them.
+- **Fast Interact Keybind (`Tweaks.lua`):** A key the game refuses to bind is no longer reported as bound.
+- **Collector Viewer (`Collector.lua`):** `/ezgg collect view` no longer errors on quests shared by a party member or started from an item.
+
+### Improved
+- **Less Work Every GCD (`Crafting.lua`):** The profession-cooldown refresh only rebuilds the tracker and crafting window when a cooldown's state actually changes, instead of on every global cooldown in combat.
+- **Smaller Market Data (`Market.lua`):** Price history older than 45 days, and items not seen on the AH for 45 days (watched items are kept), are pruned at login so `EZGGMarketDB` stops growing forever.
+- **Release Checks (`.github/workflows`):** Every push and release now runs the Lua syntax check, lint and all offline tests on the build server, and a release only publishes when its tag matches the add-on version and is the newest tag.
+
 ## [0.3.8] - 2026-12-11
 
 ### Fixed

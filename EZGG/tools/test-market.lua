@@ -15,7 +15,8 @@ local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end en
 
 local nowT = 1796800000
 _G.time = function() return nowT end
-_G.GetTime = function() return 100 end
+local nowGT = 100
+_G.GetTime = function() return nowGT end
 _G.GetRealmName = function() return "Forever" end
 _G.UnitFactionGroup = function() return "Horde" end
 _G.NUM_BAG_SLOTS = 1
@@ -283,11 +284,30 @@ fails(startBuyCalls == 1 and M.QuickBuyState().stage == "locking", "Quick Buy cl
 fire("COMMODITY_PRICE_UPDATED", 410000, 820000)
 fails(M.QuickBuyState().stage == "confirm" and _G.EZGGShopDrawer.buyBtn:GetText():find("CONFIRM x2", 1, true),
     "Price lock flips Quick Buy button to glowing gold CONFIRM x2")
+-- The second half of a double-click (same instant as the price lock) must not confirm an unseen total.
+_G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
+fails(confirmBuyCalls == 0, "A click right as the price locks is ignored (no double-click confirm)")
+nowGT = nowGT + 1
 _G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
 fails(confirmBuyCalls == 1, "Quick Buy click 2 calls ConfirmCommoditiesPurchase")
 fire("COMMODITY_PURCHASE_SUCCEEDED")
 local _, sRemainAfter = M.ShoppingItems()
 fails(sRemainAfter == 3, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 3 items remaining!")
 fails(dock.shopBtn:GetText() == "Shop (3)", "Dock Shop pill immediately updates to Shop (3)")
+
+-- Price history pruning: stale candles and items unseen for 45+ days are dropped; watched items stay.
+do
+    local rdb, root = M.DB()
+    local DAY = 86400
+    rdb.items[1] = { last = nowT - 60 * DAY, hist = { { d = math.floor((nowT - 60 * DAY) / DAY) } } }
+    rdb.items[2] = { last = nowT - 60 * DAY, hist = {} }
+    root.watch[2] = true
+    rdb.items[3] = { last = nowT, hist = { { d = math.floor((nowT - 50 * DAY) / DAY) }, { d = math.floor(nowT / DAY) } } }
+    M.PruneHistory(nowT)
+    fails(rdb.items[1] == nil, "item unseen for 60 days is pruned")
+    fails(rdb.items[2] ~= nil, "watched item is kept")
+    fails(rdb.items[3] and #rdb.items[3].hist == 1, "50-day-old candle trimmed, today's kept")
+    root.watch[2] = nil
+end
 
 print("OK market")

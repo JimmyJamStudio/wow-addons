@@ -2953,10 +2953,9 @@ local function updatePotionVisuals(previewing)
                     -- Override Alt+Click to no-op ("") so Alt+Click cleanly triggers manual swap-back in PostClick!
                     b:SetAttribute("alt-type1", "")
                     b:SetAttribute("alt-type2", "")
-                    -- In "both" mode, Shift+Right-click edits instead of using!
-                    if mode == "both" then
-                        b:SetAttribute("shift-type2", nil)
-                    end
+                    -- In "both" mode, Shift+Right-click edits instead of using: "" is a no-op,
+                    -- while nil would fall back to type2 and drink the potion too.
+                    b:SetAttribute("shift-type2", (mode == "both") and "" or nil)
                 end
             end
         end

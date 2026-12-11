@@ -44,7 +44,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.8.zip` (or `EZGG-0.3.8-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.9.zip` (or `EZGG-0.3.9-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

@@ -13,6 +13,8 @@ if (-not $luajit) {
 }
 if (-not $luajit) {
     Write-Host "LuaJIT isn't installed, so Lua files weren't checked. Install it with: winget install DEVCOM.LuaJIT"
+    # On a build server an unchecked release must fail, not pass quietly.
+    if ($env:CI) { exit 1 }
     exit 0
 }
 if (-not $Paths) { $Paths = @($root) }

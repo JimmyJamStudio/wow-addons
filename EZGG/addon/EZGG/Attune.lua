@@ -1081,7 +1081,8 @@ function A.Update()
     local T = FP.Theme
     local accentHex = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
     local ar, ag, ab = 0.20, 0.95, 0.62
-    if T and T.AccentRGB then ar, ag, ab = T.AccentRGB() end
+    local acc = T and T.AccentRGB and T.AccentRGB()
+    if acc then ar, ag, ab = acc[1], acc[2], acc[3] end
     header:SetText(string.format("|cffffffff%s|r |cff9aa4b4(%s)|r  —  %s%d|r/%d steps done%s%s",
         att.name, faction, accentHex, done, total, xpTag, upTag))
     if rewardText then

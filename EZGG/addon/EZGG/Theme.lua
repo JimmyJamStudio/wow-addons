@@ -194,7 +194,7 @@ function T.AccentHex()
 end
 
 function T.AccentRGB()
-    return (T.WindowSkin and T.WindowSkin() == "warcraft") and T.C.WOW_TITLE or T.C.ACCENT
+    return (T.WindowSkin and T.WindowSkin() == "warcraft") and T.C.WOW_ACCENT or T.C.ACCENT
 end
 
 -- Crisp collapsible chevron texture (rotated Blizzard expand arrow).
@@ -1364,12 +1364,16 @@ local applyingStyles = false
 function FP.ApplyHUDStyles()
     if applyingStyles then return end
     applyingStyles = true
-    applyAlertStyle()
-    if T.ApplyAllWindowSkins then T.ApplyAllWindowSkins(true) end
-    if FP.Waypoint and FP.Waypoint.ApplyStyle then FP.Waypoint.ApplyStyle() end
-    if FP.Goals and FP.Goals.ApplyStyle then FP.Goals.ApplyStyle() end
-    if FP.UI and FP.UI.ApplyStyle then FP.UI.ApplyStyle() end
+    -- pcall so one failing step can't leave the guard set and freeze every later style change
+    local ok, err = pcall(function()
+        applyAlertStyle()
+        if T.ApplyAllWindowSkins then T.ApplyAllWindowSkins(true) end
+        if FP.Waypoint and FP.Waypoint.ApplyStyle then FP.Waypoint.ApplyStyle() end
+        if FP.Goals and FP.Goals.ApplyStyle then FP.Goals.ApplyStyle() end
+        if FP.UI and FP.UI.ApplyStyle then FP.UI.ApplyStyle() end
+    end)
     applyingStyles = false
+    if not ok then geterrorhandler()(err) end
 end
 
 local function updateAlertBanner()

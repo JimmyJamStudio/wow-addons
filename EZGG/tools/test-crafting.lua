@@ -314,4 +314,39 @@ fails(cByName["Melee & Hunter Stat Food"] and cByName["Melee & Hunter Stat Food"
 fails(cByName["Stamina & Spirit Food"] and cByName["Stamina & Spirit Food"].items[1].name == "Tender Wolf Steak",
     "Cooking groups Tender Wolf Steak under Stamina & Spirit Food")
 
+-- 7. Profession cooldown 32-bit GetTime() wrap-around (49.71d) unwrap + saved auto-heal
+do
+    local WRAP = 4294967.296
+    local origGetTime, origTime, origCContainer = GetTime, time, C_Container
+    local fakeNow = 1200.0
+    local fakeUnix = 1797018900
+    GetTime = function() return fakeNow end
+    time = function() return fakeUnix end
+    -- Simulate Salt Shaker started 24h BEFORE OS boot: start = fakeNow - 86400 + 2^32/1000
+    local wrappedStart = (fakeNow - 86400) + WRAP
+    local dur3d = 72 * 3600
+    C_Container = {
+        GetItemCooldown = function(id)
+            if id == 15846 then return wrappedStart, dur3d, 1 end
+            return 0, 0, 1
+        end,
+    }
+    local saltCD = C.COOLDOWNS[1]
+    local st = C.CooldownStatus(saltCD, { skill = 300 }, { [15846] = 1, [8150] = 2 }, {})
+    -- Expected remaining: 48h (172800s), NOT 51d 17h!
+    fails(st and math.abs(st.remaining - 172800) < 5,
+        "Salt Shaker 32-bit wrapped start unwraps to ~48h instead of 51d, got " .. tostring(st and st.remaining))
+    fails(C.FormatCD(st.remaining) == "2d 0h", "formatted unwrapped CD is 2d 0h, got " .. tostring(C.FormatCD(st.remaining)))
+
+    -- Also verify auto-heal of an already-saved 51d wrapped timestamp when live API returns 0 (e.g. tool banked)
+    C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
+    FP.db.profCDs[saltCD.key] = fakeUnix + math.floor(WRAP + 167877) -- ~51.65 days ahead
+    local st2 = C.CooldownStatus(saltCD, { skill = 300 }, { [8150] = 2 }, { [15846] = 1 })
+    fails(st2 and math.abs(st2.remaining - 167877) < 5,
+        "Auto-heals already-saved 51d wrapped profCD timestamp down to ~1d 22h, got " .. tostring(st2 and st2.remaining))
+    fails(FP.db.profCDs[saltCD.key] - fakeUnix < 200000, "Healed timestamp persisted back to FP.db.profCDs")
+
+    GetTime, time, C_Container = origGetTime, origTime, origCContainer
+end
+
 print("OK crafting")

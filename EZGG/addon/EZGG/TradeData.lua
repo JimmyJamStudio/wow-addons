@@ -503,7 +503,7 @@ FP.TRADE = {
     },
 }
 -- [AreaID] = { uiMapID, name }: zones the add-on points at, so arrows and names work without QuestieDB.
-FP.ZONES = {
+local TRADE_ZONES = {
     [3] = { 1418, "Badlands" },
     [4] = { 1419, "Blasted Lands" },
     [8] = { 1435, "Swamp of Sorrows" },
@@ -543,3 +543,6 @@ FP.ZONES = {
     [16591] = { 2548, "Riverglades" },
     [16593] = { 2521, "Zephras Isle" },
 }
+-- Merge, don't replace: DungeonData (loaded earlier) already added dungeon-quest zones.
+FP.ZONES = FP.ZONES or {}
+for areaID, z in pairs(TRADE_ZONES) do FP.ZONES[areaID] = z end

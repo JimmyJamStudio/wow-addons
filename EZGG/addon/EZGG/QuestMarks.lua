@@ -548,7 +548,13 @@ function QM.UnitDistance(unit)
         end
     end
     local itemRangeFn = (C_Item and C_Item.IsItemInRange) or IsItemInRange
-    if itemRangeFn then
+    -- IsItemInRange on non-friendly units is restricted in combat (like CheckInteractDistance).
+    local restricted = false
+    if InCombatLockdown and InCombatLockdown() then
+        local okF, friend = pcall(UnitIsFriend, "player", unit)
+        restricted = not (okF and safeBool(friend) == true)
+    end
+    if itemRangeFn and not restricted then
         for _, pair in ipairs(RANGE_ITEMS) do
             local ok, inRange = pcall(itemRangeFn, pair[2], unit)
             if ok and safeBool(inRange) == true then

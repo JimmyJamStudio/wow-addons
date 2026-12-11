@@ -1291,12 +1291,12 @@ function C.FormatReadable(maxPerSection)
             local id, q = qList[i].id, qList[i].q
             local bits = {}
             if q.s then
-                local nm = (q.s.kind == "npc" and db.npcs[q.s.id] and db.npcs[q.s.id].n) or (q.s.kind .. " " .. tostring(q.s.id))
+                local nm = (q.s.kind == "npc" and db.npcs[q.s.id] and db.npcs[q.s.id].n) or (tostring(q.s.kind or "?") .. " " .. tostring(q.s.id))
                 local pt = q.s.map and string.format(" @ %s (%.1f, %.1f)", mapName(db, q.s.map), q.s.x or 0, q.s.y or 0) or ""
                 bits[#bits + 1] = "Start: " .. nm .. pt
             end
             if q.e then
-                local nm = (q.e.kind == "npc" and db.npcs[q.e.id] and db.npcs[q.e.id].n) or (q.e.kind .. " " .. tostring(q.e.id))
+                local nm = (q.e.kind == "npc" and db.npcs[q.e.id] and db.npcs[q.e.id].n) or (tostring(q.e.kind or "?") .. " " .. tostring(q.e.id))
                 local pt = q.e.map and string.format(" @ %s (%.1f, %.1f)", mapName(db, q.e.map), q.e.x or 0, q.e.y or 0) or ""
                 bits[#bits + 1] = "End: " .. nm .. pt
             end

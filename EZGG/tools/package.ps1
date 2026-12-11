@@ -22,6 +22,10 @@ if (-not $luajit) {
     $guess = Join-Path $env:LOCALAPPDATA "Programs\LuaJIT\bin\luajit.exe"
     if (Test-Path $guess) { $luajit = $guess }
 }
+if (-not $luajit -and $env:CI) {
+    Write-Host "LuaJIT isn't installed on the build server, so lint and tests can't run." -ForegroundColor Red
+    exit 1
+}
 if ($luajit) {
     Write-Host "== Running static global/lint checks..." -ForegroundColor Cyan
     $addonLua = Get-ChildItem -Path $addonSrc -Filter "*.lua" -File | Select-Object -ExpandProperty FullName

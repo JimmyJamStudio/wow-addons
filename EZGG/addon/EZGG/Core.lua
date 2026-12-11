@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.8"
+FP.version = "0.3.9"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -28,8 +28,11 @@ end
 local frame = CreateFrame("Frame")
 local handlers = {}
 
+-- `unit` filters per handler: when handlers of one event want different units,
+-- the frame listens to every unit and each handler still sees only its own.
 function FP:On(event, fn, unit)
-    if not handlers[event] then
+    local list = handlers[event]
+    if not list then
         local ok
         if unit then
             ok = pcall(frame.RegisterUnitEvent, frame, event, unit)
@@ -37,18 +40,26 @@ function FP:On(event, fn, unit)
             ok = pcall(frame.RegisterEvent, frame, event)
         end
         if not ok then return false end
-        handlers[event] = {}
+        list = { unit = unit or false }
+        handlers[event] = list
+    elseif list.unit and list.unit ~= unit then
+        frame:UnregisterEvent(event)
+        frame:RegisterEvent(event)
+        list.unit = false
     end
-    table.insert(handlers[event], fn)
+    list[#list + 1] = { fn = fn, unit = unit }
     return true
 end
 
-frame:SetScript("OnEvent", function(_, event, ...)
+frame:SetScript("OnEvent", function(_, event, arg1, ...)
     local list = handlers[event]
     if not list then return end
     for i = 1, #list do
-        local ok, err = pcall(list[i], event, ...)
-        if not ok then geterrorhandler()(err) end
+        local h = list[i]
+        if not h.unit or (not (issecretvalue and issecretvalue(arg1)) and h.unit == arg1) then
+            local ok, err = pcall(h.fn, event, arg1, ...)
+            if not ok then geterrorhandler()(err) end
+        end
     end
 end)
 

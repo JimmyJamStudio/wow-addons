@@ -227,6 +227,29 @@ local function settle(force)
     if changed then G.Changed() end
 end
 
+-- The "count the casts" fallback waits 3s after the LAST craft of a batch, so a later
+-- cast's item still in flight isn't counted as a cast and then absorbed.
+local lastGoalCast = 0
+local function settleWhenIdle()
+    local idle = (GetTime and GetTime() or 0) - lastGoalCast
+    if idle < 3 then
+        FP:Schedule("goalsettle", math.max(0.5, 3 - idle), settleWhenIdle)
+        return
+    end
+    settle(true)
+end
+
+-- A craft in flight at /reload or logout left pending/seen saved: settle it once bags load.
+FP:On("PLAYER_LOGIN", function()
+    if not FP.db then return end
+    for _, g in ipairs(goals()) do
+        if g.pending and g.pending > 0 then
+            FP:Schedule("goalsettle", 5, function() settle(true) end)
+            return
+        end
+    end
+end)
+
 FP:On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" then return end
     local g = G.Find(spellID)
@@ -239,7 +262,8 @@ FP:On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     end
     if not g.pending or g.pending == 0 then g.seen = g.seen or bagCount(g.item) end
     g.pending = (g.pending or 0) + 1
-    FP:Schedule("goalsettle", 3, function() settle(true) end)
+    lastGoalCast = GetTime and GetTime() or 0
+    FP:Schedule("goalsettle", 3, settleWhenIdle)
 end, "player")
 
 -- Keep the "before" count current while you aren't crafting (eating food,
@@ -271,6 +295,22 @@ function G.Shopping()
     local mk, conv = makers()
     local craftedBy = {}
     for id, m in pairs(mk) do craftedBy[id] = m.recipe end
+    -- Cooldown recipes (transmutes, Mooncloth) can't be planned as "make N today", and
+    -- transmutes loop (Earth <-> Life, Water <-> Undeath): plan those items as buys.
+    local onCooldown = {}
+    for _, cd in ipairs(C.COOLDOWNS or {}) do
+        if cd.spellID then onCooldown[cd.spellID] = true end
+        for _, sid in ipairs(cd.sharedSpells or {}) do onCooldown[sid] = true end
+    end
+    local expanding = {}
+    -- A recipe that eats an item we're already making further up the chain is a loop.
+    local function loopsBack(id, m)
+        if expanding[id] then return true end
+        for rid in pairs(m.reagents) do
+            if expanding[rid] or rid == id then return true end
+        end
+        return false
+    end
 
     local function line(id)
         local l = byID[id]
@@ -291,12 +331,14 @@ function G.Shopping()
         n = n - use
         if n <= 0 then return end
         local m = mk[id]
-        if m and depth < MAX_DEPTH then
+        if m and depth < MAX_DEPTH and not onCooldown[m.recipe] and not loopsBack(id, m) then
             -- n items from recipes that make several per craft (Cured Rugged Hide makes 2)
             local crafts = math.ceil(n / m.yield)
             l.craft = l.craft + n
             l.maker = m
+            expanding[id] = true
             for rid, q in pairs(m.reagents) do want(rid, q * crafts, depth + 1) end
+            expanding[id] = nil
             local spare = crafts * m.yield - n
             if spare > 0 then pool[id] = (pool[id] or 0) + spare end
         else
@@ -1588,7 +1630,7 @@ syncItemButtons = function(fadeInCombat)
                         or (GetItemIcon and GetItemIcon(itemID))
                         or "Interface\\Icons\\INV_Misc_QuestionMark"
                     ib.icon:SetTexture(iconTex)
-                    local cnt = (C_Item and C_Item.GetItemCount and select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))
+                    local cnt = (C_Item and C_Item.GetItemCount and tonumber((select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))))
                         or (GetItemCount and GetItemCount(itemID, false)) or 0
                     ib.count:SetText(cnt > 1 and tostring(cnt) or "")
                     local xRight = cRight + (r._useXOff or -2)
@@ -2387,7 +2429,7 @@ local function specialItemForLogIdx(logIdx)
     if ok and type(link) == "string" then
         local itemID = tonumber(link:match("item:(%d+)"))
         if itemID then
-            local cnt = (C_Item and C_Item.GetItemCount and select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))
+            local cnt = (C_Item and C_Item.GetItemCount and tonumber((select(2, pcall(C_Item.GetItemCount, itemID, false, false, false)))))
                 or (GetItemCount and GetItemCount(itemID, false)) or 0
             if cnt > 0 then return itemID end
         end

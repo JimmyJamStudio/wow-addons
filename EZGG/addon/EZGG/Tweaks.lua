@@ -136,7 +136,8 @@ function TW.EnableFastSkinning(bindKey)
     FP.db.fastLoot = true
     local curKey = GetBindingKey and GetBindingKey("INTERACTTARGET")
     if bindKey and bindKey ~= "" and SetBinding then
-        if pcall(SetBinding, bindKey, "INTERACTTARGET") then
+        local ok, bound = pcall(SetBinding, bindKey, "INTERACTTARGET")
+        if ok and bound ~= false then
             if SaveBindings and GetCurrentBindingSet then
                 pcall(SaveBindings, GetCurrentBindingSet())
             end

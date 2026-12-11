@@ -59,4 +59,31 @@ prices = {}
 bags, FP.db.bank.all = { [4304] = 35 }, { [4304] = 30 }
 local thick = find(G.Shopping(), 4304)
 fails(thick.short == 0 and thick.fromBank == 30, "30 of the 65 are in the bank")
+
+-- Recipe loops (transmute-style A <-> B) must not plan "make B from A" under "make A from B".
+-- Uses recipe IDs that aren't cooldowns, so only the loop guard is exercised.
+FP.db.goals, bags, FP.db.bank.all = {}, {}, {}
+FP.Crafting.Professions = function() return { { id = 165, name = "Leatherworking", skill = 300 } } end
+recipes[165] = {
+    [500] = { name = "Widget", craftedItemId = 950, reagents = { [700] = 2 } },
+    [501] = { name = "Make A", craftedItemId = 700, reagents = { [701] = 1 } },
+    [502] = { name = "Make B", craftedItemId = 701, reagents = { [700] = 1 } },
+}
+table.insert(FP.db.goals, { prof = 165, recipe = 500, qty = 3 })
+lines = G.Shopping()
+local a, b = find(lines, 700), find(lines, 701)
+fails(a and a.craft == 6, "A (6) is planned as a craft from B")
+fails(b and b.craft == 0 and b.short == 6, "B is a buy, not a craft from A (loop broken)")
+
+-- Cooldown recipes (e.g. Transmute: Arcanite 17187) are planned as buys, not "make N today".
+FP.Crafting.COOLDOWNS = { { spellID = 17187, sharedSpells = { 17187, 17566 } } }
+recipes[165] = {
+    [500] = { name = "Widget", craftedItemId = 950, reagents = { [12360] = 1 } },
+    [17187] = { name = "Transmute: Arcanite", craftedItemId = 12360, reagents = { [12359] = 1, [12363] = 1 } },
+}
+FP.db.goals = { { prof = 165, recipe = 500, qty = 2 } }
+lines = G.Shopping()
+local arc = find(lines, 12360)
+fails(arc and arc.craft == 0 and arc.short == 2, "cooldown recipe output is a buy")
+fails(not find(lines, 12359), "no Thorium line from a cooldown craft")
 print("OK")
