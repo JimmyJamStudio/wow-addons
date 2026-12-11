@@ -221,7 +221,7 @@ end
 ---------------------------------------------------------------------------
 local win, scroll, content
 local rowFrames = {}
-local skinCard
+local skinCard, fishCard
 
 local function refreshSkinCard()
     if not skinCard then return end
@@ -237,6 +237,27 @@ local function refreshSkinCard()
         skinCard.status:SetText("|cffff8040No Interact Key bound yet|r")
         skinCard.bindBtn:SetText("Set Interact Key")
     end
+end
+
+local function refreshFishCard()
+    if not (fishCard and FP.Fishing) then return end
+    local k1 = FP.Fishing.GetBoundKeys and FP.Fishing.GetBoundKeys()
+    local short = (FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(k1)) or k1
+    local cfg = FP.Fishing.DB and FP.Fishing.DB() or {}
+    local poleOn = FP.Fishing.IsFishingPoleEquipped and FP.Fishing.IsFishingPoleEquipped()
+    local dblTxt = (cfg.doubleClick ~= false) and "Double Right-Click ON" or "Double Right-Click OFF"
+    if short then
+        fishCard.status:SetText("|cff33f29eReady · Key: [" .. short .. "] · " .. dblTxt .. "|r")
+        fishCard.bindBtn:SetText("Key: " .. short)
+    else
+        fishCard.status:SetText("|cff9aa4b4" .. dblTxt .. " (optional key)|r")
+        fishCard.bindBtn:SetText("Set Fish Key")
+    end
+    if fishCard.poleBtn then
+        fishCard.poleBtn:SetText(poleOn and "Swap Back" or "Equip Pole")
+    end
+    if fishCard.dblCB and fishCard.dblCB.refresh then fishCard.dblCB.refresh() end
+    if fishCard.lureCB and fishCard.lureCB.refresh then fishCard.lureCB.refresh() end
 end
 
 local function buildWindow()
@@ -284,7 +305,55 @@ local function buildWindow()
         sc.bindBtn:SetScript("OnClick", function() TW.EnableFastSkinning("F"); refreshSkinCard() end)
     end
     skinCard = sc
-    y = y - 64
+    y = y - 62
+
+    -- Featured One-Button Fishing (True Cast & Reel on 1 Key/Mouse Button + Double Right-Click)
+    local fc = CreateFrame("Frame", nil, content)
+    fc:SetSize(598, 72)
+    fc:SetPoint("TOPLEFT", 0, y)
+    T.Backdrop(fc, { 0.05, 0.11, 0.15, 0.90 }, T.C.ACCENT_BORDER, T.C.ACCENT)
+    fc.title = fc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fc.title:SetPoint("TOPLEFT", 10, -8)
+    fc.title:SetText("|cff33f29eOne-Button Fishing (Cast & Reel)|r")
+    fc.status = fc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fc.status:SetPoint("LEFT", fc.title, "RIGHT", 10, 0)
+    fc.desc = fc:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    fc.desc:SetPoint("TOPLEFT", 10, -25)
+    fc.desc:SetWidth(452)
+    fc.desc:SetJustifyH("LEFT")
+    fc.desc:SetWordWrap(false)
+    fc.desc:SetText("Same button casts Fishing (auto-lure) & reels bobbers via Soft-Interact. Right-click button to clear.")
+    fc.dblCB = T.Checkbox(fc, "Double Right-Click water (with pole)",
+        function() return not FP.Fishing or (FP.Fishing.DB().doubleClick ~= false) end,
+        function(v)
+            if FP.Fishing then FP.Fishing.DB().doubleClick = v end
+            refreshFishCard()
+        end, { small = true })
+    fc.dblCB:SetPoint("TOPLEFT", 10, -45)
+    fc.lureCB = T.Checkbox(fc, "Auto-apply best Lure",
+        function() return not FP.Fishing or (FP.Fishing.DB().autoLure ~= false) end,
+        function(v)
+            if FP.Fishing then
+                FP.Fishing.DB().autoLure = v
+                FP.Fishing.SyncCastButton()
+            end
+            refreshFishCard()
+        end, { small = true })
+    fc.lureCB:SetPoint("LEFT", fc.dblCB.label, "RIGHT", 18, 0)
+
+    fc.bindBtn = T.Button(fc, 118, 22, "Set Fish Key", { small = true, primary = true })
+    fc.bindBtn:SetPoint("TOPRIGHT", -10, -10)
+    if FP.Fishing and FP.Fishing.AttachKeyCapture then
+        FP.Fishing.AttachKeyCapture(fc.bindBtn, refreshFishCard)
+    end
+    fc.poleBtn = T.Button(fc, 118, 20, "Equip Pole", { small = true })
+    fc.poleBtn:SetPoint("TOPRIGHT", -10, -42)
+    fc.poleBtn:SetScript("OnClick", function()
+        if FP.Fishing and FP.Fishing.TogglePole then FP.Fishing.TogglePole() end
+        refreshFishCard()
+    end)
+    fishCard = fc
+    y = y - 82
 
     for i, item in ipairs(TW.LIST) do
         if item.header then
@@ -359,6 +428,7 @@ end
 function TW.Refresh()
     if not (win and win:IsShown()) then return end
     refreshSkinCard()
+    refreshFishCard()
     for _, row in ipairs(rowFrames) do
         local item = row.item
         local cur = getCVar(item.cvar)

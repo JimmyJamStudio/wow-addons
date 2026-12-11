@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.7"
+FP.version = "0.3.8"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -505,6 +505,18 @@ SlashCmdList.EZGG = function(msg)
         if key then key = key:upper() end
         if FP.Tweaks and FP.Tweaks.EnableFastSkinning then
             FP.Tweaks.EnableFastSkinning(key)
+        end
+    elseif cmd == "fish" or cmd == "fishing" then
+        local arg = rest and rest:match("^%s*(%S+)")
+        if arg and arg ~= "" then
+            local low = arg:lower()
+            if low == "clear" or low == "unbind" then
+                if FP.Fishing and FP.Fishing.SetKeybind then FP.Fishing.SetKeybind(nil) end
+            else
+                if FP.Fishing and FP.Fishing.SetKeybind then FP.Fishing.SetKeybind(arg:upper()) end
+            end
+        else
+            if FP.Fishing and FP.Fishing.TogglePole then FP.Fishing.TogglePole() end
         end
     elseif cmd == "lock" then
         FP.db.counter.locked = not FP.db.counter.locked

@@ -46,7 +46,8 @@ if ($luajit) {
             @("tools\test-collector.lua",  "addon\EZGG"),
             @("tools\test-secrets.lua",    "addon\EZGG"),
             @("tools\test-waypoint.lua",   "addon\EZGG"),
-            @("tools\test-market.lua",     "addon\EZGG")
+            @("tools\test-market.lua",     "addon\EZGG"),
+            @("tools\test-fishing.lua",    "addon\EZGG")
         )
         foreach ($t in $tests) {
             & $luajit $t[0] $t[1] | Out-Null

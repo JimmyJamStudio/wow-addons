@@ -6,7 +6,7 @@
 
 **Tired of installing 10+ separate addons just to play WoW: Forever?**
 
-**EZGG** is an all-in-one, **100% standalone, zero-dependency** HUD and companion built specifically for **WoW: Forever 1.60.1 (`Interface: 16001`)**. It combines a sleek Quest & Crafting Tracker, open floating 64-angle 3D Waypoint Arrow, Auction House Market Analytics & Direct 2-Click Shopping Drawer, Profession Cooldown Pop-Up Bar, 1-Click Fast Skinning & Instant Auto-Loot, all 28 Classic + Forever Dungeons, Auto Mount-Speed Travel Gear Swap, Action-Bar Spell Rank Upgrader, Quick Potion & 3-State On-Use Gear Bar, Auto-Locked Profession Tools, and Forever Secrets into one unified 8-tab Hub — with **4 live window skins** including **Emerald Forged** and **Warcraft Classic**.
+**EZGG** is an all-in-one, **100% standalone, zero-dependency** HUD and companion built specifically for **WoW: Forever 1.60.1 (`Interface: 16001`)**. It combines a sleek Quest & Crafting Tracker, open floating 64-angle 3D Waypoint Arrow, Auction House Market Analytics & Direct 2-Click Shopping Drawer, True 1-Button Cast & Reel Fishing, Profession Cooldown Pop-Up Bar, 1-Click Fast Skinning & Instant Auto-Loot, all 28 Classic + Forever Dungeons, Auto Mount-Speed Travel Gear Swap, Action-Bar Spell Rank Upgrader, Quick Potion & 3-State On-Use Gear Bar, Auto-Locked Profession Tools, and Forever Secrets into one unified 8-tab Hub — with **4 live window skins** including **Emerald Forged** and **Warcraft Classic**.
 
 ---
 
@@ -20,14 +20,15 @@
 - **Auto Mount-Speed Travel Gear Swap (`/ezgg gear`, `/ezgg travel`):** Auto-detects *Carrot on a Stick*, *Mithril Spurs* boots, *Riding Skill* gloves, and custom Forever mount-speed gear — equips on mount, restores combat gear on dismount (or automatically after combat if dazed), and auto-locks every swapped piece.
 - **Quick Potion & 3-State On-Use Gear Bar (`/ezgg potions`):** Combat-safe expandable **2–8 slot** bar with bag-style Right-click use, class-aware Best Buff Food, and **all equipped & bagged on-use gear** (necks, trinkets, rings, helms, cloaks, weapons). Features a 3-state **`EQ -> USE -> BACK`** flow with per-slot Auto vs Manual swap-back (auto-swaps *Luffa* right after use; keeps disguises like *Amulet of Draconic Subversion* equipped until Click 3 or `Alt+Click`!).
 - **Profession Cooldown Pop-Up Bar & Bank Reminders (`/ezgg craft`):** Tracks **Salt Shaker** (3d), **Mooncloth** (4d), and **Alchemy Transmutes** (incl. Forever's *Legionite* & *Alchemist's Stone*), alerts you what's missing or sitting in your bank (including right when you open your bank!), and pops up a floating **1-click Craft button** (multi-profession side-by-side!) as soon as all mats are in your bags — then vanishes once crafted.
-- **1-Click Fast Skinning & Instant Fast Auto-Loot (`/ezgg skin`, Tweaks tab):** Floating **`CLICK TO SKIN!`** pop-up appears when a looted, skinnable corpse is in range (only when you have Skinning + a Skinning Knife/Finkle's Skinner/Zulian Slicer). Left-Click to skin out of combat, or tap your Interact Key (`[F]`) to skin even mid-combat — plus a 1-click keybind card in **Tweaks** and 1-frame **Instant Fast Auto-Loot**.
+- **True 1-Button Cast & Reel Fishing (`/ezgg fish`, Tweaks tab):** Bind any key or mouse button (`MB4`, `MB5`, Middle-Click, Mouse Wheel) to cast **Fishing** (auto-applying your best bag lure first) and dynamically switch that **same button** to `INTERACTTARGET` while bobbing to reel in & auto-loot — plus optional **Double Right-Click anywhere on the water** (while single Right-Click + drag still turns your camera normally) and 1-click Fishing Pole / combat weapon swap.
+- **1-Click Fast Skinning & Instant Fast Auto-Loot (`/ezgg skin`, Tweaks tab):** One-click Interact Keybind card (`F`, Mouse Wheel, `MB4`/`MB5`) with wide Soft-Interact and 1-frame **Instant Fast Auto-Loot** for instant combat-safe skinning, bobber reeling, and pickups with zero floating popups or taint.
 - **Action Bar Spell Rank Checker & Auto-Upgrade Popup (`/ezgg ranks`):** Automatically scans your action bars & ranked macros after training new spells, offers a 1-click **`Upgrade All (N)`** popup out of combat, and lets you **Ignore** intentional downranks.
 - **Auto-Locked Profession Tools & Zero-Taint Bag Padlocks (`/ezgg lock`, `/ezgg keep`):** Automatically locks essential tools for your learned professions (*Salt Shaker*, *Philosopher's/Alchemist's Stone*, *Arclight Spanner*, *Runed Enchanting Rods*, *Blacksmith Hammers*, *Mining Pick*, *Skinning Knives*, *Fishing Poles*) with crisp gold bag padlocks, delete blocking, vendor buyback warnings, and 1-click unlock override — plus automatic protection for Tier 0 pieces, quest items, queued craft mats, and dungeon/raid keys.
 - **Configurable Status Bar, Undermine Reals & Peer Update Pings:** Tracks food, drink, ammo, pet food, potions, bandages, and live **Undermine Reals** with opt-in auto-sell junk, auto-repair, 1-click vendor restock, and quiet guild/party version checks.
 
 ### Built-In 3D Waypoint Arrow & AH Market Suite (Zero External Dependencies)
 - **Open Floating 64-Angle 3D Waypoint Arrow (`/way`):** Borderless 3D-perspective emerald directional arrow with smart 2-line **NPC / Quest** titles, live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and Blizzard map pin sync — no TomTom required.
-- **AH Market Analytics & Stock Charts (`/ezgg market`):** Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar, 45-day daily price & volume charts, **Buy Low** deals, **Sell High** bag alerts, and live item tooltip prices — no Auctionator required.
+- **AH Market Analytics & Stock Charts (`/ezgg market`):** Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar, 45-day daily price & volume charts, **`Movers`** (Top 10 Price Drops & Top 10 Price Rises to farm/sell), **Sell High** bag alerts, and live item tooltip prices — no Auctionator required.
 - **Direct 2-Click AH Shopping Drawer:** Auto-populates your active Craft Goals + missing mats + custom items, jumps Blizzard's AH straight to each item with quantity pre-filled, and lets you buy directly from the drawer (**`Buy xN` → `CONFIRM xN`**) with instant **`Bought (in mail)`** checkoff and **`Next Item ->`**.
 
 ### All 28 WoW: Forever Dungeons, Attunements, Secrets & Map Patrols
@@ -43,7 +44,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.4.zip` (or `EZGG-0.3.4-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.8.zip` (or `EZGG-0.3.8-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 
@@ -65,7 +66,7 @@ EZGG runs **100% standalone**, and integrates seamlessly if installed alongside:
 ## Development & Verification
 
 ```powershell
-# Syntax check, bytecode static linter, all 15 offline LuaJIT unit test suites, and release zips:
+# Syntax check, bytecode static linter, all 16 offline LuaJIT unit test suites, and release zips:
 pwsh -NoProfile -File EZGG\tools\package.ps1
 
 # Offline Visual UI Simulator & Layout Overlap Audit:

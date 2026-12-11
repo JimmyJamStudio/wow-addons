@@ -743,8 +743,8 @@ local function showTrackerOptions(anchor, opts)
     local hideExt = FP.db.tracker and FP.db.tracker.hideBlizzTracker and true or false
     local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
     local dot = function(on) return on and "|cff33f29e•|r " or "|cff586070•|r " end
-    local logoIc = (FP.Theme and FP.Theme.ICON and FP.Theme.ICON.LOGO)
-        and ("|T" .. FP.Theme.ICON.LOGO .. ":13:13:0:0|t ") or ""
+    local logoPath = FP.Theme and FP.Theme.ICON and (FP.Theme.ICON.LOGO_SM or FP.Theme.ICON.LOGO)
+    local logoIc = logoPath and ("|T" .. logoPath .. ":14:14:0:0|t ") or ""
     local entries = {
         { text = logoIc .. "|cff33f29eOpen EZGG Hub|r  |cff707c90(Dungeons · Craft · Gear · Settings)|r",
           tip = "Opens the main EZGG Hub window with tabs for Dungeons, Attunements, Crafting, Gear & Macros, Tweaks, and Settings.",
@@ -978,20 +978,27 @@ local function buildTracker()
 
     -- Clickable 1-click EZGG Hub logo button on the top-left of the tracker header!
     local hubBtn = CreateFrame("Button", nil, hdr)
-    hubBtn:SetSize(18, 18)
+    hubBtn:SetSize(21, 21)
     hubBtn:SetPoint("LEFT", 4, 0)
     hubBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     local hLogo = hubBtn:CreateTexture(nil, "ARTWORK")
     hLogo:SetAllPoints()
-    if T and T.ICON and T.ICON.LOGO then
-        hLogo:SetTexture(T.ICON.LOGO)
+    local logoTex = T and T.ICON and (T.ICON.LOGO_SM or T.ICON.LOGO)
+    if logoTex then
+        hLogo:SetTexture(logoTex)
         hLogo:SetTexCoord(0, 1, 0, 1)
     else
         hLogo:SetColorTexture(0.20, 0.95, 0.62, 0.90)
     end
     local hGlow = hubBtn:CreateTexture(nil, "HIGHLIGHT")
     hGlow:SetAllPoints()
-    hGlow:SetColorTexture(0.20, 0.95, 0.62, 0.25)
+    if logoTex then
+        hGlow:SetTexture(logoTex)
+        if hGlow.SetBlendMode then hGlow:SetBlendMode("ADD") end
+        if hGlow.SetAlpha then hGlow:SetAlpha(0.35) end
+    else
+        hGlow:SetColorTexture(0.20, 0.95, 0.62, 0.25)
+    end
     hubBtn:SetScript("OnClick", function(self, btn)
         if btn == "RightButton" and FP.UI and FP.UI.ShowMenu then
             FP.UI.ShowMenu(self)

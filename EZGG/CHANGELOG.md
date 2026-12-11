@@ -2,6 +2,19 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.8] - 2026-12-11
+
+### Fixed
+- **Blizzard Edit Mode Taint & Combat Safety (`Theme.lua`):** Fixed `[ADDON_ACTION_BLOCKED]` on `EZGGMountButton:SetScale()` when opening **Esc → Edit Mode** — switched EZGG's Edit Mode hook from Blizzard's `EventRegistry` to an isolated `EditModeManagerFrame` `OnShow`/`OnHide` post-hook deferred via `C_Timer.After(0)` so Edit Mode can never be tainted or block layout saving, and guarded all HUD scale/position updates against combat lockdown.
+- **Removed Leftover Floating Skin/Fish Prompts (`UI.lua`):** Completely removed the leftover `EZGGSkinPrompt` and `EZGGFishButton` blocks (eliminating the `UI.lua:2039` `SetColorTexture` error for skinners) and upgraded the Tweaks `Set Interact Key` capture button to accept `MB4`/`MB5` mouse side buttons.
+
+### Added & Improved
+- **True 1-Button Cast & Reel Fishing (`Fishing.lua`, `Bindings.xml`, `Tweaks.lua`, `Core.lua`):**
+  - **1-Key / 1-Mouse-Button (`MB4`, `MB5`, Middle-Click, Mouse Wheel, or any key):** Press when idle to cast **Fishing** (automatically applying your best bag lure first if **Auto-apply best Lure** is enabled and your pole has no lure active); while your bobber is in the water, EZGG dynamically overrides that **same exact button** to `INTERACTTARGET` so pressing it again on the splash reels in & auto-loots, then resets immediately back to Cast!
+  - **Double Right-Click Anywhere on the Water:** When a Fishing Pole is equipped (out of combat), quick Double Right-Click casts when idle and reels in when bobbing — while single Right-Click + drag still turns your camera normally.
+  - **Combat-Safe & Pole Swap (`/ezgg fish`):** Uses `SecureHandlerStateTemplate` (`[combat] -> self:ClearBindings()`) so entering combat can never leave a stuck bind, plus 1-click **`Equip Pole` / `Swap Back`** (remembers & restores your combat MH/OH weapons) in **Tweaks**, `/ezgg fish`, and the Minimap menu.
+- **Crisp 32×32 Tracker & Menu Emblem (`Media/logo-sm.tga`, `Goals.lua`, `Theme.lua`, `UI.lua`):** Added a dedicated supersampled `32×32` small-size emblem with a solid metallic emerald rim so the tracker header (`21×21`) and menu icons stay razor-sharp without bilinear ring aliasing, plus a circular additive hover glow.
+
 ## [0.3.7] - 2026-12-11
 
 ### Fixed

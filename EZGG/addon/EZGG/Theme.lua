@@ -157,6 +157,7 @@ end
 -- Classic-safe native WoW iconography (zero external texture dependencies).
 T.ICON = {
     LOGO       = "Interface\\AddOns\\EZGG\\Media\\logo",
+    LOGO_SM    = "Interface\\AddOns\\EZGG\\Media\\logo-sm",
     QUEST_GET  = "Interface\\GossipFrame\\AvailableQuestIcon",
     QUEST_TURN = "Interface\\GossipFrame\\ActiveQuestIcon",
     QUEST_LOG  = "Interface\\GossipFrame\\IncompleteQuestIcon",
@@ -1010,12 +1011,28 @@ function L.GetHUD(key)
     return db and db[key] or nil
 end
 
+local pendingHUDApply = {}
+local function isCombatBlocked(frame)
+    if not (InCombatLockdown and InCombatLockdown()) then return false end
+    return frame and frame.IsProtected and frame:IsProtected() and true or false
+end
+
 function L.ApplyHUD(key, frame)
     if not frame then return end
+    if isCombatBlocked(frame) then
+        pendingHUDApply[key] = frame
+        return
+    end
+    pendingHUDApply[key] = nil
     local spec = L.huds[key]
     local saved = L.GetHUD(key)
     local scale = (saved and saved.scale) or 1
-    if frame.SetScale then frame:SetScale(scale) end
+    if frame.SetScale then
+        local cur = (frame.GetScale and frame:GetScale()) or 1
+        if math.abs(cur - scale) > 0.001 then
+            frame:SetScale(scale)
+        end
+    end
     local p = (saved and saved.point) or (spec and spec.legacyPoint and spec.legacyPoint()) or (spec and spec.defaultPoint)
     if p then
         frame:ClearAllPoints()
@@ -1037,7 +1054,10 @@ end
 
 function L.SetHUDScale(key, frame, scale)
     scale = math.floor(math.max(0.65, math.min(1.60, scale or 1)) * 100 + 0.5) / 100
-    if frame and frame.SetScale then frame:SetScale(scale) end
+    if frame and frame.SetScale and not isCombatBlocked(frame) then
+        local cur = (frame.GetScale and frame:GetScale()) or 1
+        if math.abs(cur - scale) > 0.001 then frame:SetScale(scale) end
+    end
     local hdb = layoutDB().hud
     hdb[key] = hdb[key] or {}
     hdb[key].scale = scale
@@ -1144,7 +1164,7 @@ local function ensureMover(key, spec, target)
 
         mv:SetScript("OnDragStart", function(self)
             local t = self._target
-            if not t then return end
+            if not t or isCombatBlocked(t) then return end
             self._dragging = true
             local l, b = self:GetLeft(), self:GetBottom()
             local w, h = self:GetWidth(), self:GetHeight()
@@ -1156,6 +1176,12 @@ local function ensureMover(key, spec, target)
             self:StartMoving()
             self:SetScript("OnUpdate", function(s)
                 if not s._dragging then return end
+                if isCombatBlocked(t) then
+                    s._dragging = false
+                    s:StopMovingOrSizing()
+                    s:SetScript("OnUpdate", nil)
+                    return
+                end
                 local curL, curB = s:GetLeft(), s:GetBottom()
                 if curL and curB and t then
                     local sc = (t.GetScale and t:GetScale()) or 1
@@ -1170,7 +1196,7 @@ local function ensureMover(key, spec, target)
             self:StopMovingOrSizing()
             self:SetScript("OnUpdate", nil)
             local t = self._target
-            if t then
+            if t and not isCombatBlocked(t) then
                 local curL, curT = self:GetLeft(), self:GetTop()
                 local sc = (t.GetScale and t:GetScale()) or 1
                 local uTop = (UIParent and UIParent:GetTop() or 0)
@@ -1185,6 +1211,7 @@ local function ensureMover(key, spec, target)
         end)
         mv:SetScript("OnClick", function(self, btn)
             if btn == "RightButton" then
+                if isCombatBlocked(self._target) then return end
                 L.ResetHUD(key)
                 if self._target then
                     self:ClearAllPoints()
@@ -1195,7 +1222,7 @@ local function ensureMover(key, spec, target)
         end)
         mv:SetScript("OnMouseWheel", function(self, delta)
             local t = self._target
-            if not t then return end
+            if not t or isCombatBlocked(t) then return end
             local cur = (t.GetScale and t:GetScale()) or 1
             L.SetHUDScale(key, t, cur + delta * 0.05)
             self:ClearAllPoints()
@@ -1226,6 +1253,12 @@ end
 
 function L.SetEditMode(on, fromBlizzard)
     on = on and true or false
+    if on and InCombatLockdown and InCombatLockdown() then
+        if not fromBlizzard then
+            FP:Print("Can't enter HUD Move Mode during combat. Try right after combat!")
+        end
+        return
+    end
     if L.active == on then return end
     L.active = on
     if on then
@@ -1234,7 +1267,7 @@ function L.SetEditMode(on, fromBlizzard)
             if spec then
                 if spec.preview then pcall(spec.preview) end
                 local target = spec.getFrame and spec.getFrame()
-                if target then
+                if target and not isCombatBlocked(target) then
                     L.ApplyHUD(key, target)
                     local mv = ensureMover(key, spec, target)
                     mv:Show()
@@ -1247,9 +1280,11 @@ function L.SetEditMode(on, fromBlizzard)
     else
         for _, mv in pairs(L.movers) do mv:Hide() end
         if moveBar then moveBar:Hide() end
-        for _, key in ipairs(L.order) do
-            local spec = L.huds[key]
-            if spec and spec.endPreview then pcall(spec.endPreview) end
+        if not (InCombatLockdown and InCombatLockdown()) then
+            for _, key in ipairs(L.order) do
+                local spec = L.huds[key]
+                if spec and spec.endPreview then pcall(spec.endPreview) end
+            end
         end
     end
 end
@@ -1258,24 +1293,42 @@ function L.ToggleMove()
     L.SetEditMode(not L.active, false)
 end
 
+-- Defer Edit Mode callbacks out of Blizzard's secure ShowUIPanel / EnterEditMode
+-- execution stack so secure HUD frames (Mount/Potion buttons) are never touched
+-- inside Blizzard's secure callback and EditModeManagerFrame is never tainted!
+local function deferredEditMode(on)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function() L.SetEditMode(on, true) end)
+    else
+        L.SetEditMode(on, true)
+    end
+end
+
 local editModeHooked = false
 local function hookBlizzardEditMode()
     if editModeHooked then return end
     editModeHooked = true
-    if EventRegistry and EventRegistry.RegisterCallback then
-        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Enter", function() L.SetEditMode(true, true) end, L)
-        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", function() L.SetEditMode(false, true) end, L)
-    end
-    if EditModeManagerFrame and hooksecurefunc then
-        if EditModeManagerFrame.EnterEditMode then
-            pcall(hooksecurefunc, EditModeManagerFrame, "EnterEditMode", function() L.SetEditMode(true, true) end)
-        end
-        if EditModeManagerFrame.ExitEditMode then
-            pcall(hooksecurefunc, EditModeManagerFrame, "ExitEditMode", function() L.SetEditMode(false, true) end)
-        end
+    -- Hook OnShow/OnHide on EditModeManagerFrame (isolated C++ post-hook + C_Timer.After(0))
+    -- instead of inserting into Blizzard's EventRegistry table, so EditModeManagerFrame
+    -- and layout saving can NEVER be tainted!
+    if EditModeManagerFrame and EditModeManagerFrame.HookScript then
+        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnShow", function() deferredEditMode(true) end)
+        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function() deferredEditMode(false) end)
     end
 end
 FP:On("PLAYER_LOGIN", hookBlizzardEditMode)
+FP:On("PLAYER_REGEN_DISABLED", function()
+    if L.active then L.SetEditMode(false, true) end
+end)
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if next(pendingHUDApply) then
+        local todo = pendingHUDApply
+        pendingHUDApply = {}
+        for key, frame in pairs(todo) do
+            L.ApplyHUD(key, frame)
+        end
+    end
+end)
 
 ---------------------------------------------------------------------------
 -- Dedicated Movable Alert Banner (FP.ScreenAlert)
@@ -1504,7 +1557,7 @@ function T.AttachHub(win, activeKey)
     local logoTex = bar:CreateTexture(nil, "OVERLAY")
     logoTex:SetSize(20, 20)
     logoTex:SetPoint("LEFT", 8, -1)
-    logoTex:SetTexture(T.ICON.LOGO)
+    logoTex:SetTexture(T.ICON.LOGO_SM or T.ICON.LOGO)
     logoTex:SetTexCoord(0, 1, 0, 1)
     bar._fpLogoTex = logoTex
 
