@@ -1437,7 +1437,7 @@ local HUB_TABS = {
     { key = "attune",   label = "Attunements",   icon = T.ICON.ATTUNE,   tip = "Step-by-step Onyxia's Lair, Tier 0.5, MC & BWL attunement chains.", open = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() end end },
     { key = "secrets",  label = "Secrets",       icon = T.ICON.SECRETS,  tip = "Step-by-step WoW: Forever secrets, hidden pets (Excitable Slime, Gustjumper, Ta'shkal), and toys — pinnable to your Tracker.", open = function() if FP.Secrets and FP.Secrets.Show then FP.Secrets.Show() end end },
     { key = "craft",    label = "Crafting",      icon = T.ICON.CRAFT,    tip = "Skill-up planner, known recipes with live stat/buff tags, craft queue, Writs, and Favor.", open = function() if FP.CraftUI and FP.CraftUI.Show then FP.CraftUI.Show() end end },
-    { key = "market",   label = "Market",        icon = T.ICON.MARKET,   tip = "Built-in Auction House scanner, 45-day price & volume stock charts, Buy Low deals, and Sell High bag alerts.", open = function() if FP.MarketUI and FP.MarketUI.Show then FP.MarketUI.Show() end end },
+    { key = "market",   label = "Market",        icon = T.ICON.MARKET,   tip = "Built-in Auction House scanner, 45-day price & volume stock charts, Top Price Drops & Rises (Movers), and bag alerts.", open = function() if FP.MarketUI and FP.MarketUI.Show then FP.MarketUI.Show() end end },
     { key = "macros",   label = "Gear & Macros", icon = T.ICON.MACROS,   tip = "Auto Travel Mode mount-speed gear swap, Item Locking, Spell Rank Checker, and class macros.", open = function() if FP.Macros and FP.Macros.Show then FP.Macros.Show() end end },
     { key = "tweaks",   label = "Tweaks",        icon = T.ICON.TWEAKS,   tip = "Curated safe WoW visual & questing console commands (/console) with 1-click Apply/Reset.", open = function() if FP.Tweaks and FP.Tweaks.Show then FP.Tweaks.Show() end end },
     { key = "options",  label = "Settings",      icon = T.ICON.SETTINGS, tip = "1-click HUD Presets, Tracker & Alert styles, Restock & Auto-Buy, Quest Marks, and Mount button.", open = function() if FP.UI and FP.UI.ShowOptions then FP.UI.ShowOptions() end end },
@@ -1461,6 +1461,7 @@ end
 function T.OpenHub(key)
     for _, tab in ipairs(HUB_TABS) do
         if tab.key == key then
+            if FP.db then FP.db.lastHubTab = key end
             -- Capture current visible hub window's position before switching.
             for k, w in pairs(hubWindows) do
                 if w and w:IsShown() then

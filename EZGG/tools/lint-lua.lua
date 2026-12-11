@@ -40,7 +40,7 @@ local ALLOWED_GGET = setOf({
     "ceil", "floor", "abs", "min", "max", "mod", "random",
 
     -- Core WoW UI & frame globals
-    "CreateFrame", "UIParent", "WorldFrame", "GameTooltip", "ItemRefTooltip",
+    "CreateFrame", "UIParent", "WorldFrame", "GameTooltip", "ItemRefTooltip", "GetMouseFoci", "GetMouseFocus", "MouseIsOver",
     "DEFAULT_CHAT_FRAME", "UISpecialFrames", "StaticPopupDialogs", "StaticPopup_Show",
     "StaticPopup_Hide", "SlashCmdList", "Enum", "Settings", "SettingsPanel", "WorldMapFrame",
     "InterfaceOptions_AddCategory", "ShowUIPanel", "HideUIPanel", "CloseSpecialWindows",
@@ -77,7 +77,7 @@ local ALLOWED_GGET = setOf({
     "UnitName", "UnitClass", "UnitRace", "UnitFactionGroup", "UnitLevel", "UnitSex",
     "UnitGUID", "UnitExists", "UnitIsDead", "UnitIsDeadOrGhost", "UnitIsGhost",
     "UnitIsEnemy", "UnitIsFriend", "UnitCanAttack", "UnitIsPlayer", "UnitIsUnit",
-    "UnitIsTapDenied", "UnitAffectingCombat", "UnitClassification", "UnitCreatureType", "UnitReaction", "CanLootUnit",
+    "UnitIsTapDenied", "UnitAffectingCombat", "UnitClassification", "UnitCreatureType", "UnitReaction", "CanLootUnit", "UnitOnTaxi",
     "UnitCreatureFamily", "UnitPlayerControlled", "UnitInParty", "UnitInRaid",
     "UnitThreatSituation", "UnitDistanceSquared", "IsItemInRange", "CheckInteractDistance",
     "UnitHealth", "UnitHealthMax", "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitXP", "UnitXPMax",

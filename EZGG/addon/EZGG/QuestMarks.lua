@@ -1351,13 +1351,48 @@ end
 
 -- Also catch world objects on mouseover tooltip (works even if Soft-Interact is off or
 -- Midnight 12.0 hides softinteract GUIDs inside dungeons).
+-- Strictly ignores UI tooltips (World Map pins, Quest Tracker, Quest Log, bags, buttons)
+-- so hovering "Bijou's Belongings" on the map or tracker never fires a false "nearby" alert!
+local function isOverWorldNotUI(tt, hasObjGUID)
+    local owner = tt.GetOwner and select(2, pcall(tt.GetOwner, tt))
+    if owner and owner ~= UIParent and owner ~= WorldFrame then
+        return false
+    end
+    if hasObjGUID then return true end
+    if UnitOnTaxi and select(2, pcall(UnitOnTaxi, "player")) then
+        return false
+    end
+    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+        if not MouseIsOver or MouseIsOver(WorldMapFrame) then
+            return false
+        end
+    end
+    if GetMouseFoci then
+        local okF, foci = pcall(GetMouseFoci)
+        if okF and type(foci) == "table" then
+            for _, f in ipairs(foci) do
+                if f and f ~= WorldFrame then
+                    return false
+                end
+            end
+        end
+    elseif GetMouseFocus then
+        local okF, f = pcall(GetMouseFocus)
+        if okF and f and f ~= WorldFrame then
+            return false
+        end
+    end
+    return true
+end
+
 local function inspectObjectTooltip(tt, guid)
     if not (cfg().on and tt and tt == GameTooltip) then return end
     if tt.GetUnit and select(2, pcall(tt.GetUnit, tt)) then return end
     if tt.GetItem and select(2, pcall(tt.GetItem, tt)) then return end
+    local objID = objectIDFromGUID(guid)
+    if not isOverWorldNotUI(tt, objID ~= nil) then return end
     local line1 = _G["GameTooltipTextLeft1"]
     local name = line1 and line1.GetText and safeString(select(2, pcall(line1.GetText, line1)))
-    local objID = objectIDFromGUID(guid)
     if not objID and not name then return end
     local hits = QM.MatchObject(objID, name)
     if not hits then return end
@@ -1367,6 +1402,7 @@ local function inspectObjectTooltip(tt, guid)
     end
     alertObjectPickup(guid, objID, name, hits)
 end
+QM._InspectObjectTooltip = inspectObjectTooltip
 
 -- Alert once (with a crisp ding) when a quest objective's mob is first spotted in the area.
 local function maybeAlert(guid, npcID, name, hits, icon, early)

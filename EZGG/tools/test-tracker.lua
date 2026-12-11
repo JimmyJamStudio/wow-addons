@@ -523,8 +523,18 @@ function GetSubZoneText() return currentSubZone end
 questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Booty Bay" }
 questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 83929, title = "Show Me the Money!", level = 60, suggestedGroup = 0 }
 questObjs[83929] = { { text = "0/1 Tarnished Undermine Real", finished = false } }
--- Also add a collapsed Blizzard Quest Log header to verify EZGG warns & offers 1-click expand!
+-- Also add a collapsed Blizzard Quest Log header with a hidden quest (numQuests > visible)
+-- AND a Midnight-style collapsed header whose quests ARE still visible (must NOT trigger a false warning!).
+questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Duskwood", isCollapsed = true }
+questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 83931, title = "Visible Under Collapsed", level = 60, suggestedGroup = 0 }
+questObjs[83931] = { { text = "0/1 Test Item", finished = false } }
 questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Winterspring", isCollapsed = true }
+local origGetNum = C_QuestLog.GetNumQuestLogEntries
+C_QuestLog.GetNumQuestLogEntries = function()
+    local vis = 0
+    for _, e in ipairs(questLogEntries) do if not e.isHeader then vis = vis + 1 end end
+    return #questLogEntries, vis + 1 -- +1 genuinely hidden quest inside Winterspring!
+end
 
 local expandedArg = nil
 function ExpandQuestHeader(idx) expandedArg = idx end
@@ -539,14 +549,28 @@ local sawBootyHere, sawShowMeMoney, sawCollapsedWarn = false, false, false
 for _, row in ipairs(tracker._out) do
     if row.section and row.text:find("Booty Bay") and row.text:find("here") then sawBootyHere = true end
     if row.questID == 83929 and row.text:find("Show Me the Money!", 1, true) then sawShowMeMoney = true end
-    if row.text:find("collapsed Quest Log header") and row.sub and row.sub:find("Winterspring") then
+    if row.text:find("collapsed Quest Log header") and row.sub and row.sub:find("Winterspring") and not row.sub:find("Duskwood") then
         sawCollapsedWarn = true
         if row.onClick then row.onClick() end
     end
 end
 fails(sawBootyHere, "Subzone 'Booty Bay' matches GetSubZoneText() and floats to top as 'here'")
 fails(sawShowMeMoney, "Custom Forever quest 'Show Me the Money!' (not in QuestieDB) appears under Booty Bay")
-fails(sawCollapsedWarn and expandedArg == 0, "Collapsed Blizzard Quest Log header surfaces clickable 1-click expand row")
+fails(sawCollapsedWarn and expandedArg == 0, "Collapsed Blizzard Quest Log header with hidden quest surfaces 1-click expand row (and ignores headers whose quests are already visible)")
+
+-- When numQuests == visibleQuests (all quests already exposed by Midnight 12.0), collapsed banner MUST NOT show!
+C_QuestLog.GetNumQuestLogEntries = function()
+    local vis = 0
+    for _, e in ipairs(questLogEntries) do if not e.isHeader then vis = vis + 1 end end
+    return #questLogEntries, vis
+end
+G.Update()
+local sawFalseCollapsed = false
+for _, row in ipairs(tracker._out) do
+    if row.text:find("collapsed Quest Log header") then sawFalseCollapsed = true end
+end
+fails(not sawFalseCollapsed, "No false collapsed-header banner when C_QuestLog already returns all quests")
+C_QuestLog.GetNumQuestLogEntries = origGetNum
 
 -- Full inventory invariant: with autoCollapseZones=false, EVERY active non-deduped quest in questLogEntries
 -- must appear in tracker._out under BOTH groupByDest=true (target zone) AND groupByDest=false (default log zone)!
@@ -601,5 +625,50 @@ for _, row in ipairs(tracker._out) do
 end
 fails(sawSTVBootyHdr, "Stranglethorn Vale zone header surfaces '· Booty Bay' hub tag")
 fails(sawPixBootySub, "Completed Booty Bay quest sub-line shows 'Turn in: Pix Xizzix · Booty Bay'")
+
+-- 13. Non-quest crafted/consumable/trade-good objectives (e.g. Rugged Armor Kit classID=0 with only 3 random
+--     world-drop mobs in Tanaris, for 'Leather for Inclement Weather' [90854] in Mount Hyjal):
+--     MUST stay cleanly under Mount Hyjal and NEVER get hijacked into Tanaris!
+local origQObjs = _G.LibQuestieDB.Quest.objectives
+local origItemDrops = _G.LibQuestieDB.Item and _G.LibQuestieDB.Item.npcDrops
+local origGetInst = _G.GetItemInfoInstant
+_G.GetItemInfoInstant = function(id)
+    if id == 15564 then return 15564, "Consumable", "Item Enhancement", "", 133611, 0, 8 end -- Rugged Armor Kit (classID=0!)
+    return origGetInst and origGetInst(id) or nil
+end
+_G.LibQuestieDB.Quest.objectives = function(id)
+    if id == 90854 then return { nil, nil, { { 15564, "Rugged Armor Kit" }, { 15407, "Cured Rugged Hide" } } } end
+    return origQObjs(id)
+end
+_G.LibQuestieDB.Item = _G.LibQuestieDB.Item or {}
+_G.LibQuestieDB.Item.npcDrops = function(itemID)
+    if itemID == 15564 then return { 5427, 6520, 9118 } end -- exact 3 Tanaris mobs from QuestieDB!
+    return origItemDrops and origItemDrops(itemID) or {}
+end
+local origNpcSpawns2 = _G.LibQuestieDB.Npc.spawns
+_G.LibQuestieDB.Npc.spawns = function(npcID)
+    if npcID == 5427 or npcID == 6520 or npcID == 9118 then return { [440] = { { 50, 50 } } } end -- Tanaris!
+    return origNpcSpawns2(npcID)
+end
+questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Mount Hyjal" }
+questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 90854, title = "Leather for Inclement Weather", level = 57, suggestedGroup = 0 }
+questObjs[90854] = { { text = "0/2 Rugged Armor Kit", finished = false }, { text = "0/1 Cured Rugged Hide", finished = false } }
+currentZone, currentSubZone, currentAreaID = "Winterspring", "", 618
+FP.db.tracker.groupByDest = true
+FP.db.tracker.autoCollapseZones = false
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+G.Update()
+local leatherSec, leatherSub = nil, ""
+local curSecName = nil
+for _, row in ipairs(tracker._out) do
+    if row.section then curSecName = row.secKey end
+    if row.questID == 90854 then leatherSec, leatherSub = curSecName, row.sub or "" end
+end
+fails(leatherSec == "zone:Mount Hyjal", "Crafted consumable quest 'Leather for Inclement Weather' (Rugged Armor Kit) stays in Mount Hyjal (not hijacked to Tanaris), got " .. tostring(leatherSec))
+fails(not leatherSub:find("Tanaris", 1, true), "Generic crafted quest must NOT display misleading '-> Tanaris' sub-line")
+_G.GetItemInfoInstant = origGetInst
+_G.LibQuestieDB.Quest.objectives = origQObjs
+_G.LibQuestieDB.Item.npcDrops = origItemDrops
+_G.LibQuestieDB.Npc.spawns = origNpcSpawns2
 
 print("OK tracker")

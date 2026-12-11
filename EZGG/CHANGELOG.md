@@ -2,6 +2,17 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.7] - 2026-12-11
+
+### Fixed
+- **Crafted / Trade-Good Quest Zone Grouping (`Goals.lua`):** Non-Quest items (Consumables like *Rugged Armor Kit*, Trade Goods like *Rugged Leather* / *Runecloth* / *Mithril Bar*, and multi-zone world drops) no longer hijack quests out of their Quest Log zone or display misleading `-> Tanaris` arrows when QuestieDB lists a random world-drop mob in another zone (e.g. *Leather for Inclement Weather* stays cleanly under *Mount Hyjal*). Also prioritized Quest Log zone over unrelated zones in objective spawn selection.
+- **False "Quest Pickup Nearby" Alerts on Map / Tracker Hovers (`QuestMarks.lua`):** Hovering World Map pins, Quest Tracker entries, or Quest Log tooltips whose title matches a quest world object (such as *Bijou's Belongings*) no longer fires a false nearby pickup alert (including while on a flight path).
+- **Collapsed Quest Log Banner False Positives (`Goals.lua`):** Stopped showing the `+ N collapsed Quest Log headers` warning when `C_QuestLog` already returns every quest in your log (as on WoW: Forever 1.60.1 / Midnight 12.0), and removed a duplicate warning block.
+
+### Improved
+- **Quick Potion & Gadget Bar 1-Click Clear at Top (`UI.lua`):** Moved **`None — Clear this slot (empty)`** (and **`None — Remove this slot from bar`** for auto-collapsing extra slots 5–8) to the very top of the slot picker popup so you never have to scroll past your bag items to clear a slot.
+- **Hub Opens to Dungeons & Remembers Last Tab (`Theme.lua`, `UI.lua`, `Core.lua`):** Left-clicking the minimap button or typing `/ezgg` now opens straight to **`Dungeons`** (the first tab) instead of Settings, and remembers whichever Hub tab you visited last (`/ezgg options` / `settings` still jump directly to Settings).
+
 ## [0.3.6] - 2026-12-11
 
 ### Fixed

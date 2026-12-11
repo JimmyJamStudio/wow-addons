@@ -2045,7 +2045,9 @@ local function pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, p
                         best = {
                             areaID = areaID, x = pt[1], y = pt[2],
                             zoneName = zName, subZone = hubSubZoneForPoint(areaID, pt[1], pt[2]),
-                            inCurZone = inCur,
+                            inCurZone = inCur and true or false,
+                            inLogZone = inLog and true or false,
+                            score = score,
                         }
                     end
                     if not (inCur and px and py) then break end
@@ -2092,10 +2094,17 @@ local function questNavInfo(qid, isComplete, liveObjs, curAreaID, curZoneNorm, l
     local ITEM = LDB and LDB.Item
 
     local best = nil
-    local function consider(spawns, label, kind)
+    local function consider(spawns, label, kind, genericDrop)
         local p = pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, py)
         if not p then return end
-        if not best or (p.inCurZone and not best.inCurZone) then
+        if genericDrop then
+            -- Never send the player to a random far-away zone (like Tanaris) for a crafted/world-drop item!
+            if not p.inCurZone and not p.inLogZone then return end
+            p.genericDrop = true
+        end
+        local bestScore = best and (best.score or (best.inCurZone and 3 or (best.inLogZone and 2 or 1))) or 0
+        local pScore = p.score or (p.inCurZone and 3 or (p.inLogZone and 2 or 1))
+        if not best or pScore > bestScore then
             p.label = label
             p.kind = kind
             best = p
@@ -2182,14 +2191,27 @@ local function questNavInfo(qid, isComplete, liveObjs, curAreaID, curZoneNorm, l
             local itemID = type(entry) == "table" and entry[1]
             local lbl = type(entry) == "table" and entry[2]
             if itemID and not isDoneLabel(lbl) then
+                local getInst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+                local itemClassID
+                if getInst then
+                    local okI, _, _, _, _, _, cid = pcall(getInst, itemID)
+                    if okI then itemClassID = cid end
+                end
                 local droppers = safeCall(ITEM.npcDrops, itemID)
+                -- Non-quest items (Consumables like Rugged Armor Kit classID=0, Trade Goods like
+                -- Rugged Leather/Cured Rugged Hide classID=7, Gear, etc.) or items dropped by >12
+                -- mobs worldwide are crafted/AH/world-drop items — NEVER relocate a quest out of
+                -- its Quest Log zone into some random 0.01% dropper's zone like Tanaris!
+                local isNonQuestItem = (itemClassID ~= nil and itemClassID ~= 12)
+                local isGeneric = isNonQuestItem or (type(droppers) == "table" and #droppers > 12)
                 if type(droppers) == "table" and NPC and NPC.spawns then
-                    for idx = 1, math.min(#droppers, 10) do
+                    local cap = isGeneric and math.min(#droppers, 60) or math.min(#droppers, 15)
+                    for idx = 1, cap do
                         local npcID = droppers[idx]
                         local sp = safeCall(NPC.spawns, npcID)
                         if sp then
                             local nm = safeCall(NPC.name, npcID)
-                            consider(sp, lbl or nm or "Drop", "Objective")
+                            consider(sp, lbl or nm or "Drop", "Objective", isGeneric)
                             if best and best.inCurZone then return best end
                         end
                     end
@@ -2201,7 +2223,7 @@ local function questNavInfo(qid, isComplete, liveObjs, curAreaID, curZoneNorm, l
                         local sp = safeCall(OBJ.spawns, objID)
                         if sp then
                             local nm = safeCall(OBJ.name, objID)
-                            consider(sp, lbl or nm or "Object", "Objective")
+                            consider(sp, lbl or nm or "Object", "Objective", isGeneric)
                             if best and best.inCurZone then return best end
                         end
                     end
@@ -2435,7 +2457,7 @@ local function buildZoneQuestRows(showQItems)
     local QL = C_QuestLog
     if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return rows end
 
-    local okN, numEntries = pcall(QL.GetNumQuestLogEntries)
+    local okN, numEntries, numQuests = pcall(QL.GetNumQuestLogEntries)
     if not okN or not numEntries or numEntries <= 0 then return rows end
 
     -- Smart de-dup: skip main quests already shown in tracked Dungeon / Attunement sections,
@@ -2467,17 +2489,30 @@ local function buildZoneQuestRows(showQItems)
 
     local headerZone = "Quests"
     local collapsedHeaders = {}
+    local pendingCollapsedHdr = nil
+    local seenQuests = 0
+    local function flushPendingCollapsed()
+        if pendingCollapsedHdr then
+            collapsedHeaders[#collapsedHeaders + 1] = pendingCollapsedHdr
+            pendingCollapsedHdr = nil
+        end
+    end
     for i = 1, numEntries do
         local okI, info = pcall(QL.GetInfo, i)
         if okI and info then
             if info.isHeader then
+                flushPendingCollapsed()
                 if info.title and info.title ~= "" then headerZone = info.title end
                 if info.isCollapsed and info.title and info.title ~= "" then
-                    collapsedHeaders[#collapsedHeaders + 1] = info.title
+                    pendingCollapsedHdr = info.title
                 end
-            elseif not info.isHidden and info.questID and info.questID > 0 then
-                local qid = info.questID
-                if not dgMain[qid] and not attMain[qid] and not hiddenQ[qid] then
+            elseif info.questID and info.questID > 0 then
+                if not info.isHidden then
+                    -- A visible quest appeared under this header, so this header is NOT hiding quests!
+                    pendingCollapsedHdr = nil
+                    seenQuests = seenQuests + 1
+                    local qid = info.questID
+                    if not dgMain[qid] and not attMain[qid] and not hiddenQ[qid] then
                     local isComplete = safeCall(QL.IsComplete, qid) and true or false
                     local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
                     local objs = safeCall(QL.GetQuestObjectives, qid)
@@ -2513,14 +2548,14 @@ local function buildZoneQuestRows(showQItems)
                     end
                     local byDest = groupByDestEnabled()
                     local groupName, promoted, isCurGroup
-                    if byDest and nav and nav.zoneName and nav.zoneName ~= "" then
+                    if byDest and nav and nav.zoneName and nav.zoneName ~= "" and not nav.genericDrop then
                         local destNorm = normZone(nav.zoneName)
                         groupName = nav.zoneName
                         promoted = (destNorm ~= logZoneNorm)
                         isCurGroup = (curZoneNorm ~= nil and destNorm == curZoneNorm)
                             or (curSubNorm ~= nil and destNorm == curSubNorm)
                     else
-                        promoted = (not inCurByLog) and (inCurByNav or inCurByText) and (curZone ~= nil)
+                        promoted = (not inCurByLog) and ((inCurByNav and not (nav and nav.genericDrop)) or inCurByText) and (curZone ~= nil)
                         groupName = promoted and curZone or logZone
                         isCurGroup = inCurByLog or promoted
                     end
@@ -2544,9 +2579,16 @@ local function buildZoneQuestRows(showQItems)
                         nav = nav,
                         useItem = showQItems and specialItemForLogIdx(i) or nil,
                     }
+                    end
                 end
             end
         end
+    end
+    flushPendingCollapsed()
+    -- If C_QuestLog already returned every quest in the log (e.g. Forever 1.60.1 / Midnight 12.0
+    -- exposes quests even under collapsed Blizzard Quest Log headers), nothing is hidden!
+    if numQuests and numQuests > 0 and seenQuests >= numQuests then
+        collapsedHeaders = {}
     end
 
     if #groupOrder == 0 and #collapsedHeaders == 0 then return rows end
@@ -2730,26 +2772,68 @@ local function buildZoneQuestRows(showQItems)
             end,
         }
     end
-    if #collapsedHeaders > 0 then
-        local hdrList = table.concat(collapsedHeaders, ", ")
-        rows[#rows + 1] = {
-            text = string.format("|cffffd240+ %d collapsed Quest Log header%s|r |cff9aa4b4(click to expand)|r",
-                #collapsedHeaders, #collapsedHeaders == 1 and "" or "s"),
-            sub = "|cff8a909eHidden in Quest Log (L): " .. hdrList .. "|r",
-            rail = "active",
-            tip = "Collapsed Quest Log headers",
-            tipBody = "Blizzard's Quest Log hides quests inside collapsed zone headers (" .. hdrList .. ").\nClick to expand all headers so EZGG can track them.",
-            onClick = function()
-                if ExpandQuestHeader then
-                    pcall(ExpandQuestHeader, 0)
-                elseif C_QuestLog and C_QuestLog.ExpandQuestHeader then
-                    pcall(C_QuestLog.ExpandQuestHeader, 0)
-                end
-                FP:Schedule("goals", 0.15, G.Update)
-            end,
-        }
-    end
     return rows
+end
+
+function G.DebugQuest(query)
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then
+        FP:Print("Tracker Debug: C_QuestLog unavailable.")
+        return
+    end
+    local qLow = (query and query ~= "") and query:lower() or nil
+    local okN, nE, nQ = pcall(QL.GetNumQuestLogEntries)
+    local dgMain = (FP.Dungeons and FP.Dungeons.TrackedQuestRoles and select(1, FP.Dungeons.TrackedQuestRoles())) or {}
+    local attMain = (FP.Attune and FP.Attune.TrackedQuestRoles and FP.Attune.TrackedQuestRoles()) or {}
+    local hiddenQ = (FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests) or {}
+    local shownInTracker = {}
+    local rawInTracker = {}
+    if tracker and tracker._raw then
+        local curSec = "?"
+        for _, r in ipairs(tracker._raw) do
+            if r.section then curSec = (r.secKey or r.text or "?") end
+            if r.questID then rawInTracker[r.questID] = curSec end
+        end
+    end
+    if tracker and tracker._out then
+        local curSec = "?"
+        for _, r in ipairs(tracker._out) do
+            if r.section then curSec = (r.secKey or r.text or "?") end
+            if r.questID then shownInTracker[r.questID] = curSec end
+        end
+    end
+    FP:Print(string.format("Tracker Debug: entries=%s numQuests=%s curZone=%s (filter=%s)",
+        tostring(nE), tostring(nQ), tostring(currentZoneName() or "?"), tostring(qLow or "all")))
+    local hdr, hdrCol, hits = "?", false, 0
+    for i = 1, (okN and nE or 0) do
+        local okI, info = pcall(QL.GetInfo, i)
+        if okI and info then
+            if info.isHeader then
+                hdr = info.title or "?"
+                hdrCol = info.isCollapsed and true or false
+            elseif info.questID and info.questID > 0 then
+                local title = info.title or ("Quest " .. info.questID)
+                if (not qLow) or title:lower():find(qLow, 1, true) or tostring(info.questID) == qLow or hdr:lower():find(qLow, 1, true) then
+                    hits = hits + 1
+                    if hits <= 15 then
+                        local qid = info.questID
+                        local where = (shownInTracker[qid] and (shownInTracker[qid] .. " [EXPANDED]"))
+                            or (rawInTracker[qid] and (rawInTracker[qid] .. " [COLLAPSED — click header to expand]"))
+                            or (dgMain[qid] and ("dedup:dg:" .. tostring(dgMain[qid])))
+                            or (attMain[qid] and ("dedup:att:" .. tostring(attMain[qid])))
+                            or (hiddenQ[qid] and "hiddenByUser")
+                            or (info.isHidden and "isHidden=true")
+                            or "NOT_IN_TRACKER"
+                        FP:Print(string.format("  [%d] %s | logHdr=%s(col=%s) hidden=%s -> %s",
+                            qid, title, hdr, tostring(hdrCol), tostring(info.isHidden), tostring(where)))
+                    end
+                end
+            end
+        end
+    end
+    if hits == 0 then
+        FP:Print("  No matching quests found in C_QuestLog (check if it's in your Quest Log L or inside a collapsed header).")
+    end
 end
 
 function G.ApplyStyle()
@@ -3582,6 +3666,7 @@ local function updateTracker(lines)
     end
 
     tracker._collapsibleInfo = collapsibleInfo
+    tracker._raw = raw
     tracker._out = out
     tracker:Show()
     layoutTracker()

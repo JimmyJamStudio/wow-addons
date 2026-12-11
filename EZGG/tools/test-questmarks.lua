@@ -757,6 +757,40 @@ _G.UnitDistanceSquared = origUDS
 _G.InCombatLockdown = origICL
 units.target = nil
 
+-- 12i. Hovering a map pin / quest tracker tooltip titled like a quest pickup (e.g. "Bijou's Belongings")
+-- must NOT trigger a false "Quest pickup nearby" alert; real 3D world-object hover DOES alert!
+local bijouQuest = {
+    questID = 5001, title = "Bijou's Belongings", complete = false,
+    objectives = { { type = "object", text = "Bijou's Belongings: 0/1", numFulfilled = 0, numRequired = 1, finished = false } },
+}
+quests[#quests + 1] = bijouQuest
+QM.Changed(true)
+nowTime = nowTime + 10
+local fakePinOwner = {}
+local fakeOwner = fakePinOwner
+local fakeLinesAdded = 0
+local origGT, origGTL1, origFoci = _G.GameTooltip, _G.GameTooltipTextLeft1, _G.GetMouseFoci
+_G.GameTooltip = {
+    GetOwner = function() return fakeOwner end,
+    GetUnit = function() return nil end,
+    GetItem = function() return nil end,
+    AddLine = function() fakeLinesAdded = fakeLinesAdded + 1 end,
+}
+_G.GameTooltipTextLeft1 = { GetText = function() return "Bijou's Belongings" end }
+_G.GetMouseFoci = function() return { fakePinOwner } end
+local alertsBeforeHover = #alerts
+QM._InspectObjectTooltip(_G.GameTooltip, nil)
+fails(#alerts == alertsBeforeHover and fakeLinesAdded == 0,
+    "Hovering a map pin / tracker tooltip named 'Bijou's Belongings' must NOT fire a nearby pickup alert")
+
+-- Now hover an actual 3D world object (owner == UIParent, mouse over WorldFrame) -> DOES alert!
+fakeOwner = _G.UIParent
+_G.GetMouseFoci = function() return { _G.WorldFrame } end
+QM._InspectObjectTooltip(_G.GameTooltip, nil)
+fails(#alerts == alertsBeforeHover + 1 and fakeLinesAdded == 1,
+    "Hovering the real 3D world object 'Bijou's Belongings' fires the pickup alert cleanly")
+_G.GameTooltip, _G.GameTooltipTextLeft1, _G.GetMouseFoci = origGT, origGTL1, origFoci
+
 -- 13. Turning off clears all our marks/overlays and leaves foreign marks untouched.
 FP.db.questMarks.on = false
 QM.Changed()

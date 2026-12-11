@@ -218,7 +218,7 @@ end
 local function dot(on) return on and "|cff33f29e•|r " or "|cff586070•|r " end
 
 function UI.ToggleHub()
-    -- If any Hub window is already open, close it cleanly; otherwise open the main Hub.
+    -- If any Hub window is already open, close it cleanly; otherwise open the last-used Hub tab (defaulting to Dungeons, the first tab).
     if FP.Theme and FP.Theme._hubWindows then
         local closedAny = false
         for _, w in pairs(FP.Theme._hubWindows) do
@@ -229,7 +229,14 @@ function UI.ToggleHub()
         end
         if closedAny then return end
     end
-    UI.ToggleOptions()
+    local key = (FP.db and FP.db.lastHubTab) or "dungeons"
+    if FP.Theme and FP.Theme.OpenHub then
+        FP.Theme.OpenHub(key)
+    elseif FP.Dungeons and FP.Dungeons.Show then
+        FP.Dungeons.Show()
+    else
+        UI.ToggleOptions()
+    end
 end
 
 function UI.ShowMenu(anchor, opts)
@@ -2736,6 +2743,24 @@ local function showPotionSlotPicker(anchor, slotIdx)
     local cur = cfg.slots[slotIdx]
     local entries = {}
 
+    -- Put Clear / Empty right at the very top so removing any item is 1 click with zero scrolling!
+    if cur then
+        local removeExtra = (slotIdx > 4) and (cfg.collapseExtra ~= false)
+        entries[#entries + 1] = {
+            text = removeExtra
+                and "|cffff8040None — Remove this slot from bar|r"
+                or  "|cffff8040None — Clear this slot (empty)|r",
+            tip = removeExtra
+                and "Clears this item and collapses the extra slot off the bar."
+                or  "Clears this slot back to empty (+).",
+            value = function()
+                cfg.slots[slotIdx] = nil
+                UI.UpdatePotionBar()
+            end,
+        }
+        entries[#entries + 1] = { divider = true }
+    end
+
     -- If this slot holds equippable gear, offer 1-click swap back AND per-slot Auto-swap toggle!
     if cur and cur.kind == "item" and cur.id and itemEquipSlots(cur.id) then
         local eqSlot = equippedSlotForItem(cur.id)
@@ -2822,15 +2847,6 @@ local function showPotionSlotPicker(anchor, slotIdx)
         entries[#entries + 1] = { text = "|cff808080No usable potions, gadgets, or on-use gear found.|r", disabled = true }
     end
     entries[#entries + 1] = { divider = true }
-    if cur then
-        entries[#entries + 1] = {
-            text = "|cffff8040Clear this slot|r",
-            value = function()
-                cfg.slots[slotIdx] = nil
-                UI.UpdatePotionBar()
-            end,
-        }
-    end
     local nextCount = (cfg.count == 2 and 4) or (cfg.count == 4 and 6) or (cfg.count == 6 and 8) or 2
     entries[#entries + 1] = {
         text = string.format("Max slots: |cff33f29e%d|r  |cff707c90(click -> %d)|r", cfg.count, nextCount),

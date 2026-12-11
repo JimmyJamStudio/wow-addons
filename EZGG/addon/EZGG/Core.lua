@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.6"
+FP.version = "0.3.7"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -338,14 +338,21 @@ SlashCmdList.EZGG = function(msg)
     local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
 
-    if cmd == "" or cmd == "options" or cmd == "config" then
+    if cmd == "" then
+        if FP.UI and FP.UI.ToggleHub then FP.UI.ToggleHub() else FP.UI.ToggleOptions() end
+    elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         FP.UI.ToggleOptions()
     elseif cmd == "craft" or cmd == "crafting" or cmd == "plan" then
         FP.CraftUI.Toggle()
     elseif cmd == "goals" or cmd == "goal" or cmd == "queue" or cmd == "shop" then
         FP.CraftUI.ShowGoals()
     elseif cmd == "tracker" then
-        FP.Goals.ToggleTracker()
+        local sub, q = (rest or ""):match("^(%S+)%s*(.-)$")
+        if sub and (sub:lower() == "debug" or sub:lower() == "find") then
+            if FP.Goals and FP.Goals.DebugQuest then FP.Goals.DebugQuest(q) end
+        else
+            FP.Goals.ToggleTracker()
+        end
     elseif cmd == "writs" or cmd == "writ" then
         FP.CraftUI.ShowWrits()
     elseif cmd == "favor" or cmd == "favour" or cmd == "trade" then
