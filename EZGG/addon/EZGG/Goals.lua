@@ -1600,6 +1600,18 @@ syncItemButtons = function(fadeInCombat)
     end
 end
 
+local function accentHex()
+    return (FP.Theme and FP.Theme.AccentHex and FP.Theme.AccentHex()) or "|cff33f29e"
+end
+
+local function accentRGB()
+    return (FP.Theme and FP.Theme.AccentRGB and FP.Theme.AccentRGB()) or { 0.20, 0.95, 0.62, 1 }
+end
+
+local function isWarcraftSkin()
+    return FP.Theme and FP.Theme.WindowSkin and FP.Theme.WindowSkin() == "warcraft"
+end
+
 layoutTracker = function()
     if not (tracker and tracker._out) then return end
     local out = tracker._out
@@ -1617,12 +1629,15 @@ layoutTracker = function()
         FP.Theme.ApplyHUDStyle(tracker, hudStyle)
     end
     if tracker.hdrBg then
+        local isWow = isWarcraftSkin()
         if isMinimal then
             tracker.hdrBg:SetColorTexture(0.04, 0.05, 0.08, collapsed and 0.45 or 0.0)
         elseif isSolid then
-            tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.96)
+            if isWow then tracker.hdrBg:SetColorTexture(0.14, 0.11, 0.07, 0.96)
+            else tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.96) end
         else
-            tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.72)
+            if isWow then tracker.hdrBg:SetColorTexture(0.13, 0.10, 0.07, 0.80)
+            else tracker.hdrBg:SetColorTexture(0.08, 0.10, 0.14, 0.72) end
         end
     end
     if tracker.minV then tracker.minV:SetShown(collapsed) end
@@ -1635,11 +1650,12 @@ layoutTracker = function()
             tracker.hdrTitle:SetShadowColor(0, 0, 0, 0.95)
         end
         local qTag = questCountTag()
+        local acHex = accentHex()
         if collapsed then
-            local summary = (out[1] and out[1].text) or "|cff33f29eEZGG|r |cff8a909eTracker|r"
+            local summary = (out[1] and out[1].text) or (acHex .. "EZGG|r |cff8a909eTracker|r")
             tracker.hdrTitle:SetText(summary .. "  " .. qTag)
         else
-            tracker.hdrTitle:SetText("|cff33f29eEZGG|r |cff8a909eTracker|r  " .. qTag)
+            tracker.hdrTitle:SetText(acHex .. "EZGG|r |cff8a909eTracker|r  " .. qTag)
         end
     end
 
@@ -1795,7 +1811,11 @@ layoutTracker = function()
             end
         end
         if r.secTop then r.secTop:SetShown(isSec and not isMinimal) end
-        if r.secAccent then r.secAccent:SetShown(isSec) end
+        local ac = accentRGB()
+        if r.secAccent then
+            r.secAccent:SetColorTexture(ac[1], ac[2], ac[3], 0.92)
+            r.secAccent:SetShown(isSec)
+        end
         if r.secChevron then
             if isSec and line.secCollapsible then
                 r.secChevron:SetExpanded(not line.secCollapsed)
@@ -1810,6 +1830,7 @@ layoutTracker = function()
                 local barW = math.max(contentW - 2, 1)
                 r.progBg:Show()
                 if frac > 0 then
+                    r.progFill:SetColorTexture(ac[1], ac[2], ac[3], 0.90)
                     r.progFill:SetWidth(math.max(2, math.floor(barW * frac + 0.5)))
                     r.progFill:Show()
                 else
@@ -2548,8 +2569,9 @@ local function buildZoneQuestRows(showQItems)
         end)
 
         local total = #g.quests
+        local acHex = accentHex()
         local countStr = g.ready > 0
-            and string.format("|cff33f29e%d|r/%d ready", g.ready, total)
+            and string.format("%s%d|r/%d ready", acHex, g.ready, total)
             or string.format("%d active", total)
         local hereTag = g.isCur and "  |cff6e7888· here|r" or ""
         local secKey = "zone:" .. g.name
@@ -2583,7 +2605,7 @@ local function buildZoneQuestRows(showQItems)
         local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
             and (FP.Theme.IconTag(FP.Theme.ICON.ZONE, 12) .. " ") or ""
         rows[#rows + 1] = {
-            text = string.format("%s|cff33f29e%s|r%s  |cff9aa4b4%s|r%s", zIcon, g.name, hubTag, countStr, hereTag),
+            text = string.format("%s%s%s|r%s  |cff9aa4b4%s|r%s", zIcon, acHex, g.name, hubTag, countStr, hereTag),
             section = true,
             secKey = secKey,
             secIsZone = true,
@@ -2731,7 +2753,9 @@ local function buildZoneQuestRows(showQItems)
 end
 
 function G.ApplyStyle()
-    if tracker and tracker._out and layoutTracker then
+    if tracker and FP.db then
+        G.Update()
+    elseif tracker and tracker._out and layoutTracker then
         layoutTracker()
     end
 end

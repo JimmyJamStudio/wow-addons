@@ -63,9 +63,9 @@ end
 local function formatZone(w, includeCoords)
     if not (w and w[1]) then return "" end
     local z, x, y = w[1], w[2], w[3]
-    local out = string.format("%s%s|r", z[3] or "|cffc8d0dc", z[2] or "?")
+    local out = string.format("%s%s|r", z[3] or "|cffd6e0ec", z[2] or "?")
     if includeCoords and x and y then
-        out = out .. string.format(" |cff7c8594(%.0f, %.0f)|r", x, y)
+        out = out .. string.format(" |cffb4c0d0(%.0f, %.0f)|r", x, y)
     end
     return out
 end
@@ -75,7 +75,7 @@ local function formatWhereLine(w, includeCoords)
     local npc = w[4]
     local ztxt = formatZone(w, includeCoords)
     if npc and npc ~= "" then
-        return "|cffc8d0dc" .. npc .. "|r · " .. ztxt
+        return "|cffe4ebf5" .. npc .. "|r · " .. ztxt
     end
     return ztxt
 end
@@ -86,9 +86,9 @@ local function formatTurnIn(e, includeCoords)
     local line = formatWhereLine(dest, includeCoords)
     if not line then return nil end
     if e.turnin then
-        return "|cff7c8594Turn in:|r " .. line
+        return "|cff9eb2ccTurn in:|r " .. line
     end
-    return "|cff7c8594Return to|r " .. line
+    return "|cff9eb2ccReturn to|r " .. line
 end
 
 -- Helper: builds the full 24-step Dungeon Set 2 (Tier 0.5) upgrade chain for Horde or Alliance.
@@ -874,11 +874,11 @@ local function currentAttune()
 end
 
 local STATE = {
-    done   = { "|cff33f29edone|r",     0.45 },
-    active = { "|cffffd200in log|r",   1.00 },
-    ready  = { "|cffffffffnext|r",     1.00 },
-    level  = { "|cffff8040lvl %d|r",   0.80 },
-    later  = { "|cff7a8290later|r",    0.65 },
+    done   = { "|cff33f29eDONE|r",     0.58 },
+    active = { "|cffffd200IN LOG|r",   1.00 },
+    ready  = { "|cff33f29eNEXT|r",     1.00 },
+    level  = { "|cffff944dLVL %d|r",   0.92 },
+    later  = { "|cff94a3b8LATER|r",    0.90 },
 }
 
 local function stepTooltip(row)
@@ -925,6 +925,15 @@ local function getRow(i)
     r = CreateFrame("Button", nil, content)
     r:SetWidth(WIDTH - 52)
     r:SetHeight(ROW_H)
+    r.cardBg = r:CreateTexture(nil, "BACKGROUND")
+    r.cardBg:SetPoint("TOPLEFT", 0, -1)
+    r.cardBg:SetPoint("BOTTOMRIGHT", 0, 1)
+    r.cardBg:SetColorTexture(0.035, 0.048, 0.072, 0.62)
+    r.accentBar = r:CreateTexture(nil, "ARTWORK")
+    r.accentBar:SetPoint("TOPLEFT", 0, -1)
+    r.accentBar:SetPoint("BOTTOMLEFT", 0, 1)
+    r.accentBar:SetWidth(3)
+    r.accentBar:Hide()
     if T then T.RowHighlight(r, i) end
     r.div = T and T.Divider(r) or nil
     if r.div then
@@ -932,25 +941,33 @@ local function getRow(i)
         r.div:SetPoint("BOTTOMRIGHT", -4, 0)
     end
     r.state = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.state:SetPoint("TOPLEFT", 8, -7)
-    r.state:SetWidth(58)
+    r.state:SetPoint("TOPLEFT", 10, -8)
+    r.state:SetWidth(54)
     r.state:SetJustifyH("LEFT")
+    r.state:SetShadowColor(0, 0, 0, 0.9)
+    r.state:SetShadowOffset(1, -1)
     r.title = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    r.title:SetPoint("TOPLEFT", 70, -6)
-    r.title:SetWidth(300)
+    r.title:SetPoint("TOPLEFT", 68, -7)
+    r.title:SetWidth(308)
     r.title:SetJustifyH("LEFT")
     r.title:SetWordWrap(true)
+    r.title:SetShadowColor(0, 0, 0, 0.9)
+    r.title:SetShadowOffset(1, -1)
     r.where = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.where:SetPoint("TOPRIGHT", -8, -7)
+    r.where:SetPoint("TOPRIGHT", -10, -8)
     r.where:SetWidth(244)
     r.where:SetJustifyH("RIGHT")
     r.where:SetWordWrap(true)
+    r.where:SetShadowColor(0, 0, 0, 0.9)
+    r.where:SetShadowOffset(1, -1)
     r.todo = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.todo:SetPoint("TOPLEFT", 70, -24)
+    r.todo:SetPoint("TOPLEFT", 68, -25)
     r.todo:SetWidth(WIDTH - 134)
     r.todo:SetJustifyH("LEFT")
     r.todo:SetWordWrap(true)
-    r.todo:SetTextColor(0.76, 0.80, 0.86)
+    r.todo:SetTextColor(0.85, 0.89, 0.95)
+    r.todo:SetShadowColor(0, 0, 0, 0.9)
+    r.todo:SetShadowOffset(1, -1)
     r:SetScript("OnEnter", function(self) if self.step then stepTooltip(self) end end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self) if self.step then A.Waypoint(self.step) end end)
@@ -960,20 +977,27 @@ end
 
 local function build()
     local T = FP.Theme
-    win = T.Window("EZGGAttune", WIDTH, 560, "Raid Attunements")
+    win = T.Window("EZGGAttune", WIDTH, 560, "Attunements & Tier 0.5")
     if T.AttachHub then T.AttachHub(win, "attune") end
 
-    local dgBtn = T.Button(win.header, 118, 22, "Dungeon quests", { small = true })
+    local dgBtn = T.Button(win.header, 112, 22, "Dungeon quests", { small = true })
     dgBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
     dgBtn:SetScript("OnClick", function()
         if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end
     end)
 
-    -- Attunement selector tabs (Onyxia's Lair | Molten Core | Blackwing Lair)
+    local setsBtn = T.Button(win.header, 102, 22, "Dungeon Sets", { small = true })
+    setsBtn:SetPoint("RIGHT", dgBtn, "LEFT", -6, 0)
+    setsBtn:SetScript("OnClick", function()
+        if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show("sets") end
+    end)
+
+    -- Selector tabs (Onyxia's Lair | Tier 0.5 Quest Chain | Molten Core | Blackwing Lair)
     local tx = 14
     for i, att in ipairs(A.LIST) do
-        local tw = #att.name > 12 and 126 or 108
-        local tab = T.Tab(win, tw, 24, att.name)
+        local label = (att.key == "t05") and "Tier 0.5 Quest Chain" or att.name
+        local tw = math.max(108, math.min(160, #label * 7 + 20))
+        local tab = T.Tab(win, tw, 24, label)
         tab:SetPoint("TOPLEFT", tx, -43)
         tab:SetScript("OnClick", function()
             selectedKey = att.key
@@ -1054,10 +1078,14 @@ function A.Update()
     local faction = UnitFactionGroup("player") or "?"
     local xpTag = (xpLeft and xpLeft > 0) and ("  ·  |cffb48eff" .. formatNum(xpLeft) .. " XP|r left") or ""
     local upTag = att.unreleased and "  |cffffd240[Upcoming — subject to Forever changes]|r" or ""
-    header:SetText(string.format("|cffffffff%s|r |cff8a909e(%s)|r  —  |cff33f29e%d|r/%d steps done%s%s",
-        att.name, faction, done, total, xpTag, upTag))
+    local T = FP.Theme
+    local accentHex = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
+    local ar, ag, ab = 0.20, 0.95, 0.62
+    if T and T.AccentRGB then ar, ag, ab = T.AccentRGB() end
+    header:SetText(string.format("|cffffffff%s|r |cff9aa4b4(%s)|r  —  %s%d|r/%d steps done%s%s",
+        att.name, faction, accentHex, done, total, xpTag, upTag))
     if rewardText then
-        rewardText:SetText("|cff8a909eReward:|r |cffd6dde8" .. (att.reward or "") .. "|r")
+        rewardText:SetText("|cff9eb2ccReward:|r |cffe6edf6" .. (att.reward or "") .. "|r")
     end
     if progBar then progBar:SetProgress(done, total) end
     local hideDone = FP.db.attuneHideDone and true or false
@@ -1074,20 +1102,51 @@ function A.Update()
             local st = STATE[e.state] or STATE.later
             r.step = e
             local inDungeonTurnIn = e.turnin and e.turnin[2] == nil
-            if e.state == "active" and e.complete and not (inDungeonTurnIn and not e.progress) then
-                r.state:SetText("|cff33f29eturn in|r")
+            local isTurnIn = (e.state == "active" and e.complete and not (inDungeonTurnIn and not e.progress))
+            local isHighlight = (e.state == "ready" or e.state == "active")
+            if isTurnIn then
+                r.state:SetText("|cff33f29eTURN IN|r")
+            elseif e.state == "ready" then
+                r.state:SetText(accentHex .. "NEXT|r")
             else
                 r.state:SetText(st[1]:format(e.level))
             end
+
+            if r.cardBg then
+                if isHighlight then
+                    r.cardBg:SetColorTexture(0.06, 0.085, 0.12, 0.80)
+                elseif i % 2 == 0 then
+                    r.cardBg:SetColorTexture(0.04, 0.055, 0.082, 0.66)
+                else
+                    r.cardBg:SetColorTexture(0.03, 0.042, 0.064, 0.56)
+                end
+            end
+            if r.accentBar then
+                if isTurnIn then
+                    r.accentBar:SetColorTexture(0.20, 0.95, 0.62, 0.95)
+                    r.accentBar:Show()
+                elseif e.state == "active" then
+                    r.accentBar:SetColorTexture(1.00, 0.82, 0.20, 0.95)
+                    r.accentBar:Show()
+                elseif e.state == "ready" then
+                    r.accentBar:SetColorTexture(ar, ag, ab, 0.95)
+                    r.accentBar:Show()
+                else
+                    r.accentBar:Hide()
+                end
+            end
+
+            local numColor = isHighlight and accentHex or "|cff94a3b8"
+            local titleColor = isHighlight and "|cffffffff" or "|cffe8eef7"
             local numTag = e.optional and "|cffffd240[Optional · 1/group]|r "
-                or string.format("|cff7c8594%d.|r ", stepNum)
-            r.title:SetText(numTag .. e.title)
+                or string.format("%s%d.|r ", numColor, stepNum)
+            r.title:SetText(numTag .. titleColor .. e.title .. "|r")
 
             local dest = (e.state == "active" and e.complete and e.turnin) or e.where
             if dest and dest[1] then
                 local npc = dest[4]
                 local ztxt = formatZone(dest, true)
-                r.where:SetText(npc and ("|cffe2e7f0" .. npc .. "|r\n" .. ztxt) or ztxt)
+                r.where:SetText(npc and ("|cfff0f4fa" .. npc .. "|r\n" .. ztxt) or ztxt)
             elseif e.dungeon then
                 r.where:SetText("|cff38bdf8" .. e.dungeon .. "|r")
             else
@@ -1100,17 +1159,18 @@ function A.Update()
                 if ti then detail = detail .. "\n" .. ti end
             end
             if e.xp and e.xp > 0 then
-                detail = "|cffb48eff" .. formatNum(e.xp) .. " XP|r |cff646c7a·|r " .. detail
+                detail = "|cffc4a2ff" .. formatNum(e.xp) .. " XP|r |cff8a98ac·|r " .. detail
             end
             r.todo:SetText(detail)
+            r.todo:SetTextColor(isHighlight and 0.90 or 0.82, isHighlight and 0.93 or 0.87, isHighlight and 0.98 or 0.93)
 
             local titleH = r.title.GetStringHeight and r.title:GetStringHeight() or 14
             local whereH = r.where.GetStringHeight and r.where:GetStringHeight() or 14
             local topH = math.max(titleH, whereH, 14)
             r.todo:ClearAllPoints()
-            r.todo:SetPoint("TOPLEFT", 70, -(7 + topH + 4))
+            r.todo:SetPoint("TOPLEFT", 68, -(8 + topH + 4))
             local subH = r.todo.GetStringHeight and r.todo:GetStringHeight() or 14
-            local rowH = math.max(ROW_H, 7 + topH + 4 + subH + 8)
+            local rowH = math.max(ROW_H, 8 + topH + 4 + subH + 9)
             r:ClearAllPoints()
             r:SetPoint("TOPLEFT", 0, y)
             r:SetHeight(rowH)

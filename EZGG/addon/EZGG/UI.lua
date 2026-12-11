@@ -1,4 +1,4 @@
---Ooo awesome! and the Arrow looks good! Maybe the Text could bem ore of the actual target instead of the quest name EZGG: HUD counter, popup menu, and options window
+--Ooo awesome! and the Arrow looks good! Maybe the Text could bem ore of the actual target instead of the quest namew EZGG: HUD counter, popup menu, and options window
 local _, FP = ...
 local UI = {}
 FP.UI = UI
@@ -274,6 +274,8 @@ function UI.ShowMenu(anchor, opts)
               FP:Refresh()
               reopen()
           end },
+        { text = ic("Interface\\Icons\\Trade_Fishing") .. (UI.IsFishingPoleEquipped and UI.IsFishingPoleEquipped() and "|cff33f29eExit Fishing Mode (Swap Weapons)|r" or "Fishing Mode (Equip Pole)"),
+          value = function() if UI.ToggleFishingMode then UI.ToggleFishingMode() end end },
         { text = dot(db.minimap.shown) .. "Minimap button", keepOpen = true,
           value = function() UI.SetMinimapShown(not db.minimap.shown); reopen() end },
         { text = (FP.Layout and FP.Layout.active and "|cff33f29eDone moving HUD|r" or "Move HUD (Edit Mode)"),
@@ -767,9 +769,13 @@ local function updateCounter()
             local valColor = row.currency and "|cfffff0a8" or colorFor(row)
             parts[#parts + 1] = string.format("%s%s%s|r %s%s|r", counterIconFor(row), labelColor, row.short, valColor, formatCount(row.count))
         end
+        counter.text:SetWidth(0)
         counter.text:SetText(table.concat(parts, "  |cff3a4252·|r  "))
         counter.text:Show()
-        counter:SetSize(math.floor(counter.text:GetStringWidth() + 24), math.max(24, math.floor(counter.text:GetStringHeight() + 12)))
+        local rawW = (counter.text.GetUnboundedStringWidth and counter.text:GetUnboundedStringWidth())
+            or counter.text:GetStringWidth() or 120
+        local padW = math.max(28, 22 + #rows * 3)
+        counter:SetSize(math.ceil(rawW + padW), math.max(24, math.floor(counter.text:GetStringHeight() + 12)))
     else
         counter.text:Hide()
         local numRows = math.ceil(#rows / cols)
@@ -1593,11 +1599,10 @@ end)
 -- Fast Skinning Prompt (pops up when a skinnable corpse is in interact range)
 -- Works IN COMBAT & out of combat using Blizzard's Soft-Interact + Interact Key.
 ---------------------------------------------------------------------------
-local skinPrompt, skinClickCatcher
+local skinPrompt
 local skinHasProf, skinProfDirty = false, true
 local skinBindingMode = false
 local skinCastingUntil = 0
-local pendingSkinCatcher = false
 local SKIN_ICON = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01"
 local SKINNING_KNIFE_IDS = { 7005, 12709, 19901 } -- Skinning Knife, Finkle's Skinner, Zulian Slicer
 
@@ -1607,6 +1612,8 @@ local function skinDB()
     return FP.db.skinPrompt
 end
 
+local SKINNING_SPELLS = { 8613, 8617, 8618, 10768 }
+
 local function playerHasSkinningKnife()
     local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
     if getCount then
@@ -1614,11 +1621,11 @@ local function playerHasSkinningKnife()
             local ok, n = pcall(getCount, id, false)
             if ok and type(n) == "number" and n > 0 then return true end
         end
-        return false
     end
     if IsEquippedItem then
         for _, id in ipairs(SKINNING_KNIFE_IDS) do
-            if IsEquippedItem(id) then return true end
+            local ok, eq = pcall(IsEquippedItem, id)
+            if ok and eq then return true end
         end
     end
     if FP.Items and FP.Items.CountAll and FP.Items.BagIDs then
@@ -1626,34 +1633,66 @@ local function playerHasSkinningKnife()
         for _, id in ipairs(SKINNING_KNIFE_IDS) do
             if (counts[id] or 0) > 0 then return true end
         end
+        -- Fallback for custom Forever skinning knives by name
+        local getName = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
+        if getName then
+            for id, cnt in pairs(counts) do
+                if cnt > 0 then
+                    local okN, nm = pcall(getName, id)
+                    if okN and type(nm) == "string" and nm:lower():find("skinning knife", 1, true) then
+                        return true
+                    end
+                end
+            end
+        end
     end
     return false
 end
 
 local function playerHasSkinning()
+    if not skinProfDirty and skinHasProf then return true end
+    -- Fast, always-ready check: Classic/Forever Skinning passive spell ranks
+    if IsSpellKnown then
+        for _, sid in ipairs(SKINNING_SPELLS) do
+            local okS, known = pcall(IsSpellKnown, sid)
+            if okS and known then
+                skinHasProf = true
+                skinProfDirty = false
+                return true
+            end
+        end
+    end
     if not skinProfDirty then return skinHasProf end
-    skinProfDirty = false
+    local foundAnyProf = false
     skinHasProf = false
     if GetProfessions and GetProfessionInfo then
         local idx = { GetProfessions() }
         for i = 1, 6 do
             if idx[i] then
+                foundAnyProf = true
                 local ok, name, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, idx[i])
                 if ok and (skillLine == 393 or (type(name) == "string" and name:lower() == "skinning")) then
                     skinHasProf = true
+                    skinProfDirty = false
                     return true
                 end
             end
         end
-    elseif GetNumSkillLines and GetSkillLineInfo then
-        for i = 1, (GetNumSkillLines() or 0) do
+    end
+    if not skinHasProf and GetNumSkillLines and GetSkillLineInfo then
+        local nSkills = GetNumSkillLines() or 0
+        if nSkills > 0 then foundAnyProf = true end
+        for i = 1, nSkills do
             local ok, name, isHeader = pcall(GetSkillLineInfo, i)
             if ok and not isHeader and type(name) == "string" and name:lower() == "skinning" then
                 skinHasProf = true
+                skinProfDirty = false
                 return true
             end
         end
     end
+    -- Only cache a negative result once professions/skill lines have actually loaded!
+    if foundAnyProf then skinProfDirty = false end
     return skinHasProf
 end
 
@@ -1671,38 +1710,85 @@ local function formatBindKey(k)
     return short
 end
 
+local NON_SKINNABLE_CREATURE_TYPES = {
+    ["humanoid"] = true, ["mechanical"] = true, ["elemental"] = true,
+    ["undead"] = true, ["giant"] = true, ["totem"] = true,
+}
+
 local function isUnitSkinnable(unit)
     if not (unit and UnitExists and UnitExists(unit)) then return false, nil end
     if UnitIsPlayer and UnitIsPlayer(unit) then return false, nil end
-    if not (UnitIsDead and UnitIsDead(unit)) then return false, nil end
-    -- For "target" (non-softinteract), check close range out of combat so distant corpses don't pop the prompt.
-    if unit ~= "softinteract" then
-        if InCombatLockdown and InCombatLockdown() then return false, nil end
-        if CheckInteractDistance and not CheckInteractDistance(unit, 3) then return false, nil end
+    if UnitIsFriend then
+        local okF, fr = pcall(UnitIsFriend, "player", unit)
+        if okF and not (issecretvalue and issecretvalue(fr)) and fr then return false, nil end
     end
-    local tip = C_TooltipInfo and C_TooltipInfo.GetUnit and C_TooltipInfo.GetUnit(unit)
-    if not (tip and tip.lines) then return false, nil end
-    local skinWord = (_G.UNIT_SKINNABLE_LEATHER and tostring(_G.UNIT_SKINNABLE_LEATHER):lower()) or "skinnable"
-    local matched = false
-    for _, line in ipairs(tip.lines) do
-        local txt = line and line.leftText
-        if txt and not (issecretvalue and issecretvalue(txt)) and type(txt) == "string" then
-            local low = txt:lower()
-            if low == "skinnable" or low == skinWord or low:find("skinnable", 1, true) then
-                -- Skip red "Skinnable" (skill too low to skin this mob)
-                local col = line.leftColor
-                if col and col.r and col.g and col.b and col.r > 0.8 and col.g < 0.25 and col.b < 0.25 then
-                    return false, nil
-                end
-                matched = true
-                break
+    if not (UnitIsDead and UnitIsDead(unit)) then return false, nil end
+    -- Skip corpses that still have unlooted items (yours OR another party member's loot)!
+    if CanLootUnit and UnitGUID then
+        local okG, guid = pcall(UnitGUID, unit)
+        if okG and type(guid) == "string" and not (issecretvalue and issecretvalue(guid)) then
+            local okL, hasLoot = pcall(CanLootUnit, guid)
+            if okL and not (issecretvalue and issecretvalue(hasLoot)) and hasLoot then
+                return false, nil
             end
         end
     end
-    if not matched then return false, nil end
-    local rawName = UnitName and UnitName(unit)
+    -- Keep prompt tightly scoped to actual skinning reach (~9.9 yd) out of combat so
+    -- distant soft-interact or targeted corpses don't pop the button prematurely.
+    local inC = InCombatLockdown and InCombatLockdown()
+    if unit ~= "softinteract" and inC then return false, nil end
+    if not inC and CheckInteractDistance then
+        local ok3, c3 = pcall(CheckInteractDistance, unit, 3)
+        if ok3 and not c3 then return false, nil end
+    end
+    local tip = C_TooltipInfo and C_TooltipInfo.GetUnit and select(2, pcall(C_TooltipInfo.GetUnit, unit))
+    local skinWord = (_G.UNIT_SKINNABLE_LEATHER and tostring(_G.UNIT_SKINNABLE_LEATHER):lower()) or "skinnable"
+    local matched = false
+    local readableLines = 0
+    if type(tip) == "table" and type(tip.lines) == "table" then
+        for _, line in ipairs(tip.lines) do
+            local txt = line and line.leftText
+            if txt and not (issecretvalue and issecretvalue(txt)) and type(txt) == "string" then
+                readableLines = readableLines + 1
+                local low = txt:lower()
+                if low == "skinnable" or low == skinWord or low:find("skinnable", 1, true) then
+                    -- Skip red "Skinnable" (skill too low to skin this mob)
+                    local col = line.leftColor
+                    if col and col.r and col.g and col.b and col.r > 0.8 and col.g < 0.25 and col.b < 0.25 then
+                        return false, nil
+                    end
+                    matched = true
+                    break
+                end
+            end
+        end
+    end
+    -- Midnight 12.0 instance/softinteract fallback: inside dungeons & raids (e.g. UBRS),
+    -- C_TooltipInfo.GetUnit("softinteract") returns nil or secret lines. Since WoW's own
+    -- softinteract ONLY locks onto dead corpses that are currently interactable (loot/skin),
+    -- allow it ONLY when it isn't tap-denied, has no unlooted items, and isn't a non-skinnable type!
+    if not matched then
+        if readableLines > 0 or unit ~= "softinteract" then
+            return false, nil
+        end
+        if UnitIsTapDenied then
+            local okT, tapDenied = pcall(UnitIsTapDenied, unit)
+            if okT and not (issecretvalue and issecretvalue(tapDenied)) and tapDenied then
+                return false, nil
+            end
+        end
+        if UnitCreatureType then
+            local okCT, ctype = pcall(UnitCreatureType, unit)
+            if okCT and type(ctype) == "string" and not (issecretvalue and issecretvalue(ctype)) then
+                if NON_SKINNABLE_CREATURE_TYPES[ctype:lower()] then
+                    return false, nil
+                end
+            end
+        end
+    end
+    local rawName = UnitName and select(2, pcall(UnitName, unit))
     if issecretvalue and issecretvalue(rawName) then rawName = nil end
-    return true, (type(rawName) == "string" and rawName ~= "") and rawName or "Corpse"
+    return true, (type(rawName) == "string" and rawName ~= "") and rawName or "Nearby Corpse"
 end
 
 local function detectSkinnableCorpse()
@@ -1752,6 +1838,7 @@ local function buildSkinPrompt()
 
     local function stopBinding()
         skinBindingMode = false
+        f:SetScript("OnKeyDown", nil)
         if f.EnableKeyboard then f:EnableKeyboard(false) end
         UI.UpdateSkinPrompt()
     end
@@ -1772,6 +1859,7 @@ local function buildSkinPrompt()
         if IsAltKeyDown and IsAltKeyDown() then mods = mods .. "ALT-" end
         local fullKey = mods .. key
         skinBindingMode = false
+        f:SetScript("OnKeyDown", nil)
         if f.EnableKeyboard then f:EnableKeyboard(false) end
         if FP.Tweaks and FP.Tweaks.EnableFastSkinning then
             FP.Tweaks.EnableFastSkinning(fullKey)
@@ -1779,7 +1867,16 @@ local function buildSkinPrompt()
         UI.UpdateSkinPrompt()
     end
 
-    f:SetScript("OnKeyDown", function(_, key) captureKey(key) end)
+    -- IMPORTANT: NEVER set OnKeyDown at build time! In WoW, SetScript("OnKeyDown")
+    -- implicitly calls EnableKeyboard(true) and swallows WASD/movement/keybinds!
+    if f.EnableKeyboard then f:EnableKeyboard(false) end
+    f:SetScript("OnHide", function()
+        if skinBindingMode then
+            skinBindingMode = false
+            f:SetScript("OnKeyDown", nil)
+            if f.EnableKeyboard then f:EnableKeyboard(false) end
+        end
+    end)
     f:SetScript("OnMouseWheel", function(_, delta)
         if skinBindingMode then
             captureKey(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
@@ -1795,12 +1892,12 @@ local function buildSkinPrompt()
             FP:Print(k and ("Tap |cffffd240[" .. k .. "]|r to skin immediately!") or "Bind an Interact Key right after combat (/ezgg skin F).")
             return
         end
-        local curKey = GetBindingKey and GetBindingKey("INTERACTTARGET")
-        if mouseBtn == "RightButton" or not curKey then
+        if mouseBtn == "RightButton" or not (GetBindingKey and GetBindingKey("INTERACTTARGET")) then
             skinBindingMode = true
+            f:SetScript("OnKeyDown", function(_, key) captureKey(key) end)
             if f.EnableKeyboard then f:EnableKeyboard(true) end
             f.title:SetText("|cffffd240PRESS SKIN KEY...|r")
-            f.sub:SetText("|cff9aa4b4Key or Mouse Wheel (Esc cancels)|r")
+            f.sub:SetText("|cff9aa4b4Key, MB4/5, or Wheel (Esc cancels)|r")
             return
         end
         -- Left-click when already bound: ensure wide Soft-Interact + Fast Auto-Loot are enabled and remind key!
@@ -1830,87 +1927,18 @@ local function buildSkinPrompt()
         if not GameTooltip then return end
         local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddDoubleLine("|cff33f29eEZGG|r  |cffffffffFast Skinning|r", k and ("|cffffd240[" .. k .. "]|r") or "|cff33f29e1-Click|r")
+        GameTooltip:AddDoubleLine("|cff33f29eEZGG|r  |cffffffffFast Skinning|r", k and ("|cffffd240[" .. k .. "]|r") or "|cffffd240UNBOUND|r")
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "|cff33f29eSkin corpse now (out of combat)|r")
         if k then
-            GameTooltip:AddDoubleLine("|cffffd240Tap [" .. k .. "]|r", "|cff33f29eSkin instantly (works in combat too!)|r")
-            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeChange Fast-Skin keybind|r")
+            GameTooltip:AddDoubleLine("|cffffd240Press [" .. k .. "]|r", "|cff33f29eSkin corpse instantly (works in combat!)|r")
+            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeChange key (F, Mouse Wheel, MB4/MB5)|r")
         else
-            GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeBind a combat skin key + wide Soft-Interact|r")
+            GameTooltip:AddDoubleLine("|cffffd240Click|r", "|cff33f29eBind a Fast-Skin key (F, Mouse Wheel, MB4/MB5)|r")
         end
-        GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "|cffdce3eeMove button|r")
+        GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "|cffdce3eeMove prompt|r")
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-
-    -- Secure 1-click skinning overlay (out of combat): hovering binds Left-Click to
-    -- Blizzard's INTERACTTARGET inside the Restricted Environment, and OnLeave / OnHide /
-    -- entering combat immediately ClearBindings() inside the secure environment so
-    -- Left-Click can NEVER get stuck.
-    f._attachCatcher = function()
-        if skinClickCatcher then return end
-        if InCombatLockdown and InCombatLockdown() then pendingSkinCatcher = true; return end
-        local okC, catcher = pcall(CreateFrame, "Button", "EZGGSkinClickCatcher", f,
-            "SecureHandlerEnterLeaveTemplate,SecureHandlerShowHideTemplate,SecureHandlerStateTemplate")
-        if okC and catcher then
-            catcher:SetAllPoints(f)
-            catcher:SetFrameLevel((f:GetFrameLevel() or 1) + 5)
-            catcher:EnableMouse(true)
-            catcher:RegisterForDrag("LeftButton")
-            catcher:RegisterForClicks("RightButtonUp")
-            local cHl = catcher:CreateTexture(nil, "HIGHLIGHT")
-            cHl:SetPoint("TOPLEFT", 1, -3)
-            cHl:SetPoint("BOTTOMRIGHT", -1, 1)
-            cHl:SetColorTexture(0.20, 0.95, 0.62, 0.14)
-
-            catcher:SetAttribute("_onenter", [[
-                if not IsShiftKeyDown() and self:GetAttribute("skinActive") then
-                    self:SetBinding(true, "BUTTON1", "INTERACTTARGET")
-                end
-            ]])
-            catcher:SetAttribute("_onleave", [[
-                self:ClearBindings()
-            ]])
-            catcher:SetAttribute("_onhide", [[
-                self:ClearBindings()
-            ]])
-            catcher:SetAttribute("_onstate-combat", [[
-                if newstate == "1" then
-                    self:ClearBindings()
-                    self:Hide()
-                end
-            ]])
-            if RegisterStateDriver then
-                pcall(RegisterStateDriver, catcher, "combat", "[combat] 1; 0")
-            end
-            catcher:HookScript("OnEnter", function()
-                local fn = f:GetScript("OnEnter")
-                if fn then fn(f) end
-            end)
-            catcher:HookScript("OnLeave", function()
-                local fn = f:GetScript("OnLeave")
-                if fn then fn(f) end
-            end)
-            catcher:SetScript("OnClick", function(_, mouseBtn)
-                if mouseBtn == "RightButton" then
-                    local fn = f:GetScript("OnClick")
-                    if fn then fn(f, mouseBtn) end
-                end
-            end)
-            catcher:SetScript("OnDragStart", function()
-                local fn = f:GetScript("OnDragStart")
-                if fn then fn(f) end
-            end)
-            catcher:SetScript("OnDragStop", function()
-                local fn = f:GetScript("OnDragStop")
-                if fn then fn(f) end
-            end)
-            catcher:Hide()
-            skinClickCatcher = catcher
-        end
-    end
-    f._attachCatcher()
 
     f:Hide()
     skinPrompt = f
@@ -1922,29 +1950,72 @@ local function buildSkinPrompt()
     return f
 end
 
-local function syncSkinCatcher(wantClickActive)
-    if not skinClickCatcher then
-        if wantClickActive then pendingSkinCatcher = true end
-        return
+function UI.DebugSkinPrompt()
+    local cfg = skinDB()
+    skinProfDirty = true
+    local hasProf = playerHasSkinning()
+    local hasKnife = playerHasSkinningKnife()
+    local inC = (InCombatLockdown and InCombatLockdown()) and true or false
+    local sti = (C_CVar and C_CVar.GetCVar and C_CVar.GetCVar("SoftTargetInteract")) or (GetCVar and GetCVar("SoftTargetInteract")) or "?"
+    local key = (GetBindingKey and GetBindingKey("INTERACTTARGET")) or "none"
+    FP:Print(string.format("Skin Debug: shown=%s | prof=%s | knife=%s | combat=%s | SoftTarget=%s | key=%s",
+        tostring(cfg.shown ~= false), tostring(hasProf), tostring(hasKnife), tostring(inC), tostring(sti), tostring(key)))
+    for _, u in ipairs({ "softinteract", "target" }) do
+        local ex = UnitExists and UnitExists(u) and true or false
+        local dead = ex and UnitIsDead and UnitIsDead(u) and true or false
+        local d2, d3 = "n/a", "n/a"
+        if ex and not inC and CheckInteractDistance then
+            local ok2, v2 = pcall(CheckInteractDistance, u, 2)
+            local ok3, v3 = pcall(CheckInteractDistance, u, 3)
+            d2 = ok2 and tostring(v2) or "err"
+            d3 = ok3 and tostring(v3) or "err"
+        end
+        local lines = {}
+        if ex and C_TooltipInfo and C_TooltipInfo.GetUnit then
+            local okT, tip = pcall(C_TooltipInfo.GetUnit, u)
+            if okT and tip and tip.lines then
+                for _, ln in ipairs(tip.lines) do
+                    local t = ln and ln.leftText
+                    if type(t) == "string" and not (issecretvalue and issecretvalue(t)) then
+                        local c = ln.leftColor
+                        local rgb = (c and c.r) and string.format("(%.1f,%.1f,%.1f)", c.r, c.g or 0, c.b or 0) or ""
+                        lines[#lines + 1] = t .. rgb
+                    end
+                end
+            end
+        end
+        local hasLootStr, tapStr, ctypeStr = "n/a", "n/a", "n/a"
+        if ex and CanLootUnit and UnitGUID then
+            local okG, guid = pcall(UnitGUID, u)
+            if okG and type(guid) == "string" and not (issecretvalue and issecretvalue(guid)) then
+                local okL, hl, cl = pcall(CanLootUnit, guid)
+                if okL then hasLootStr = tostring(hl) .. "/" .. tostring(cl) end
+            else
+                hasLootStr = "secret-guid"
+            end
+        end
+        if ex and UnitIsTapDenied then
+            local okTD, td = pcall(UnitIsTapDenied, u)
+            if okTD then tapStr = (issecretvalue and issecretvalue(td)) and "secret" or tostring(td) end
+        end
+        if ex and UnitCreatureType then
+            local okCT, ct = pcall(UnitCreatureType, u)
+            if okCT then ctypeStr = (issecretvalue and issecretvalue(ct)) and "secret" or tostring(ct) end
+        end
+        local okS, nm = isUnitSkinnable(u)
+        FP:Print(string.format("  [%s] exists=%s dead=%s d3=%s loot=%s tap=%s type=%s skin=%s(%s) | tip: %s",
+            u, tostring(ex), tostring(dead), d3, hasLootStr, tapStr, ctypeStr, tostring(okS), tostring(nm or "-"),
+            #lines > 0 and table.concat(lines, " / ") or "none"))
     end
-    if InCombatLockdown and InCombatLockdown() then
-        pendingSkinCatcher = true
-        return
-    end
-    pendingSkinCatcher = false
-    skinClickCatcher:SetAttribute("skinActive", wantClickActive and true or false)
-    skinClickCatcher:SetShown(wantClickActive and true or false)
 end
 
 function UI.UpdateSkinPrompt(previewMode)
     local cfg = skinDB()
     if skinBindingMode and skinPrompt then
-        syncSkinCatcher(false)
         skinPrompt:Show()
         return
     end
     local nowT = GetTime and GetTime() or 0
-    local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
     local mobName
     if previewMode then
         mobName = "Timber Wolf"
@@ -1952,30 +2023,22 @@ function UI.UpdateSkinPrompt(previewMode)
         mobName = detectSkinnableCorpse()
     end
     if not mobName then
-        syncSkinCatcher(false)
         if skinPrompt then skinPrompt:Hide() end
         return
     end
     local f = buildSkinPrompt()
-    if f._fpAccent then f._fpAccent:SetColorTexture(T.C.ACCENT[1], T.C.ACCENT[2], T.C.ACCENT[3], 1) end
+    local ar, ag, ab = 0.20, 0.95, 0.62
+    if T.AccentRGB then ar, ag, ab = T.AccentRGB() end
+    if f._fpAccent then f._fpAccent:SetColorTexture(ar, ag, ab, 1) end
     T.SetBorderColor(f, T.C.ACCENT_BORDER)
     local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
-    if inCombat then
-        if k then
-            f.title:SetText("|cffffd240[" .. k .. "]|r |cff33f29eSKIN!|r")
-        else
-            f.title:SetText("|cffffd240SKIN (bind key)|r")
-        end
+    if k then
+        f.title:SetText("|cffffd240PRESS [" .. k .. "]|r |cff33f29eSKIN!|r")
     else
-        if k then
-            f.title:SetText("|cff33f29eCLICK TO SKIN|r |cffffd240[" .. k .. "]|r")
-        else
-            f.title:SetText("|cff33f29eCLICK TO SKIN!|r")
-        end
+        f.title:SetText("|cffffd240CLICK TO SET SKIN KEY|r")
     end
     f.sub:SetText("|cffffffff" .. mobName .. "|r")
     f:Show()
-    syncSkinCatcher(not previewMode and not inCombat)
 end
 UI._IsUnitSkinnable = isUnitSkinnable
 UI._HasSkinningKnife = playerHasSkinningKnife
@@ -1988,6 +2051,7 @@ function UI.AttachInteractKeyCapture(btn, onChanged)
     btn:EnableMouseWheel(true)
     local function finish(key)
         capturing = false
+        btn:SetScript("OnKeyDown", nil)
         if btn.EnableKeyboard then btn:EnableKeyboard(false) end
         if key and key ~= "ESCAPE" and FP.Tweaks and FP.Tweaks.EnableFastSkinning then
             FP.Tweaks.EnableFastSkinning(key)
@@ -2006,7 +2070,15 @@ function UI.AttachInteractKeyCapture(btn, onChanged)
         if IsAltKeyDown and IsAltKeyDown() then mods = mods .. "ALT-" end
         finish(mods .. key)
     end
-    btn:SetScript("OnKeyDown", function(_, key) capture(key) end)
+    -- Only attach OnKeyDown while actively capturing so WASD/keys are never swallowed!
+    if btn.EnableKeyboard then btn:EnableKeyboard(false) end
+    btn:HookScript("OnHide", function()
+        if capturing then
+            capturing = false
+            btn:SetScript("OnKeyDown", nil)
+            if btn.EnableKeyboard then btn:EnableKeyboard(false) end
+        end
+    end)
     btn:SetScript("OnMouseWheel", function(_, delta)
         if capturing then capture(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN") end
     end)
@@ -2020,6 +2092,7 @@ function UI.AttachInteractKeyCapture(btn, onChanged)
             return
         end
         capturing = true
+        btn:SetScript("OnKeyDown", function(_, key) capture(key) end)
         if btn.EnableKeyboard then btn:EnableKeyboard(true) end
         btn:SetText("|cffffd240Press any key...|r")
     end)
@@ -2039,9 +2112,57 @@ if FP.Layout then
     })
 end
 
-for _, ev in ipairs({ "PLAYER_SOFT_INTERACT_CHANGED", "PLAYER_TARGET_CHANGED", "LOOT_CLOSED", "UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
-    FP:On(ev, function() FP:Schedule("skinprompt", 0.05, function() UI.UpdateSkinPrompt(false) end) end)
+local skinRangeTicker
+local function hasDeadCandidate()
+    for _, u in ipairs({ "softinteract", "target" }) do
+        if UnitExists and UnitExists(u)
+            and not (UnitIsPlayer and UnitIsPlayer(u))
+            and UnitIsDead and UnitIsDead(u) then
+            return true
+        end
+    end
+    return false
 end
+
+local function ensureDeadTargetWatcher()
+    if hasDeadCandidate() and skinDB().shown ~= false and playerHasSkinning() and playerHasSkinningKnife() then
+        if not skinRangeTicker and C_Timer and C_Timer.NewTicker then
+            skinRangeTicker = C_Timer.NewTicker(0.25, function()
+                if not hasDeadCandidate() then
+                    if skinRangeTicker then skinRangeTicker:Cancel(); skinRangeTicker = nil end
+                    UI.UpdateSkinPrompt(false)
+                    return
+                end
+                UI.UpdateSkinPrompt(false)
+            end)
+        end
+    elseif skinRangeTicker then
+        skinRangeTicker:Cancel()
+        skinRangeTicker = nil
+    end
+end
+
+for _, ev in ipairs({ "PLAYER_SOFT_INTERACT_CHANGED", "PLAYER_TARGET_CHANGED", "UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_STOPPED_MOVING" }) do
+    FP:On(ev, function()
+        FP:Schedule("skinprompt", 0.05, function()
+            UI.UpdateSkinPrompt(false)
+            ensureDeadTargetWatcher()
+        end)
+    end)
+end
+-- Corpse loot->skinnable transition can lag slightly after LOOT_CLOSED; check on dynamic flags + 3 quick ticks.
+FP:On("UNIT_DYNAMIC_FLAGS", function(_, unit)
+    if unit == "target" or unit == "softinteract" then
+        FP:Schedule("skinprompt", 0.05, function() UI.UpdateSkinPrompt(false) end)
+    end
+end)
+FP:On("LOOT_CLOSED", function()
+    FP:Schedule("skinprompt", 0.08, function() UI.UpdateSkinPrompt(false); ensureDeadTargetWatcher() end)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.35, function() UI.UpdateSkinPrompt(false); ensureDeadTargetWatcher() end)
+        C_Timer.After(0.85, function() UI.UpdateSkinPrompt(false); ensureDeadTargetWatcher() end)
+    end
+end)
 FP:On("SKILL_LINES_CHANGED", function()
     skinProfDirty = true
     FP:Schedule("skinprompt", 0.2, function() UI.UpdateSkinPrompt(false) end)
@@ -2049,15 +2170,11 @@ end)
 FP:On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
     if unit == "player" and (spellID == 8613 or spellID == 8617 or spellID == 8618 or spellID == 10768) then
         skinCastingUntil = (GetTime and GetTime() or 0) + 1.8
-        syncSkinCatcher(false)
         if skinPrompt then skinPrompt:Hide() end
     end
 end)
 FP:On("PLAYER_REGEN_ENABLED", function()
-    if pendingSkinCatcher or skinPrompt then
-        if skinPrompt and not skinClickCatcher and skinPrompt._attachCatcher then
-            skinPrompt._attachCatcher()
-        end
+    if skinPrompt then
         UI.UpdateSkinPrompt(false)
     end
 end)
@@ -3393,6 +3510,365 @@ FP:On("PLAYER_REGEN_ENABLED", function()
 end)
 
 ---------------------------------------------------------------------------
+-- One-Button Fishing Mode (Auto-shows with Fishing Pole, 1-Click Cast & Reel,
+-- Shift+Click Lure, Right-Click Swap Weapons Back)
+---------------------------------------------------------------------------
+local fishBtn
+local isFishingChannel = false
+local pendingFishVis = false
+local FISH_DEFAULT_ICON = "Interface\\Icons\\Trade_Fishing"
+
+local FISHING_POLES = {
+    { id = 19970, bonus = 35, name = "Arcanite Fishing Pole" },
+    { id = 19022, bonus = 25, name = "Nat Pagle's Extreme Angler FC-5000" },
+    { id = 6367,  bonus = 20, name = "Big Iron Fishing Pole" },
+    { id = 6366,  bonus = 15, name = "Darkwood Fishing Pole" },
+    { id = 6365,  bonus = 5,  name = "Strong Fishing Pole" },
+    { id = 12225, bonus = 3,  name = "Blump Family Fishing Pole" },
+    { id = 6256,  bonus = 0,  name = "Fishing Pole" },
+}
+local FISHING_POLE_SET = {}
+for _, p in ipairs(FISHING_POLES) do FISHING_POLE_SET[p.id] = p end
+
+local FISHING_LURES = {
+    { id = 6533, bonus = 100, name = "Aquadynamic Fish Attractor" },
+    { id = 7307, bonus = 75,  name = "Flesh Eating Worm" },
+    { id = 6532, bonus = 75,  name = "Bright Baubles" },
+    { id = 6530, bonus = 50,  name = "Nightcrawlers" },
+    { id = 6529, bonus = 25,  name = "Shiny Bauble" },
+}
+
+local FISHING_SPELLS = {
+    [7620] = true, [7731] = true, [7732] = true, [18248] = true, [33095] = true, [51294] = true,
+}
+
+local function fishDB()
+    FP.db = FP.db or {}
+    FP.db.fishBtn = FP.db.fishBtn or { shown = true }
+    return FP.db.fishBtn
+end
+
+local function isFishingPoleID(id)
+    if not id then return false end
+    if FISHING_POLE_SET[id] then return true end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if getInstant then
+        local _, _, _, _, _, cid, scid = getInstant(id)
+        if cid == 2 and scid == 20 then return true end -- Weapon -> Fishing Pole
+    end
+    return false
+end
+
+function UI.IsFishingPoleEquipped()
+    if not GetInventoryItemID then return false end
+    local ok, id = pcall(GetInventoryItemID, "player", 16)
+    return ok and isFishingPoleID(id) or false
+end
+
+local function findBestPoleInBags()
+    local bestID, bestBonus = nil, -1
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        local n = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0
+        for slot = 1, n do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id and isFishingPoleID(id) then
+                local bonus = (FISHING_POLE_SET[id] and FISHING_POLE_SET[id].bonus) or 1
+                if bonus > bestBonus then bestID, bestBonus = id, bonus end
+            end
+        end
+    end
+    return bestID
+end
+
+local function findBestLureInBags()
+    local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if getCount then
+        for _, lure in ipairs(FISHING_LURES) do
+            local ok, n = pcall(getCount, lure.id, false)
+            if ok and type(n) == "number" and n > 0 then return lure, n end
+        end
+        return nil, 0
+    end
+    for _, lure in ipairs(FISHING_LURES) do
+        local bag = findItemInBags(lure.id)
+        if bag then return lure, 1 end
+    end
+    return nil, 0
+end
+
+local function fishSpellName()
+    if C_Spell and C_Spell.GetSpellName then
+        local ok, n = pcall(C_Spell.GetSpellName, 7620)
+        if ok and type(n) == "string" and n ~= "" then return n end
+    elseif GetSpellInfo then
+        local ok, n = pcall(GetSpellInfo, 7620)
+        if ok and type(n) == "string" and n ~= "" then return n end
+    end
+    return "Fishing"
+end
+
+local function ensureBobberSoftInteract()
+    if InCombatLockdown and InCombatLockdown() then return end
+    local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
+    local getCVar = (C_CVar and C_CVar.GetCVar) or GetCVar
+    if not (setCVar and getCVar) then return end
+    if tostring(getCVar("SoftTargetInteract")) ~= "3" then pcall(setCVar, "SoftTargetInteract", "3") end
+    if tostring(getCVar("SoftTargetInteractArc")) ~= "2" then pcall(setCVar, "SoftTargetInteractArc", "2") end
+    if tonumber(getCVar("SoftTargetInteractRange") or 0) < 45 then pcall(setCVar, "SoftTargetInteractRange", "60") end
+    if tostring(getCVar("SoftTargetIconGameObject")) ~= "1" then pcall(setCVar, "SoftTargetIconGameObject", "1") end
+end
+
+local function buildFishButton()
+    if fishBtn then return fishBtn end
+    if InCombatLockdown and InCombatLockdown() then pendingFishVis = true; return nil end
+    local b = CreateFrame("Button", "EZGGFishButton", UIParent, "SecureActionButtonTemplate")
+    b:SetSize(58, 58)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:SetMovable(true)
+    b:EnableMouse(true)
+    b:RegisterForDrag("LeftButton")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "spell")
+    b:SetAttribute("spell1", fishSpellName())
+    T.Backdrop(b, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 3, -5)
+    b.icon:SetPoint("BOTTOMRIGHT", -3, 14)
+    b.icon:SetTexCoord(0.09, 0.91, 0.09, 0.91)
+    b.icon:SetTexture(FISH_DEFAULT_ICON)
+
+    b.lureTag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.lureTag:SetPoint("TOPRIGHT", -3, -5)
+    pcall(b.lureTag.SetFont, b.lureTag, "Fonts\\ARIALN.TTF", 8, "OUTLINE")
+    b.lureTag:SetText("")
+
+    local tagBg = b:CreateTexture(nil, "OVERLAY")
+    tagBg:SetPoint("BOTTOMLEFT", 1, 1)
+    tagBg:SetPoint("BOTTOMRIGHT", -1, 1)
+    tagBg:SetHeight(13)
+    tagBg:SetColorTexture(0.04, 0.05, 0.08, 0.92)
+
+    b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.tag:SetPoint("CENTER", tagBg, "CENTER", 0, 0)
+    b.tag:SetWordWrap(false)
+    pcall(b.tag.SetFont, b.tag, "Fonts\\ARIALN.TTF", 9, "OUTLINE")
+    b.tag:SetText("|cff33f29eCAST|r")
+
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -3)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    hl:SetColorTexture(1, 1, 1, 0.14)
+
+    b:SetScript("OnDragStart", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
+        if (IsAltKeyDown and IsAltKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
+            self._dragging = true
+            self:StartMoving()
+        end
+    end)
+    b:SetScript("OnDragStop", function(self)
+        if not self._dragging then return end
+        self._dragging = nil
+        if InCombatLockdown and InCombatLockdown() then return end
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        if p then
+            fishDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+            if FP.Layout then FP.Layout.SaveHUD("fishBtn", self) end
+        end
+    end)
+    b:SetScript("PostClick", function(_, mouseBtn)
+        if mouseBtn == "RightButton" and not (InCombatLockdown and InCombatLockdown()) then
+            UI.ToggleFishingMode()
+        end
+    end)
+    b:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddDoubleLine("|cff33f29eEZGG|r  |cffffffffOne-Button Fishing|r",
+            isFishingChannel and "|cffffd240BOBBER IN WATER|r" or "|cff33f29eREADY|r")
+        GameTooltip:AddLine(" ")
+        if isFishingChannel then
+            local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
+            GameTooltip:AddDoubleLine(k and ("|cffffd240Press [" .. k .. "]|r") or "|cffffd240Click Bobber|r", "|cff33f29eReel in & auto-loot fish!|r")
+        else
+            GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "|cff33f29eCast Fishing|r")
+        end
+        local hasEnc, mhExp = GetWeaponEnchantInfo and GetWeaponEnchantInfo()
+        local lure, lureCnt = findBestLureInBags()
+        if hasEnc and mhExp and mhExp > 0 then
+            GameTooltip:AddDoubleLine("|cff9aa4b4Active Lure|r", string.format("|cff33f29e%dm left|r", math.max(1, math.ceil(mhExp / 60000))))
+        elseif lure then
+            GameTooltip:AddDoubleLine("|cffffd240Shift + Click|r", string.format("|cff4de6c8Apply %s (+%d, x%d)|r", lure.name, lure.bonus, lureCnt))
+        end
+        GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "|cffdce3eeSwap weapons back & hide|r")
+        GameTooltip:AddDoubleLine("|cffffd240Alt + Drag|r", "|cffdce3eeMove button|r")
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+    b:Hide()
+    fishBtn = b
+    if FP.Layout then
+        FP.Layout.ApplyHUD("fishBtn", b)
+    else
+        b:SetPoint("CENTER", UIParent, "CENTER", 78, -210)
+    end
+    return b
+end
+
+function UI.UpdateFishButton(previewMode)
+    local cfg = fishDB()
+    local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+    local poleOn = UI.IsFishingPoleEquipped()
+    local wantShow = previewMode or (cfg.shown ~= false and poleOn)
+
+    if not wantShow and not fishBtn then return end
+    if inCombat then
+        pendingFishVis = true
+        return
+    end
+    if wantShow and not fishBtn then
+        if not buildFishButton() then return end
+    end
+    if not fishBtn then return end
+    pendingFishVis = false
+
+    if not wantShow then
+        isFishingChannel = false
+        fishBtn:Hide()
+        return
+    end
+
+    if poleOn and not previewMode then ensureBobberSoftInteract() end
+
+    -- Update icon to current pole or fishing icon
+    local poleIcon = (poleOn and GetInventoryItemTexture and select(2, pcall(GetInventoryItemTexture, "player", 16)))
+        or FISH_DEFAULT_ICON
+    fishBtn.icon:SetTexture(poleIcon)
+
+    -- Update Shift+Click best lure macro & +LURE indicator
+    local hasEnc = GetWeaponEnchantInfo and select(1, GetWeaponEnchantInfo())
+    local lure = findBestLureInBags()
+    if lure then
+        fishBtn:SetAttribute("shift-type1", "macro")
+        fishBtn:SetAttribute("shift-macrotext1", "/use item:" .. lure.id .. "\n/use 16")
+        fishBtn.lureTag:SetText((not hasEnc) and "|cffffd240+LURE|r" or "")
+    else
+        fishBtn:SetAttribute("shift-type1", nil)
+        fishBtn:SetAttribute("shift-macrotext1", nil)
+        fishBtn.lureTag:SetText("")
+    end
+
+    local reeling = (not previewMode) and isFishingChannel
+    if reeling then
+        local k = formatBindKey(GetBindingKey and GetBindingKey("INTERACTTARGET"))
+        if fishBtn._fpAccent then fishBtn._fpAccent:SetColorTexture(T.C.GOLD[1], T.C.GOLD[2], T.C.GOLD[3], 1) end
+        T.SetBorderColor(fishBtn, T.C.GOLD)
+        fishBtn.tag:SetText(k and ("|cffffd240[" .. k .. "] REEL|r") or "|cffffd240REEL!|r")
+    else
+        if fishBtn._fpAccent then fishBtn._fpAccent:SetColorTexture(T.C.ACCENT[1], T.C.ACCENT[2], T.C.ACCENT[3], 1) end
+        T.SetBorderColor(fishBtn, T.C.ACCENT_BORDER)
+        fishBtn.tag:SetText("|cff33f29eCAST|r")
+    end
+
+    fishBtn:Show()
+end
+
+function UI.ToggleFishingMode()
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Can't swap Fishing Pole during combat.")
+        return false
+    end
+    local cfg = fishDB()
+    if UI.IsFishingPoleEquipped() then
+        -- Swap back remembered combat weapon(s)
+        local rw = cfg.restoreWeapons
+        if rw and (rw.mh or rw.oh) then
+            local restored = false
+            if rw.mh and equipBagItemToSlot(rw.mh, 16) then restored = true end
+            if rw.oh and equipBagItemToSlot(rw.oh, 17) then restored = true end
+            cfg.restoreWeapons = nil
+            if restored then
+                FP:Print("|cff33f29eFishing Mode off|r — swapped your combat weapons back on!")
+            else
+                FP:Print("Couldn't find your previous weapons in bags to restore.")
+            end
+        else
+            FP:Print("Equip your combat weapon to exit Fishing Mode (no previous weapon was saved).")
+        end
+        isFishingChannel = false
+        FP:Schedule("fishbtn", 0.2, function() UI.UpdateFishButton(false) end)
+        return true
+    end
+    local poleID = findBestPoleInBags()
+    if not poleID then
+        FP:Print("No Fishing Pole found in your bags.")
+        return false
+    end
+    local mh = GetInventoryItemID and select(2, pcall(GetInventoryItemID, "player", 16))
+    local oh = GetInventoryItemID and select(2, pcall(GetInventoryItemID, "player", 17))
+    if mh and not isFishingPoleID(mh) then
+        cfg.restoreWeapons = { mh = mh, oh = oh }
+    end
+    if equipBagItemToSlot(poleID, 16) then
+        cfg.shown = true
+        ensureBobberSoftInteract()
+        local pName = (FP.Items and FP.Items.Name and FP.Items.Name(poleID)) or (FISHING_POLE_SET[poleID] and FISHING_POLE_SET[poleID].name) or "Fishing Pole"
+        FP:Print("|cff33f29eFishing Mode ON:|r equipped " .. pName .. " — click the button to Cast & Reel! (Right-click to swap weapons back.)")
+        FP:Schedule("fishbtn", 0.2, function() UI.UpdateFishButton(false) end)
+        return true
+    end
+    return false
+end
+
+UI._IsFishingPoleID = isFishingPoleID
+UI._FindBestPoleInBags = findBestPoleInBags
+UI._FindBestLureInBags = findBestLureInBags
+
+if FP.Layout then
+    FP.Layout.RegisterHUD({
+        key = "fishBtn",
+        label = "EZGG: One-Button Fishing",
+        defaultPoint = { "CENTER", "CENTER", 78, -210 },
+        legacyPoint = function() return FP.db and FP.db.fishBtn and FP.db.fishBtn.point end,
+        getFrame = function() return buildFishButton() end,
+        onSave = function(pt) if FP.db and pt then fishDB().point = pt end end,
+        onReset = function() if FP.db then fishDB().point = nil end end,
+        preview = function() UI.UpdateFishButton(true) end,
+        endPreview = function() UI.UpdateFishButton(false) end,
+    })
+end
+
+FP:On("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spellID)
+    if unit ~= "player" or not UI.IsFishingPoleEquipped() then return end
+    local sid = (not isSecret(spellID)) and spellID or nil
+    if sid and not FISHING_SPELLS[sid] then
+        local okC, cName
+        if UnitChannelInfo then okC, cName = pcall(UnitChannelInfo, "player") end
+        if not okC or isSecret(cName) or (type(cName) == "string" and cName ~= fishSpellName()) then return end
+    end
+    isFishingChannel = true
+    UI.UpdateFishButton(false)
+end)
+FP:On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit)
+    if unit == "player" and isFishingChannel then
+        isFishingChannel = false
+        UI.UpdateFishButton(false)
+    end
+end)
+for _, ev in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
+    FP:On(ev, function() FP:Schedule("fishbtn", 0.15, function() UI.UpdateFishButton(false) end) end)
+end
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if pendingFishVis then UI.UpdateFishButton(false) end
+end)
+
+---------------------------------------------------------------------------
 -- Options window (/ezgg)
 ---------------------------------------------------------------------------
 local options
@@ -3512,6 +3988,102 @@ StaticPopupDialogs["EZGG_COPY_URL"] = {
 
 local function copyUrlPopup(name, url)
     StaticPopup_Show("EZGG_COPY_URL", name .. " (CurseForge)", nil, { url = url })
+end
+
+local collectorViewer
+function UI.ShowCollectorViewer(mode)
+    mode = (mode == "export") and "export" or "readable"
+    if not collectorViewer then
+        local f = T.Window("EZGGCollectorViewer", 660, 440, "Forever World Data (100% Local & Anonymous)")
+        f:SetFrameStrata("DIALOG")
+        f:SetPoint("CENTER", 0, 20)
+
+        local tabRead = T.Tab(f, 148, 24, "Readable Preview")
+        tabRead:SetPoint("TOPLEFT", 14, -42)
+        local tabJson = T.Tab(f, 148, 24, "Copy JSON Export")
+        tabJson:SetPoint("LEFT", tabRead, "RIGHT", 6, 0)
+
+        local refreshBtn = T.Button(f, 76, 22, "Refresh", { small = true })
+        refreshBtn:SetPoint("TOPRIGHT", -14, -43)
+        local copyBtn = T.Button(f, 136, 22, "Select All (Ctrl+C)", { small = true, primary = true })
+        copyBtn:SetPoint("RIGHT", refreshBtn, "LEFT", -6, 0)
+
+        local info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        info:SetPoint("TOPLEFT", 16, -74)
+        info:SetPoint("TOPRIGHT", -16, -74)
+        info:SetJustifyH("LEFT")
+        info:SetWordWrap(true)
+
+        local box = CreateFrame("Frame", nil, f)
+        box:SetPoint("TOPLEFT", 14, -102)
+        box:SetPoint("BOTTOMRIGHT", -14, 14)
+        T.Backdrop(box, { 0.03, 0.04, 0.06, 0.94 }, { 1, 1, 1, 0.10 })
+
+        local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 8, -8)
+        scroll:SetPoint("BOTTOMRIGHT", -26, 8)
+        if T.StyleScrollBar then T.StyleScrollBar(scroll) end
+
+        local edit = CreateFrame("EditBox", nil, scroll)
+        edit:SetMultiLine(true)
+        edit:SetAutoFocus(false)
+        if edit.SetMaxBytes then edit:SetMaxBytes(0) end
+        edit:SetFontObject("ChatFontNormal")
+        edit:SetTextColor(0.88, 0.92, 0.96)
+        edit:SetWidth(596)
+        edit:SetScript("OnEscapePressed", function(self)
+            self:ClearFocus()
+            f:Hide()
+        end)
+        scroll:SetScrollChild(edit)
+
+        local function populate(m)
+            f._mode = m
+            tabRead:SetActive(m == "readable")
+            tabJson:SetActive(m == "export")
+            local accentHex = (T.AccentHex and T.AccentHex()) or "|cff33f29e"
+            if not FP.Collector then
+                info:SetText("|cffff7a7aCollector module not loaded.|r")
+                edit:SetText("")
+                return
+            end
+            if m == "export" then
+                local raw = FP.Collector.FormatExport and FP.Collector.FormatExport() or "{}"
+                local bytes = #raw
+                local sizeTxt = bytes >= 1024 and string.format("%.1f KB", bytes / 1024) or string.format("%d B", bytes)
+                if bytes > 220000 then
+                    raw = raw:sub(1, 220000) .. "\n... (truncated in-game at 220 KB; full file is in WTF\\Account\\<acct>\\SavedVariables\\EZGG.lua -> EZGGCollectedDB)"
+                end
+                info:SetText(accentHex .. "Copy JSON (" .. sizeTxt .. "):|r |cffb8c4d4Press Ctrl+C to copy. Stays 100% on your PC unless you manually paste & share it (GitHub Issues or future opt-in upload).|r")
+                edit:SetText(raw)
+                edit:SetCursorPosition(0)
+                if scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
+            else
+                local txt = FP.Collector.FormatReadable and FP.Collector.FormatReadable(40) or ""
+                info:SetText(accentHex .. "100% Local & Private:|r |cffb8c4d4Inspect everything EZGG recorded locally — anonymous game-world coords only, zero personal/character info.|r")
+                edit:SetText(txt)
+                edit:SetCursorPosition(0)
+                if scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
+            end
+        end
+
+        tabRead:SetScript("OnClick", function() populate("readable") end)
+        tabJson:SetScript("OnClick", function() populate("export") end)
+        refreshBtn:SetScript("OnClick", function() populate(f._mode or "readable") end)
+        copyBtn:SetScript("OnClick", function()
+            edit:SetFocus()
+            edit:HighlightText()
+            local accentHex = (T.AccentHex and T.AccentHex()) or "|cff33f29e"
+            info:SetText(accentHex .. "Highlighted!|r |cffffffffPress Ctrl+C to copy|r |cffb8c4d4(switch to Copy JSON Export for the machine-readable payload).|r")
+        end)
+
+        f.Populate = populate
+        collectorViewer = f
+    end
+
+    collectorViewer:Show()
+    collectorViewer:Raise()
+    collectorViewer.Populate(mode)
 end
 
 local optionsTab = "hud"
@@ -3791,12 +4363,12 @@ local function buildOptions()
         db.tracker = db.tracker or {}
         return db.tracker
     end
-    -- Line 1: HUD style, Alert style + Test button
+    -- Line 1: HUD style, Alert style + Test button, Hub Size
     hudRow.styleLbl = hudRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hudRow.styleLbl:SetPoint("TOPLEFT", 2, -6)
     hudRow.styleLbl:SetText("HUD style:")
-    hudRow.styleBtn = T.Button(hudRow, 152, 20, "", { small = true, align = "LEFT" })
-    hudRow.styleBtn:SetPoint("LEFT", hudRow.styleLbl, "RIGHT", 6, 0)
+    hudRow.styleBtn = T.Button(hudRow, 126, 20, "", { small = true, align = "LEFT" })
+    hudRow.styleBtn:SetPoint("LEFT", hudRow.styleLbl, "RIGHT", 5, 0)
     hudRow.styleBtn:SetScript("OnClick", function(self)
         local entries = {}
         for _, s in ipairs(T.HUD_STYLES or {}) do
@@ -3814,10 +4386,10 @@ local function buildOptions()
     end)
 
     hudRow.alertLbl = hudRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hudRow.alertLbl:SetPoint("LEFT", hudRow.styleBtn, "RIGHT", 14, 0)
+    hudRow.alertLbl:SetPoint("LEFT", hudRow.styleBtn, "RIGHT", 10, 0)
     hudRow.alertLbl:SetText("Alerts:")
-    hudRow.alertBtn = T.Button(hudRow, 174, 20, "", { small = true, align = "LEFT" })
-    hudRow.alertBtn:SetPoint("LEFT", hudRow.alertLbl, "RIGHT", 6, 0)
+    hudRow.alertBtn = T.Button(hudRow, 128, 20, "", { small = true, align = "LEFT" })
+    hudRow.alertBtn:SetPoint("LEFT", hudRow.alertLbl, "RIGHT", 5, 0)
     hudRow.alertBtn:SetScript("OnClick", function(self)
         local entries = {}
         for _, s in ipairs(T.ALERT_STYLES or {}) do
@@ -3833,8 +4405,8 @@ local function buildOptions()
         end
         UI.PickList(self, entries, function(fn) fn() end)
     end)
-    hudRow.testAlert = T.Button(hudRow, 52, 20, "Test", { small = true })
-    hudRow.testAlert:SetPoint("LEFT", hudRow.alertBtn, "RIGHT", 6, 0)
+    hudRow.testAlert = T.Button(hudRow, 42, 20, "Test", { small = true })
+    hudRow.testAlert:SetPoint("LEFT", hudRow.alertBtn, "RIGHT", 4, 0)
     hudRow.testAlert:SetScript("OnClick", function()
         if db.alertStyle == "chat" then
             FP:Print("Alerts are set to Chat Only (no on-screen banner).")
@@ -3842,6 +4414,33 @@ local function buildOptions()
             FP.ScreenAlert("|cff33f29eEZGG:|r Example alert (" .. T.AlertStyleLabel(db.alertStyle) .. ")")
         end
     end)
+
+    hudRow.hubLbl = hudRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hudRow.hubLbl:SetPoint("LEFT", hudRow.testAlert, "RIGHT", 10, 0)
+    hudRow.hubLbl:SetText("Hub size:")
+    hudRow.hubBtn = T.Button(hudRow, 120, 20, "", { small = true, align = "LEFT" })
+    hudRow.hubBtn:SetPoint("LEFT", hudRow.hubLbl, "RIGHT", 5, 0)
+    hudRow.hubBtn:SetScript("OnClick", function(self)
+        local entries = {}
+        for _, sc in ipairs(T.HUB_SCALES or {}) do
+            local val = sc.key
+            entries[#entries + 1] = {
+                text = sc.label,
+                value = function()
+                    if T.ApplyHubScale then T.ApplyHubScale(val) end
+                    FP:Refresh()
+                end,
+            }
+        end
+        UI.PickList(self, entries, function(fn) fn() end)
+    end)
+    hudRow.hubBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Hub Window & Text Scale", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Scales all EZGG Hub windows and their fonts cleanly together (you can also Ctrl + MouseWheel any window header).", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    hudRow.hubBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Line 2: HUD font, Text size, Counter layout
     hudRow.fontLbl = hudRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -4074,18 +4673,18 @@ local function buildOptions()
 
     options.secKeep = makeSectionHeader(body, "DON'T-SELL GUARD")
     options.gKeep = makeGroup({
-        { "Mark quest & writ items: don't sell", function() return db.keep.on end,     function(v) db.keep.on = v; FP.Keep.Changed() end },
-        { "...and craft-goal materials",         function() return db.keep.goals end,  function(v) db.keep.goals = v; FP.Keep.Changed() end },
-        { "...with a mark in my bags",           function() return db.keep.bags end,   function(v) db.keep.bags = v; FP.Keep.Changed() end },
+        { "Protect quest & writ items",          function() return db.keep.on end,     function(v) db.keep.on = v; FP.Keep.Changed() end },
+        { "Protect craft-goal materials",        function() return db.keep.goals end,  function(v) db.keep.goals = v; FP.Keep.Changed() end },
+        { "Show keep badges on bag slots",       function() return db.keep.bags end,   function(v) db.keep.bags = v; FP.Keep.Changed() end },
         { "Warn & offer buyback if sold",        function() return db.keep.warn end,   function(v) db.keep.warn = v end },
     })
 
     options.secMarks = makeSectionHeader(body, "QUEST MOB MARKS & LOOT REMINDERS")
     options.gMarks = makeGroup({
-        { "Mark quest-kill enemies",             function() return db.questMarks.on end,       function(v) db.questMarks.on = v; FP.QuestMarks.Changed() end },
-        { "...with raid icons (open world)",     function() return db.questMarks.raidIcon end, function(v) db.questMarks.raidIcon = v; FP.QuestMarks.Changed() end },
-        { "...and on-screen alerts",             function() return db.questMarks.alert end,    function(v) db.questMarks.alert = v end },
-        { "...also quest-item drops & pickups",  function() return db.questMarks.drops end,    function(v) db.questMarks.drops = v; FP.QuestMarks.Changed() end },
+        { "Enable quest mob spotting",           function() return db.questMarks.on end,       function(v) db.questMarks.on = v; FP.QuestMarks.Changed() end },
+        { "Show raid icons on quest mobs",       function() return db.questMarks.raidIcon end, function(v) db.questMarks.raidIcon = v; FP.QuestMarks.Changed() end },
+        { "On-screen quest mob alerts",          function() return db.questMarks.alert end,    function(v) db.questMarks.alert = v end },
+        { "Alert on quest drops & pickups",      function() return db.questMarks.drops end,    function(v) db.questMarks.drops = v; FP.QuestMarks.Changed() end },
         { "Boss & dungeon loot reminders",       function() return db.questMarks.lootReminder ~= false end, function(v) db.questMarks.lootReminder = v; if not v then FP.QuestMarks.ClearLootReminders() end; FP.QuestMarks.Changed() end },
         { "BRD Lyceum Flame Keeper TORCH! beacon", function() return db.questMarks.dungeonHelpers ~= false end, function(v) db.questMarks.dungeonHelpers = v; FP.QuestMarks.Changed() end },
         { "Ding when marking a new mob",         function() return db.questMarks.markSound ~= false end, function(v) db.questMarks.markSound = v end },
@@ -4192,11 +4791,11 @@ local function buildOptions()
         end
     end
 
-    -- Local Forever World Data Collector (saves account-wide to EZGGCollectedDB)
-    options.secCollector = makeSectionHeader(body, "FOREVER WORLD DATA COLLECTOR (LOCAL)")
+    -- Local Forever World Data Collector (100% local & anonymous; saves to EZGGCollectedDB)
+    options.secCollector = makeSectionHeader(body, "FOREVER WORLD DATA COLLECTOR  (100% LOCAL · NO PERSONAL INFO)")
     local colBox = CreateFrame("Frame", nil, body)
-    colBox:SetSize(616, 86)
-    colBox.cb = T.Checkbox(colBox, "Passively collect verified Forever creature, object, quest, vendor & drop coords",
+    colBox:SetSize(616, 108)
+    colBox.cb = T.Checkbox(colBox, "Collect local Forever world coords (NPCs, gather nodes, quests, vendors & drops)",
         function() return not FP.Collector or FP.Collector.IsEnabled() end,
         function(v)
             if FP.Collector then FP.Collector.SetEnabled(v) end
@@ -4205,20 +4804,40 @@ local function buildOptions()
     colBox.cb:SetPoint("TOPLEFT", 2, -2)
     colBox.cb:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine("Forever World Data Collector", 0.2, 0.95, 0.62)
-        GameTooltip:AddLine("Silently records exact coordinates of NPCs you talk to/loot/walk near, gather nodes, quest givers/turn-ins, vendors, and drops into your local account-wide SavedVariables (EZGGCollectedDB).", 1, 1, 1, true)
-        GameTooltip:AddLine("Never sends anything over the network. Great for verifying pin shifts or building a Forever DB.", 0.72, 0.78, 0.86, true)
+        GameTooltip:AddLine("Forever World Data Collector (100% Local & Anonymous)", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Stays 100% on your PC in WoW SavedVariables (EZGGCollectedDB). WoW addons cannot connect to the internet, and EZGG never sends or uploads anything automatically.", 1, 1, 1, true)
+        GameTooltip:AddLine("Zero personal info: NEVER records character names, realm, account info, chat, gold, or bags — only anonymous game-world coordinates (NPCs, nodes, quest givers/turn-ins, vendors, and drops).", 0.80, 0.92, 0.86, true)
+        GameTooltip:AddLine("Completely optional: uncheck anytime to pause, or click Clear Data to wipe. Your data stays strictly local unless you manually choose to share it via a future opt-in export.", 0.72, 0.78, 0.86, true)
         GameTooltip:Show()
     end)
     colBox.cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    colBox.privacy = colBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    colBox.privacy:SetPoint("TOPLEFT", 24, -24)
+    colBox.privacy:SetWidth(586)
+    colBox.privacy:SetJustifyH("LEFT")
+    colBox.privacy:SetWordWrap(true)
+
     colBox.stats = colBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    colBox.stats:SetPoint("TOPLEFT", 24, -26)
+    colBox.stats:SetPoint("TOPLEFT", 24, -56)
     colBox.stats:SetWidth(586)
     colBox.stats:SetJustifyH("LEFT")
 
-    colBox.driftBtn = T.Button(colBox, 126, 22, "Check Pin Drift", { small = true, primary = true })
-    colBox.driftBtn:SetPoint("TOPLEFT", 24, -50)
+    colBox.viewBtn = T.Button(colBox, 104, 22, "View / Export", { small = true, primary = true })
+    colBox.viewBtn:SetPoint("TOPLEFT", 24, -76)
+    colBox.viewBtn:SetScript("OnClick", function()
+        UI.ShowCollectorViewer("readable")
+    end)
+    colBox.viewBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Inspect & Export Local World Data", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Opens a readable preview of every NPC, object, quest, vendor, and pin stored locally — proving zero personal info is recorded — plus a 1-click Copy JSON tab if you ever want to share it.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    colBox.viewBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    colBox.driftBtn = T.Button(colBox, 112, 22, "Check Pin Drift", { small = true })
+    colBox.driftBtn:SetPoint("LEFT", colBox.viewBtn, "RIGHT", 6, 0)
     colBox.driftBtn:SetScript("OnClick", function()
         if FP.Collector then FP.Collector.ReportDrift() end
     end)
@@ -4230,8 +4849,8 @@ local function buildOptions()
     end)
     colBox.driftBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    colBox.stampBtn = T.Button(colBox, 118, 22, "Stamp My Spot", { small = true })
-    colBox.stampBtn:SetPoint("LEFT", colBox.driftBtn, "RIGHT", 8, 0)
+    colBox.stampBtn = T.Button(colBox, 104, 22, "Stamp My Spot", { small = true })
+    colBox.stampBtn:SetPoint("LEFT", colBox.driftBtn, "RIGHT", 6, 0)
     colBox.stampBtn:SetScript("OnClick", function()
         if FP.Collector then FP.Collector.Stamp("manual") end
         if UI.Update then UI.Update() end
@@ -4239,20 +4858,47 @@ local function buildOptions()
     colBox.stampBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine("Stamp Exact Spot", 1, 1, 1)
-        GameTooltip:AddLine("Records your exact map coordinates (and current target NPC, if any). Also works via /ezgg pin [note].", 0.85, 0.88, 0.94, true)
+        GameTooltip:AddLine("Records your exact map coordinates (and current target NPC, if any) locally. Also works via /ezgg pin [note].", 0.85, 0.88, 0.94, true)
         GameTooltip:Show()
     end)
     colBox.stampBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    colBox.printBtn = T.Button(colBox, 112, 22, "Print Stats", { small = true })
-    colBox.printBtn:SetPoint("LEFT", colBox.stampBtn, "RIGHT", 8, 0)
-    colBox.printBtn:SetScript("OnClick", function()
-        if FP.Collector then FP.Collector.PrintStats() end
+    colBox.clearBtn = T.Button(colBox, 82, 22, "Clear Data", { small = true })
+    colBox.clearBtn:SetPoint("LEFT", colBox.stampBtn, "RIGHT", 6, 0)
+    colBox.clearBtn:SetScript("OnClick", function(self)
+        local now = GetTime and GetTime() or 0
+        if self._armUntil and now <= self._armUntil then
+            self._armUntil = nil
+            self:SetText("Clear Data")
+            if FP.Collector then
+                FP.Collector.Reset()
+                FP:Print("|cffffd240Cleared|r local Forever world data (EZGGCollectedDB).")
+            end
+            if UI.Update then UI.Update() end
+        else
+            self._armUntil = now + 4
+            self:SetText("|cffff7a7aConfirm?|r")
+            if C_Timer and C_Timer.After then
+                C_Timer.After(4.1, function()
+                    if self._armUntil and (GetTime and GetTime() or 0) > self._armUntil then
+                        self._armUntil = nil
+                        self:SetText("Clear Data")
+                    end
+                end)
+            end
+        end
     end)
+    colBox.clearBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Clear Local World Data", 1, 0.82, 0.25)
+        GameTooltip:AddLine("Click twice to wipe your local EZGGCollectedDB SavedVariables.", 0.85, 0.88, 0.94, true)
+        GameTooltip:Show()
+    end)
+    colBox.clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     colBox.note = colBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    colBox.note:SetPoint("LEFT", colBox.printBtn, "RIGHT", 10, 0)
-    colBox.note:SetText("Commands: /ezgg collect · /ezgg pin [note]")
+    colBox.note:SetPoint("LEFT", colBox.clearBtn, "RIGHT", 8, 0)
+    colBox.note:SetText("/ezgg collect · /ezgg pin")
     options.collectorBox = colBox
 
     options.secCredits = makeSectionHeader(body, "CREDITS & COMMUNITY INSPIRATIONS")
@@ -4365,6 +5011,9 @@ local function updateOptions()
         options.hudRow:Show()
         options.hudRow.styleBtn:SetText(T.HUDStyleLabel(FP.db.hudStyle))
         options.hudRow.alertBtn:SetText(T.AlertStyleLabel(FP.db.alertStyle))
+        if options.hudRow.hubBtn and T.HubScaleLabel then
+            options.hudRow.hubBtn:SetText(T.HubScaleLabel(FP.db.hubScale))
+        end
         options.hudRow.fontBtn:SetText(T.HUDFontLabel(FP.db.hudFont))
         options.hudRow.sizeBtn:SetText(T.HUDFontSizeLabel(FP.db.hudFontSize))
         options.hudRow.cntBtn:SetText(counterLayoutLabel(FP.db.counter and FP.db.counter.layout))
@@ -4508,13 +5157,20 @@ local function updateOptions()
             options.collectorBox:SetPoint("TOPLEFT", 16, y)
             options.collectorBox:Show()
             options.collectorBox.cb.refresh()
+            if options.collectorBox.privacy then
+                local accentHex = T.AccentHex and T.AccentHex() or "|cff33f29e"
+                options.collectorBox.privacy:SetText(
+                    accentHex .. "100% Local & Private:|r |cffb8c4d4Zero personal info (never records character, realm, account, chat, or bag data). " ..
+                    "Stays only on your PC — never sent anywhere unless you manually choose to share it in a future opt-in export.|r"
+                )
+            end
             if FP.Collector then
                 local s = FP.Collector.Stats()
                 options.collectorBox.stats:SetText(string.format(
-                    "|cff9aa4b4Saved account-wide:|r |cffffffff%d|r NPCs (%d exact) · |cffffffff%d|r objects · |cffffffff%d|r quests · |cffffffff%d|r vendors · |cffffffff%d|r drops · |cffffffff%d|r pins",
+                    "|cff9aa4b4Saved locally on your PC:|r |cffffffff%d|r NPCs (%d exact) · |cffffffff%d|r objects · |cffffffff%d|r quests · |cffffffff%d|r vendors · |cffffffff%d|r drops · |cffffffff%d|r pins",
                     s.npcs, s.exactSpawns, s.objects, s.quests, s.vendors, s.drops, s.pins))
             end
-            y = y - 92
+            y = y - 114
         end
         if options.secCredits and options.creditsText then
             options.secCredits:ClearAllPoints()
@@ -4645,6 +5301,9 @@ local function registerBlizzOptions()
         { "Show Fast Skinning prompt",
           function() return skinDB().shown ~= false end,
           function(v) skinDB().shown = v; UI.UpdateSkinPrompt(false) end },
+        { "Show One-Button Fishing (when pole equipped)",
+          function() return fishDB().shown ~= false end,
+          function(v) fishDB().shown = v; UI.UpdateFishButton(false) end },
         { "Instant Fast Auto-Loot",
           function() return FP.db.fastLoot ~= false end,
           function(v) FP.db.fastLoot = v end },
@@ -4819,7 +5478,7 @@ local welcomeWin
 
 function UI.ShowWelcome()
     if not welcomeWin then
-        local w = T.Window("EZGGWelcome", 548, 380, "Welcome to EZGG")
+        local w = T.Window("EZGGWelcome", 564, 438, "Welcome to EZGG")
         w:SetFrameStrata("DIALOG")
         w:SetScript("OnHide", function()
             if FP.db then FP.db.welcomed = true end
@@ -4834,26 +5493,58 @@ function UI.ShowWelcome()
 
         local hTitle = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         hTitle:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -2)
-        hTitle:SetText("|cff33f29eEZGG|r  |cffffffff— All-in-One Forever HUD & Companion|r")
 
         local hSub = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         hSub:SetPoint("TOPLEFT", hTitle, "BOTTOMLEFT", 0, -4)
-        hSub:SetWidth(452)
+        hSub:SetWidth(468)
         hSub:SetJustifyH("LEFT")
-        hSub:SetText("|cff9aa4b4Quest & Dungeon Tracker · Party Sync · Crafting & Stats · Travel Gear Swap · Item Locks · Restock. Click your emerald minimap icon or type |cff33f29e/ezgg|r anytime.|r")
+        hSub:SetWordWrap(true)
 
-        local d1 = T.Divider(w, 512)
+        local d1 = T.Divider(w, 528)
         d1:SetPoint("TOPLEFT", 18, -106)
 
-        -- Step 1: 1-Click HUD Presets
+        -- Step 1: 1-Click Theme / Window Skin
         local s1 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         s1:SetPoint("TOPLEFT", 18, -116)
-        s1:SetText("|cff33f29e1. PICK YOUR HUD LOOK|r  |cff8a909e(updates live right behind this window!)|r")
+
+        w.skinBtns = {}
+        local skins = T.WINDOW_SKINS or {}
+        local nSkins = math.max(#skins, 1)
+        local skGap = 6
+        local skW = math.floor((528 - skGap * (nSkins - 1)) / nSkins)
+        for idx, sk in ipairs(skins) do
+            local sb = T.Button(w, skW, 28, sk.label, { small = true })
+            sb:SetPoint("TOPLEFT", 18 + (idx - 1) * (skW + skGap), -136)
+            sb._skinKey = sk.key
+            local skinKey = sk.key
+            sb:SetScript("OnClick", function()
+                if FP.db then FP.db.windowSkin = skinKey end
+                if T.ApplyAllWindowSkins then T.ApplyAllWindowSkins() end
+                FP:Refresh()
+                if w._sync then w._sync() end
+            end)
+            sb:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:AddLine(sk.label, 0.2, 0.95, 0.62)
+                GameTooltip:AddLine(sk.desc or "", 0.86, 0.90, 0.96, true)
+                GameTooltip:Show()
+            end)
+            sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            w.skinBtns[idx] = sb
+        end
+
+        -- Step 2: 1-Click HUD Presets
+        local s2 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        s2:SetPoint("TOPLEFT", 18, -176)
 
         w.presetBtns = {}
-        for idx, p in ipairs(T.HUD_PRESETS or {}) do
-            local pb = T.Button(w, 123, 30, p.label, { small = true })
-            pb:SetPoint("TOPLEFT", 18 + (idx - 1) * 129, -136)
+        local presets = T.HUD_PRESETS or {}
+        local nPre = math.max(#presets, 1)
+        local preGap = 6
+        local preW = math.floor((528 - preGap * (nPre - 1)) / nPre)
+        for idx, p in ipairs(presets) do
+            local pb = T.Button(w, preW, 28, p.label, { small = true })
+            pb:SetPoint("TOPLEFT", 18 + (idx - 1) * (preW + preGap), -196)
             pb._preset = p
             local pk = p.key
             pb:SetScript("OnClick", function()
@@ -4870,10 +5561,9 @@ function UI.ShowWelcome()
             w.presetBtns[idx] = pb
         end
 
-        -- Step 2: Essential Quick Toggles
-        local s2 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        s2:SetPoint("TOPLEFT", 18, -180)
-        s2:SetText("|cff33f29e2. QUICK SETUP|r")
+        -- Step 3: Universal Quick Setup (3 essentials, zero clutter)
+        local s3 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        s3:SetPoint("TOPLEFT", 18, -236)
 
         local function trDB() FP.db.tracker = FP.db.tracker or {}; return FP.db.tracker end
         w.cbHideExt = T.Checkbox(w, "Use EZGG Tracker instead of Blizzard / Questie on-screen tracker",
@@ -4882,52 +5572,75 @@ function UI.ShowWelcome()
                 trDB().hideBlizzTracker = v
                 if FP.Goals and FP.Goals.ApplyExternalTrackerHide then FP.Goals.ApplyExternalTrackerHide() end
             end, { small = true })
-        w.cbHideExt:SetPoint("TOPLEFT", 20, -200)
+        w.cbHideExt:SetPoint("TOPLEFT", 20, -256)
 
-        w.cbDevilsaur = T.Checkbox(w, "Show Un'Goro Devilsaur patrol routes on World Map",
-            function() return FP.db.devilsaurRoutes ~= false end,
+        w.cbKeep = T.Checkbox(w, "Don't-Sell Guard — auto-lock quest items, craft mats & profession tools",
+            function() return FP.db.keep and FP.db.keep.on ~= false end,
             function(v)
-                if FP.QuestMarks and FP.QuestMarks.ToggleDevilsaurRoutes then
-                    FP.QuestMarks.ToggleDevilsaurRoutes(v)
-                else
-                    FP.db.devilsaurRoutes = v
-                end
+                FP.db.keep = FP.db.keep or {}
+                FP.db.keep.on = v
+                if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
             end, { small = true })
-        w.cbDevilsaur:SetPoint("TOPLEFT", 20, -224)
+        w.cbKeep:SetPoint("TOPLEFT", 20, -280)
 
-        w.cbTravel = T.Checkbox(w, "Auto-swap mount-speed Travel Gear when mounting / dismounting",
+        w.cbTravel = T.Checkbox(w, "Auto-swap mount-speed Travel Gear when mounting",
             function() FP.db.travel = FP.db.travel or { autoSwap = true, slots = {}, savedNormal = {} }; return FP.db.travel.autoSwap ~= false end,
             function(v) FP.db.travel = FP.db.travel or { slots = {}, savedNormal = {} }; FP.db.travel.autoSwap = v end,
             { small = true })
-        w.cbTravel:SetPoint("TOPLEFT", 20, -248)
+        w.cbTravel:SetPoint("TOPLEFT", 20, -304)
 
-        local detectBtn = T.Button(w, 170, 22, "Auto-detect mount gear now", { small = true })
-        detectBtn:SetPoint("TOPLEFT", 38, -272)
+        local detectBtn = T.Button(w, 126, 20, "Auto-detect gear", { small = true })
+        detectBtn:SetPoint("TOPRIGHT", -18, -303)
         detectBtn:SetScript("OnClick", function()
             if FP.Travel and FP.Travel.AutoDetect then FP.Travel.AutoDetect(true) end
         end)
+        detectBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Auto-Detect Mount Gear", 1, 1, 1)
+            GameTooltip:AddLine("Scans your bags & gear for Carrot on a Stick, Mithril Spurs, and Riding Skill Gloves.", 0.85, 0.88, 0.94, true)
+            GameTooltip:Show()
+        end)
+        detectBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-        local d2 = T.Divider(w, 512)
-        d2:SetPoint("TOPLEFT", 18, -310)
+        local privNote = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        privNote:SetPoint("TOPLEFT", 20, -334)
+        privNote:SetWidth(524)
+        privNote:SetJustifyH("LEFT")
+        privNote:SetText("|cff8a909e100% local & private — EZGG never collects personal info or sends data over the internet.|r")
 
-        -- Step 3: Primary Action Buttons
-        local openHub = T.Button(w, 166, 28, "Open EZGG Hub", { primary = true })
+        local d2 = T.Divider(w, 528)
+        d2:SetPoint("TOPLEFT", 18, -356)
+
+        -- Bottom Action Row
+        local openHub = T.Button(w, 138, 28, "Open EZGG Hub", { primary = true })
         openHub:SetPoint("BOTTOMLEFT", 18, 18)
         openHub:SetScript("OnClick", function()
             FP.db.welcomed = true
             w:Hide()
-            UI.ShowOptions("hud")
+            if FP.Dungeons and FP.Dungeons.Show then
+                FP.Dungeons.Show()
+            else
+                UI.ShowOptions("hud")
+            end
         end)
 
-        local moveHud = T.Button(w, 146, 28, "Move / Scale HUD")
-        moveHud:SetPoint("LEFT", openHub, "RIGHT", 8, 0)
+        local moveHud = T.Button(w, 134, 28, "Move / Scale HUD")
+        moveHud:SetPoint("LEFT", openHub, "RIGHT", 6, 0)
         moveHud:SetScript("OnClick", function()
             FP.db.welcomed = true
             w:Hide()
             if FP.Layout then FP.Layout.ToggleMove() end
         end)
 
-        local doneBtn = T.Button(w, 118, 28, "Got it — close")
+        local settingsBtn = T.Button(w, 98, 28, "All Settings")
+        settingsBtn:SetPoint("LEFT", moveHud, "RIGHT", 6, 0)
+        settingsBtn:SetScript("OnClick", function()
+            FP.db.welcomed = true
+            w:Hide()
+            UI.ShowOptions("hud")
+        end)
+
+        local doneBtn = T.Button(w, 114, 28, "Start Playing")
         doneBtn:SetPoint("BOTTOMRIGHT", -18, 18)
         doneBtn:SetScript("OnClick", function()
             FP.db.welcomed = true
@@ -4935,6 +5648,16 @@ function UI.ShowWelcome()
         end)
 
         w._sync = function()
+            local ac = (T.AccentHex and T.AccentHex()) or "|cff33f29e"
+            hTitle:SetText(ac .. "EZGG|r  |cffffffff— All-in-One Forever HUD & Companion|r")
+            hSub:SetText("|cff9aa4b4Quest & Dungeon Tracker · Waypoint Arrow · Crafting & Market · Travel Gear Swap · Auto-Lock Tools · 1-Click Skinning & Fishing. Click your minimap icon or type " .. ac .. "/ezgg|r anytime.|r")
+            s1:SetText(ac .. "1. PICK YOUR THEME|r  |cff8a909e(updates live right behind this window!)|r")
+            s2:SetText(ac .. "2. PICK YOUR HUD LAYOUT|r  |cff8a909e(bars, fonts & alerts)|r")
+            s3:SetText(ac .. "3. RECOMMENDED BASICS|r  |cff8a909e(change anytime in Settings)|r")
+            local curSkin = T.WindowSkin and T.WindowSkin() or "forged"
+            for _, sb in ipairs(w.skinBtns) do
+                sb:SetActive(sb._skinKey == curSkin)
+            end
             for _, pb in ipairs(w.presetBtns) do
                 local p = pb._preset
                 local match = (FP.db.hudStyle or "glass") == p.hudStyle
@@ -4944,7 +5667,7 @@ function UI.ShowWelcome()
                 pb:SetActive(match)
             end
             w.cbHideExt.refresh()
-            w.cbDevilsaur.refresh()
+            w.cbKeep.refresh()
             w.cbTravel.refresh()
         end
         welcomeWin = w

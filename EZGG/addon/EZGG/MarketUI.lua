@@ -21,7 +21,10 @@ local QUALITY_HEX = {
 }
 
 local win, ahDock, shopDrawer
-local activeTab = "deals"   -- "deals" | "sell" | "watch" | "all"
+local activeTab = "movers"  -- "movers" | "sell" | "watch" | "all"
+local userPickedTab = false
+local dropsShown = 10
+local risesShown = 10
 local activeRange = 14      -- 7 | 14 | 30 | 45
 local selectedID = nil
 local activeShopKey = nil
@@ -362,14 +365,16 @@ local function buildWindow()
     win.search:SetPoint("TOPLEFT", 12, -44)
     win.search:SetScript("OnTextChanged", function(self)
         searchQuery = self:GetText() or ""
+        dropsShown = 10
+        risesShown = 10
         UI.Update()
     end)
 
     local tabDefs = {
-        { key = "deals", label = "Deals", w = 64 },
-        { key = "sell",  label = "Bags",  w = 64 },
-        { key = "watch", label = "Watch", w = 70 },
-        { key = "all",   label = "All",   w = 66 },
+        { key = "movers", label = "Movers", w = 72 },
+        { key = "sell",   label = "Bags",   w = 58 },
+        { key = "watch",  label = "Watch",  w = 68 },
+        { key = "all",    label = "All",    w = 66 },
     }
     win.tabBtns = {}
     local tx = 12
@@ -380,6 +385,7 @@ local function buildWindow()
         local tk = td.key
         tb:SetScript("OnClick", function()
             activeTab = tk
+            userPickedTab = true
             UI.Update()
             if win.sideScroll then win.sideScroll:SetVerticalScroll(0) end
         end)
@@ -400,6 +406,58 @@ local function buildWindow()
     win.sideBody = CreateFrame("Frame", nil, win.sideScroll)
     win.sideBody:SetSize(SIDE_W - 26, 440)
     win.sideScroll:SetScrollChild(win.sideBody)
+
+    win.sideEmpty = win.sideBody:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    win.sideEmpty:SetPoint("TOPLEFT", 10, -18)
+    win.sideEmpty:SetWidth(SIDE_W - 46)
+    win.sideEmpty:SetJustifyH("LEFT")
+    win.sideEmpty:SetWordWrap(true)
+    win.sideEmpty:Hide()
+
+    local function makeSideSectionHeader()
+        local h = CreateFrame("Frame", nil, win.sideBody)
+        h:SetSize(SIDE_W - 28, 22)
+        local bg = h:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.09, 0.11, 0.15, 0.92)
+        local bar = h:CreateTexture(nil, "ARTWORK")
+        bar:SetPoint("TOPLEFT"); bar:SetPoint("BOTTOMLEFT"); bar:SetWidth(2)
+        h.bar = bar
+        local txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        txt:SetPoint("LEFT", 7, 0)
+        txt:SetPoint("RIGHT", -6, 0)
+        txt:SetJustifyH("LEFT")
+        txt:SetWordWrap(false)
+        h.text = txt
+        h:Hide()
+        return h
+    end
+
+    win.moversHdrDrops  = makeSideSectionHeader()
+    win.moversHdrDrops.bar:SetColorTexture(0.20, 0.95, 0.62, 0.95)
+    win.moversMoreDrops = T.Button(win.sideBody, SIDE_W - 36, 20, "Show 10 more", { small = true })
+    win.moversMoreDrops:Hide()
+    win.moversMoreDrops:SetScript("OnClick", function(self)
+        if self._collapse then
+            dropsShown = 10
+        else
+            dropsShown = dropsShown + 10
+        end
+        UI.Update()
+    end)
+
+    win.moversHdrRises  = makeSideSectionHeader()
+    win.moversHdrRises.bar:SetColorTexture(1.00, 0.82, 0.25, 0.95)
+    win.moversMoreRises = T.Button(win.sideBody, SIDE_W - 36, 20, "Show 10 more", { small = true })
+    win.moversMoreRises:Hide()
+    win.moversMoreRises:SetScript("OnClick", function(self)
+        if self._collapse then
+            risesShown = 10
+        else
+            risesShown = risesShown + 10
+        end
+        UI.Update()
+    end)
 
     -- Right Detail & Stock Chart Pane
     local right = CreateFrame("Frame", nil, win)
@@ -625,50 +683,72 @@ function UI.Update()
         Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
 
     local radar = Mk.Radar(searchQuery)
+    local dropsList = radar.drops or {}
+    local risesList = radar.rises or {}
+    local moversTotal = #dropsList + #risesList
     local tabCounts = {
-        deals = #radar.deals,
-        sell  = #radar.sellBags,
-        watch = #radar.watchlist,
-        all   = #radar.all,
+        movers = moversTotal,
+        sell   = #radar.sellBags,
+        watch  = #radar.watchlist,
+        all    = #radar.all,
     }
-    local tabBase = { deals = "Deals", sell = "Bags", watch = "Watch", all = "All" }
+    local tabBase = { movers = "Movers", sell = "Bags", watch = "Watch", all = "All" }
+    local function fmtTabCount(n)
+        if n >= 1000 then return string.format("%.1fk", n / 1000) end
+        return tostring(n)
+    end
     for _, tb in ipairs(win.tabBtns) do
         local k = tb._tkey
         tb:SetActive(k == activeTab)
         local n = tabCounts[k] or 0
-        tb:SetText(n > 0 and string.format("%s (%d)", tabBase[k], n) or tabBase[k])
+        tb:SetText(n > 0 and string.format("%s (%s)", tabBase[k], fmtTabCount(n)) or tabBase[k])
     end
 
-    local list = (activeTab == "deals" and radar.deals)
-        or (activeTab == "sell" and radar.sellBags)
+    local isMovers = (activeTab == "movers")
+    local list = (activeTab == "sell" and radar.sellBags)
         or (activeTab == "watch" and radar.watchlist)
         or radar.all
+    local curCount = isMovers and moversTotal or #list
 
-    -- Auto-fallback to "All" if current tab has 0 matches but we have tracked items
-    if #list == 0 and activeTab ~= "all" and #radar.all > 0 and (searchQuery or "") == "" then
+    -- Auto-fallback to "All" ONLY on initial auto-open before the user clicks a filter tab
+    if not userPickedTab and curCount == 0 and activeTab ~= "all" and #radar.all > 0 and (searchQuery or "") == "" then
         activeTab = "all"
+        isMovers = false
         list = radar.all
+        curCount = #list
         for _, tb in ipairs(win.tabBtns) do tb:SetActive(tb._tkey == "all") end
     end
 
+    -- Ensure selectedID points to a visible item when available
     local foundSel = false
-    for _, a in ipairs(list) do
-        if a.id == selectedID then foundSel = true; break end
-    end
-    if not foundSel and list[1] then
-        selectedID = list[1].id
+    if isMovers then
+        for i = 1, math.min(#dropsList, dropsShown) do
+            if dropsList[i].id == selectedID then foundSel = true; break end
+        end
+        if not foundSel then
+            for i = 1, math.min(#risesList, risesShown) do
+                if risesList[i].id == selectedID then foundSel = true; break end
+            end
+        end
+        if not foundSel then
+            local first = dropsList[1] or risesList[1]
+            if first then selectedID = first.id end
+        end
+    else
+        for _, a in ipairs(list) do
+            if a.id == selectedID then foundSel = true; break end
+        end
+        if not foundSel and list[1] then
+            selectedID = list[1].id
+        end
     end
 
-    -- Render sidebar rows (cap at 120 rows for instant snappy rendering)
-    local y = -2
-    local limit = math.min(#list, 120)
     local T = FP.Theme
-    for i = 1, limit do
-        local a = list[i]
-        local r = ensureSideRow(i)
+    local function renderSideRow(rowIdx, a, yPos)
+        local r = ensureSideRow(rowIdx)
         local isSel = (a.id == selectedID)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 2, y)
+        r:SetPoint("TOPLEFT", 2, yPos)
 
         r.icon:SetTexture(a.icon or 134400)
         local qCol = QUALITY_HEX[a.quality] or "|cffffffff"
@@ -684,10 +764,14 @@ function UI.Update()
         r.sub:SetText(subStr)
         r.price:SetText(Mk.FormatGold(a.curMin, true))
 
-        if a.signal == "BUY" then
-            r.badge:SetText(string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg))
-        elseif a.signal == "SELL" then
-            r.badge:SetText(string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg))
+        if a.days >= 2 and a.pctVsAvg <= -15 then
+            r.badge:SetText(string.format("|cff33f29e%d%% DROP|r", a.pctVsAvg))
+        elseif a.days >= 2 and a.pctVsAvg >= 15 then
+            r.badge:SetText(string.format("|cffffd240+%d%% RISE|r", a.pctVsAvg))
+        elseif a.days >= 2 and a.pctVsAvg <= -3 then
+            r.badge:SetText(string.format("|cff5ce6a8%d%%|r", a.pctVsAvg))
+        elseif a.days >= 2 and a.pctVsAvg >= 3 then
+            r.badge:SetText(string.format("|cffffdc70+%d%%|r", a.pctVsAvg))
         elseif a.signal == "LOW_SUPPLY" then
             r.badge:SetText("|cff6bb0ffLOW SUP|r")
         elseif a.days >= 2 then
@@ -715,9 +799,108 @@ function UI.Update()
             UI.Update()
         end)
         r:Show()
-        y = y - 39
     end
-    for i = limit + 1, #sideRows do sideRows[i]:Hide() end
+
+    -- Render sidebar rows
+    local y = -2
+    local usedRows = 0
+    if win.moversHdrDrops then win.moversHdrDrops:Hide() end
+    if win.moversMoreDrops then win.moversMoreDrops:Hide() end
+    if win.moversHdrRises then win.moversHdrRises:Hide() end
+    if win.moversMoreRises then win.moversMoreRises:Hide() end
+
+    if isMovers then
+        if #dropsList > 0 then
+            local showD = math.min(#dropsList, dropsShown)
+            win.moversHdrDrops:ClearAllPoints()
+            win.moversHdrDrops:SetPoint("TOPLEFT", 2, y)
+            win.moversHdrDrops.text:SetText(string.format("|cff33f29eTOP PRICE DROPS|r  |cff8a909e(%d of %d)|r", showD, #dropsList))
+            win.moversHdrDrops:Show()
+            y = y - 24
+            for i = 1, showD do
+                usedRows = usedRows + 1
+                renderSideRow(usedRows, dropsList[i], y)
+                y = y - 39
+            end
+            if #dropsList > showD then
+                local rem = #dropsList - showD
+                win.moversMoreDrops._collapse = false
+                win.moversMoreDrops:SetText(string.format("Show %d more drops (%d left)", math.min(10, rem), rem))
+                win.moversMoreDrops:ClearAllPoints()
+                win.moversMoreDrops:SetPoint("TOPLEFT", 6, y - 2)
+                win.moversMoreDrops:Show()
+                y = y - 26
+            elseif dropsShown > 10 and #dropsList > 10 then
+                win.moversMoreDrops._collapse = true
+                win.moversMoreDrops:SetText("Show top 10 drops only")
+                win.moversMoreDrops:ClearAllPoints()
+                win.moversMoreDrops:SetPoint("TOPLEFT", 6, y - 2)
+                win.moversMoreDrops:Show()
+                y = y - 26
+            end
+            y = y - 6
+        end
+
+        if #risesList > 0 then
+            local showR = math.min(#risesList, risesShown)
+            win.moversHdrRises:ClearAllPoints()
+            win.moversHdrRises:SetPoint("TOPLEFT", 2, y)
+            win.moversHdrRises.text:SetText(string.format("|cffffd240TOP PRICE RISES · FARM / SELL|r  |cff8a909e(%d of %d)|r", showR, #risesList))
+            win.moversHdrRises:Show()
+            y = y - 24
+            for i = 1, showR do
+                usedRows = usedRows + 1
+                renderSideRow(usedRows, risesList[i], y)
+                y = y - 39
+            end
+            if #risesList > showR then
+                local rem = #risesList - showR
+                win.moversMoreRises._collapse = false
+                win.moversMoreRises:SetText(string.format("Show %d more rises (%d left)", math.min(10, rem), rem))
+                win.moversMoreRises:ClearAllPoints()
+                win.moversMoreRises:SetPoint("TOPLEFT", 6, y - 2)
+                win.moversMoreRises:Show()
+                y = y - 26
+            elseif risesShown > 10 and #risesList > 10 then
+                win.moversMoreRises._collapse = true
+                win.moversMoreRises:SetText("Show top 10 rises only")
+                win.moversMoreRises:ClearAllPoints()
+                win.moversMoreRises:SetPoint("TOPLEFT", 6, y - 2)
+                win.moversMoreRises:Show()
+                y = y - 26
+            end
+        end
+    else
+        local limit = math.min(#list, 120)
+        for i = 1, limit do
+            usedRows = usedRows + 1
+            renderSideRow(usedRows, list[i], y)
+            y = y - 39
+        end
+    end
+
+    for i = usedRows + 1, #sideRows do sideRows[i]:Hide() end
+    if win.sideEmpty then
+        if usedRows == 0 then
+            local ac = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
+            local msg
+            if (searchQuery or "") ~= "" then
+                msg = ac .. "No Matches|r\n\n|cff9aa4b4No items in this tab match \"" .. tostring(searchQuery) .. "\". Try clearing the search box or switching to All.|r"
+            elseif activeTab == "movers" then
+                msg = ac .. "No Price Movers Yet|r\n\n|cff9aa4b4Top Price Drops & Top Price Rises unlock automatically once EZGG has 2+ days of AH scan history to compare against each item's rolling average.\n\nScan the AH again on another day to see what's dipping and what's surging to farm, or click All to browse today's prices.|r"
+            elseif activeTab == "sell" then
+                msg = ac .. "No Bag Opportunities|r\n\n|cff9aa4b4Items in your bags worth >=50s on the AH (or currently rising above average) will appear here after an AH scan.|r"
+            elseif activeTab == "watch" then
+                msg = ac .. "Watchlist Empty|r\n\n|cff9aa4b4Pick any item from All and click Watch to pin it here, or track a recipe in Crafting to auto-watch its materials.|r"
+            else
+                msg = ac .. "No AH Data Yet|r\n\n|cff9aa4b4Visit an Auctioneer and click Scan AH to capture a full server price & supply snapshot.|r"
+            end
+            win.sideEmpty:SetText(msg)
+            win.sideEmpty:Show()
+        else
+            win.sideEmpty:Hide()
+        end
+    end
     win.sideBody:SetHeight(math.max(-y + 6, 420))
 
     -- Range pill highlight
@@ -760,9 +943,9 @@ function UI.Update()
     if win.hdr.shopBtn then win.hdr.shopBtn:Show() end
 
     if sel.signal == "BUY" then
-        win.hdr.signalBadge:SetText(string.format("|cff33f29eBUY LOW (%d%% vs avg)|r", sel.pctVsAvg))
+        win.hdr.signalBadge:SetText(string.format("|cff33f29ePRICE DROP (%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "SELL" then
-        win.hdr.signalBadge:SetText(string.format("|cffffd240SELL HIGH (+%d%% vs avg)|r", sel.pctVsAvg))
+        win.hdr.signalBadge:SetText(string.format("|cffffd240PRICE RISE (+%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "LOW_SUPPLY" then
         win.hdr.signalBadge:SetText("|cff6bb0ffLOW SUPPLY|r")
     elseif sel.signal == "NEW" then

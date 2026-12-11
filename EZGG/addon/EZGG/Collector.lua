@@ -3,7 +3,9 @@
 -- drop coordinates into the account-wide SavedVariable `EZGGCollectedDB`.
 --
 -- Design goals:
---   * 100% local (never transmits data anywhere) & Midnight 12.0 secret-safe.
+--   * 100% local & anonymous (never transmits data anywhere, never records
+--     character names, realm names, account info, chat, gold, or bag contents)
+--     & Midnight 12.0 secret-safe.
 --   * Zero combat taint and negligible CPU cost (GUID + spatial deduplication).
 --   * Strict proximity gating: only records coordinates when you are actually
 --     interacting/looting/close (<= 10 yd = exact, <= 28 yd = near). Distant
@@ -127,7 +129,7 @@ end
 local function initStore(db)
     db.schema    = SCHEMA_VERSION
     db.meta      = db.meta or {}
-    db.chars     = db.chars or {}
+    db.chars     = nil -- strictly anonymous: never store character or realm names
     db.maps      = db.maps or {}
     db.instances = db.instances or {}
     db.npcs      = db.npcs or {}
@@ -436,7 +438,9 @@ local function ensureObject(key, objID, name, kind)
 end
 
 local function playerIdentity()
-    local cls, race, fac, lvl, name, realm
+    -- Strictly anonymous gameplay context only (class/race/faction/level for
+    -- quest & class-trainer tagging). Never reads or stores player/realm names.
+    local cls, race, fac, lvl
     if UnitClass then
         local ok, _, c = pcall(UnitClass, "player")
         if ok then cls = safeString(c) end
@@ -453,29 +457,7 @@ local function playerIdentity()
         local ok, l = pcall(UnitLevel, "player")
         if ok then lvl = safeNumber(l) end
     end
-    if UnitName then
-        local ok, n = pcall(UnitName, "player")
-        if ok then name = safeString(n) end
-    end
-    if GetRealmName then
-        local ok, rn = pcall(GetRealmName)
-        if ok then realm = safeString(rn) end
-    end
-    return cls, race, fac, lvl, name, realm
-end
-
-local function recordCharacter()
-    local cls, race, fac, lvl, name, realm = playerIdentity()
-    if not name then return end
-    local db = C.DB()
-    local key = realm and (name .. "-" .. realm) or name
-    local c = db.chars[key] or {}
-    c.class   = cls or c.class
-    c.race    = race or c.race
-    c.faction = fac or c.faction
-    if lvl and lvl > 0 then c.level = lvl end
-    if time then c.seen = time() end
-    db.chars[key] = c
+    return cls, race, fac, lvl
 end
 
 local function recordQuestEndpoint(field)
@@ -1056,7 +1038,7 @@ function C.PrintStats()
         end
         FP:Print("  Top zones: " .. table.concat(top, ", "))
     end
-    FP:Print("  |cff8a909eSaved account-wide in WTF\\Account\\<acct>\\SavedVariables\\EZGG.lua (EZGGCollectedDB).|r")
+    FP:Print("  |cff8a909e100% local on your PC (zero personal/character info, never sent anywhere): WTF\\Account\\<acct>\\SavedVariables\\EZGG.lua (EZGGCollectedDB).|r")
 end
 
 -- Compare collected exact (acc == 1) NPC coordinates against optional QuestieDB
@@ -1222,7 +1204,308 @@ function C.ReportPhantoms()
 end
 
 ---------------------------------------------------------------------------
--- Slash command: /ezgg collect [on|off|stats|drift|phantom|pin <note>|clear confirm]
+-- Human-readable preview & clean JSON export (100% local & anonymous)
+---------------------------------------------------------------------------
+local function mapName(db, mapID)
+    if not mapID then return "Unknown Zone" end
+    local m = db.maps and db.maps[mapID]
+    return (m and m.name) or ("Map " .. tostring(mapID))
+end
+
+local function countMapKeys(tbl)
+    local n = 0
+    if type(tbl) == "table" then
+        for _ in pairs(tbl) do n = n + 1 end
+    end
+    return n
+end
+
+function C.FormatReadable(maxPerSection)
+    local db = C.DB()
+    local s = C.Stats()
+    local cap = maxPerSection or 40
+    local out = {}
+    local function add(line) out[#out + 1] = line end
+
+    local ver = (db.meta and db.meta.build) or "Forever"
+    local loc = (db.meta and db.meta.locale) or ""
+    add("EZGG FOREVER WORLD DATA  (100% LOCAL & ANONYMOUS)")
+    add("================================================================")
+    add("Privacy: ZERO personal info — no character/realm/account/chat/bag data.")
+    add("Storage: Saved only on YOUR PC (EZGGCollectedDB). Never sent automatically.")
+    add(string.format("Client:  %s%s   |   Status: %s",
+        ver, loc ~= "" and (" (" .. loc .. ")") or "",
+        C.IsEnabled() and "ON (collecting locally)" or "OFF (paused)"))
+    add(string.format("Totals:  %d NPCs (%d exact, %d near, %d loot) | %d objects | %d quests | %d vendors | %d drops | %d pins",
+        s.npcs, s.exactSpawns, s.nearSpawns, s.corpseSpawns, s.objects, s.quests, s.vendors, s.drops, s.pins))
+
+    -- Zones summary
+    local zones = {}
+    for mapID, cnt in pairs(s.byMap) do
+        zones[#zones + 1] = { name = mapName(db, mapID), cnt = cnt }
+    end
+    table.sort(zones, function(a, b)
+        if a.cnt ~= b.cnt then return a.cnt > b.cnt end
+        return a.name < b.name
+    end)
+    if #zones > 0 then
+        add("")
+        add(string.format("-- ZONES RECORDED (%d) --", #zones))
+        local parts = {}
+        for i = 1, math.min(#zones, 20) do
+            parts[#parts + 1] = string.format("%s (%d)", zones[i].name, zones[i].cnt)
+        end
+        add("  " .. table.concat(parts, ", "))
+        if #zones > 20 then
+            add(string.format("  ... and %d more zones", #zones - 20))
+        end
+    end
+
+    -- Manual pins
+    local pins = db.pins or {}
+    if #pins > 0 then
+        add("")
+        add(string.format("-- MANUAL STAMPED PINS (%d) --", #pins))
+        for i = 1, math.min(#pins, cap) do
+            local p = pins[i]
+            local who = p.name and string.format(" · %s (NPC %s)", p.name, tostring(p.npc or "?")) or ""
+            local note = p.note and (" — \"" .. p.note .. "\"") or ""
+            add(string.format("  [%s %.1f, %.1f]%s%s",
+                mapName(db, p.map), p.x or 0, p.y or 0, who, note))
+        end
+        if #pins > cap then
+            add(string.format("  ... and %d more pins (use Copy JSON Export for full data)", #pins - cap))
+        end
+    end
+
+    -- Quests
+    local qList = {}
+    for qid, q in pairs(db.quests or {}) do
+        qList[#qList + 1] = { id = qid, q = q }
+    end
+    table.sort(qList, function(a, b) return a.id < b.id end)
+    if #qList > 0 then
+        add("")
+        add(string.format("-- QUESTS (%d) --", #qList))
+        for i = 1, math.min(#qList, cap) do
+            local id, q = qList[i].id, qList[i].q
+            local bits = {}
+            if q.s then
+                local nm = (q.s.kind == "npc" and db.npcs[q.s.id] and db.npcs[q.s.id].n) or (q.s.kind .. " " .. tostring(q.s.id))
+                local pt = q.s.map and string.format(" @ %s (%.1f, %.1f)", mapName(db, q.s.map), q.s.x or 0, q.s.y or 0) or ""
+                bits[#bits + 1] = "Start: " .. nm .. pt
+            end
+            if q.e then
+                local nm = (q.e.kind == "npc" and db.npcs[q.e.id] and db.npcs[q.e.id].n) or (q.e.kind .. " " .. tostring(q.e.id))
+                local pt = q.e.map and string.format(" @ %s (%.1f, %.1f)", mapName(db, q.e.map), q.e.x or 0, q.e.y or 0) or ""
+                bits[#bits + 1] = "End: " .. nm .. pt
+            end
+            add(string.format("  [%d] %s%s", id, q.t or "(untitled)", #bits > 0 and (" — " .. table.concat(bits, " | ")) or ""))
+        end
+        if #qList > cap then
+            add(string.format("  ... and %d more quests (use Copy JSON Export for full data)", #qList - cap))
+        end
+    end
+
+    -- NPCs (prioritize exact-coord / vendor / quest-giver NPCs)
+    local nList = {}
+    for npcID, rec in pairs(db.npcs or {}) do
+        local bestMap, bestX, bestY, bestAcc = nil, nil, nil, 99
+        local spawnCount = 0
+        if rec.s then
+            for mID, pts in pairs(rec.s) do
+                for _, pt in ipairs(pts) do
+                    spawnCount = spawnCount + 1
+                    local acc = pt[3] or 2
+                    if acc < bestAcc then
+                        bestAcc, bestMap, bestX, bestY = acc, mID, pt[1], pt[2]
+                    end
+                end
+            end
+        end
+        nList[#nList + 1] = {
+            id = npcID, rec = rec, acc = bestAcc,
+            map = bestMap, x = bestX, y = bestY, spawns = spawnCount,
+            score = (bestAcc == 1 and 100 or 0) + (rec.v and 30 or 0) + (rec.q and 20 or 0) + (rec.tr and 15 or 0) + (rec.drops and 10 or 0),
+        }
+    end
+    table.sort(nList, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        return a.id < b.id
+    end)
+    if #nList > 0 then
+        add("")
+        add(string.format("-- NPCS & VENDORS (%d) --", #nList))
+        for i = 1, math.min(#nList, cap) do
+            local it = nList[i]
+            local r = it.rec
+            local tags = {}
+            if r.l then
+                tags[#tags + 1] = (r.lh and r.lh ~= r.l) and string.format("Lv %d-%d", r.l, r.lh) or string.format("Lv %d", r.l)
+            end
+            if r.v then tags[#tags + 1] = string.format("Vendor (%d items)", countMapKeys(r.sells)) end
+            if r.q then tags[#tags + 1] = "Quest" end
+            if r.tr then tags[#tags + 1] = "Trainer" end
+            if r.fm then tags[#tags + 1] = "Flight" end
+            local dropN = countMapKeys(r.drops)
+            if dropN > 0 then tags[#tags + 1] = string.format("%d drops", dropN) end
+            local locTxt = it.map and string.format(" — %s (%.1f, %.1f)%s",
+                mapName(db, it.map), it.x or 0, it.y or 0,
+                it.spawns > 1 and string.format(" +%d spots", it.spawns - 1) or "") or ""
+            add(string.format("  [%d] %s%s%s",
+                it.id, r.n or ("NPC " .. tostring(it.id)),
+                #tags > 0 and (" (" .. table.concat(tags, ", ") .. ")") or "",
+                locTxt))
+        end
+        if #nList > cap then
+            add(string.format("  ... and %d more NPCs (use Copy JSON Export for full data)", #nList - cap))
+        end
+    end
+
+    -- World objects & gather nodes
+    local oList = {}
+    for key, rec in pairs(db.objects or {}) do
+        local firstMap, firstX, firstY, cnt = nil, nil, nil, 0
+        if rec.s then
+            for mID, pts in pairs(rec.s) do
+                for _, pt in ipairs(pts) do
+                    cnt = cnt + 1
+                    if not firstMap then firstMap, firstX, firstY = mID, pt[1], pt[2] end
+                end
+            end
+        end
+        oList[#oList + 1] = { key = tostring(key), rec = rec, map = firstMap, x = firstX, y = firstY, cnt = cnt }
+    end
+    table.sort(oList, function(a, b)
+        if a.cnt ~= b.cnt then return a.cnt > b.cnt end
+        return a.key < b.key
+    end)
+    if #oList > 0 then
+        add("")
+        add(string.format("-- WORLD OBJECTS & NODES (%d) --", #oList))
+        for i = 1, math.min(#oList, cap) do
+            local it = oList[i]
+            local r = it.rec
+            local kind = r.k and (" (" .. r.k .. ")") or ""
+            local locTxt = it.map and string.format(" — %s (%.1f, %.1f)%s",
+                mapName(db, it.map), it.x or 0, it.y or 0,
+                it.cnt > 1 and string.format(" +%d spots", it.cnt - 1) or "") or ""
+            add(string.format("  [%s] %s%s%s", it.key, r.n or "Object", kind, locTxt))
+        end
+        if #oList > cap then
+            add(string.format("  ... and %d more objects (use Copy JSON Export for full data)", #oList - cap))
+        end
+    end
+
+    -- Gated / unavailable QuestieDB quests
+    local phList = {}
+    for qid, ph in pairs(db.phantom or {}) do
+        phList[#phList + 1] = { id = qid, ph = ph }
+    end
+    table.sort(phList, function(a, b) return a.id < b.id end)
+    if #phList > 0 then
+        add("")
+        add(string.format("-- UNAVAILABLE / GATED QUESTIEDB QUESTS (%d) --", #phList))
+        for i = 1, math.min(#phList, cap) do
+            local id, ph = phList[i].id, phList[i].ph
+            local npcName = (ph.npc and db.npcs[ph.npc] and db.npcs[ph.npc].n) or ("NPC " .. tostring(ph.npc or "?"))
+            add(string.format("  [%d] not offered by %s in %s (at Lv %d)",
+                id, npcName, mapName(db, ph.map), ph.maxLvl or 0))
+        end
+    end
+
+    if s.npcs == 0 and s.objects == 0 and s.quests == 0 and s.pins == 0 then
+        add("")
+        add("No world data recorded yet! Talk to an NPC, loot a mob, gather a node, or click 'Stamp My Spot'.")
+    end
+
+    return table.concat(out, "\n")
+end
+
+local function jsonEscape(str)
+    return '"' .. str:gsub('[%z\1-\31\\"]', function(ch)
+        if ch == '\\' then return '\\\\'
+        elseif ch == '"' then return '\\"'
+        elseif ch == '\n' then return '\\n'
+        elseif ch == '\r' then return '\\r'
+        elseif ch == '\t' then return '\\t'
+        else return string.format("\\u%04x", string.byte(ch))
+        end
+    end) .. '"'
+end
+
+local function isJsonArray(t)
+    local n = #t
+    if n == 0 then return false end
+    local count = 0
+    for k in pairs(t) do
+        if type(k) ~= "number" or k < 1 or k > n or math.floor(k) ~= k then
+            return false
+        end
+        count = count + 1
+    end
+    return count == n
+end
+
+local function encodeJson(v, depth)
+    depth = depth or 0
+    if depth > 12 then return "null" end
+    local tv = type(v)
+    if v == nil then
+        return "null"
+    elseif tv == "boolean" then
+        return v and "true" or "false"
+    elseif tv == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return "null" end
+        return tostring(v)
+    elseif tv == "string" then
+        return jsonEscape(v)
+    elseif tv == "table" then
+        if isJsonArray(v) then
+            local parts = {}
+            for i = 1, #v do
+                parts[i] = encodeJson(v[i], depth + 1)
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        else
+            local keys = {}
+            for k in pairs(v) do
+                if type(k) == "string" or type(k) == "number" then
+                    keys[#keys + 1] = k
+                end
+            end
+            table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+            local parts = {}
+            for i = 1, #keys do
+                local k = keys[i]
+                parts[#parts + 1] = jsonEscape(tostring(k)) .. ":" .. encodeJson(v[k], depth + 1)
+            end
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+    end
+    return "null"
+end
+
+-- Strictly whitelisted anonymous world-data JSON payload (never includes personal/char data)
+function C.FormatExport()
+    local db = C.DB()
+    local payload = {
+        format    = "ezgg-forever-world-v1",
+        schema    = db.schema or SCHEMA_VERSION,
+        meta      = db.meta or {},
+        maps      = db.maps or {},
+        instances = db.instances or {},
+        npcs      = db.npcs or {},
+        objects   = db.objects or {},
+        quests    = db.quests or {},
+        phantom   = db.phantom or {},
+        pins      = db.pins or {},
+    }
+    return encodeJson(payload, 0)
+end
+
+---------------------------------------------------------------------------
+-- Slash command: /ezgg collect [on|off|stats|view|export|drift|phantom|pin <note>|clear confirm]
 ---------------------------------------------------------------------------
 function C.Command(rest)
     rest = (rest or ""):match("^%s*(.-)%s*$")
@@ -1231,13 +1514,25 @@ function C.Command(rest)
 
     if sub == "" or sub == "stats" or sub == "status" then
         C.PrintStats()
+    elseif sub == "view" or sub == "show" or sub == "preview" then
+        if FP.UI and FP.UI.ShowCollectorViewer then
+            FP.UI.ShowCollectorViewer("readable")
+        else
+            C.PrintStats()
+        end
+    elseif sub == "export" or sub == "json" then
+        if FP.UI and FP.UI.ShowCollectorViewer then
+            FP.UI.ShowCollectorViewer("export")
+        else
+            C.PrintStats()
+        end
     elseif sub == "on" or sub == "enable" then
         C.SetEnabled(true)
-        FP:Print("Forever Data Collector |cff33f29eON|r — passively recording verified creature, object, quest, vendor & loot coords.")
+        FP:Print("Forever Data Collector |cff33f29eON|r — locally recording anonymous game-world coords only (zero personal/character info; stays on your PC).")
         if FP.UI and FP.UI.Update then FP.UI.Update() end
     elseif sub == "off" or sub == "disable" then
         C.SetEnabled(false)
-        FP:Print("Forever Data Collector |cff8a909eOFF|r (your existing data in EZGGCollectedDB is kept).")
+        FP:Print("Forever Data Collector |cff8a909eOFF|r (your local data in EZGGCollectedDB is kept; use |cff33f29e/ezgg collect clear confirm|r to wipe it).")
         if FP.UI and FP.UI.Update then FP.UI.Update() end
     elseif sub == "drift" or sub == "diff" or sub == "compare" then
         C.ReportDrift()
@@ -1254,9 +1549,10 @@ function C.Command(rest)
             FP:Print("Type |cff33f29e/ezgg collect clear confirm|r to wipe all collected world data.")
         end
     else
-        FP:Print("Data Collector commands:")
+        FP:Print("Data Collector (100% local on your PC · zero personal/character info · never sent anywhere):")
         FP:Print("  |cff33f29e/ezgg collect|r — show collected NPC/object/quest/vendor/drop counts")
         FP:Print("  |cff33f29e/ezgg collect on|r / |cff33f29eoff|r — toggle passive collection")
+        FP:Print("  |cff33f29e/ezgg collect view|r / |cff33f29eexport|r — inspect readable preview or copy JSON")
         FP:Print("  |cff33f29e/ezgg collect drift|r — compare your exact coords against QuestieDB per zone")
         FP:Print("  |cff33f29e/ezgg collect phantom|r — list QuestieDB '!' quests NPCs didn't actually offer")
         FP:Print("  |cff33f29e/ezgg collect pin [note]|r — stamp your exact spot (+ targeted NPC)")
@@ -1269,13 +1565,8 @@ end
 ---------------------------------------------------------------------------
 FP:On("PLAYER_LOGIN", function()
     C.DB()
-    recordCharacter()
     local mapID = select(1, playerPosition())
     if mapID then recordMapMeta(mapID) end
-end)
-
-FP:On("PLAYER_LEVEL_UP", function()
-    if C.IsEnabled() then recordCharacter() end
 end)
 
 FP:On("ZONE_CHANGED_NEW_AREA", function()

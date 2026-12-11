@@ -143,11 +143,10 @@ function TW.EnableFastSkinning(bindKey)
             curKey = bindKey
         end
     end
-    FP:Print(string.format("|cff33f29eFast Skinning enabled!|r Wide Soft-Interact + Instant Fast-Loot ON%s.",
-        curKey and (" — tap |cffffd240[" .. curKey .. "]|r near any corpse to skin instantly (even in combat!)")
-            or " — bind 'Interact With Target' in Keybindings (or click the Skin prompt)"))
+    FP:Print(string.format("|cff33f29eFast Interact enabled!|r Wide Soft-Interact + Instant Fast-Loot ON%s.",
+        curKey and (" — tap |cffffd240[" .. curKey .. "]|r to skin corpses, reel fishing bobbers, or grab quest objects (even in combat!)")
+            or " — set your Interact Key in Tweaks (or run /ezgg skin F)"))
     TW.Refresh()
-    if FP.UI and FP.UI.UpdateSkinPrompt then FP.UI.UpdateSkinPrompt() end
     return true
 end
 
@@ -236,7 +235,7 @@ local function refreshSkinCard()
         skinCard.bindBtn:SetText("Key: " .. short)
     else
         skinCard.status:SetText("|cffff8040No Interact Key bound yet|r")
-        skinCard.bindBtn:SetText("Set Skin Key")
+        skinCard.bindBtn:SetText("Set Interact Key")
     end
 end
 
@@ -268,7 +267,7 @@ local function buildWindow()
     T.Backdrop(sc, { 0.06, 0.14, 0.11, 0.90 }, T.C.ACCENT_BORDER, T.C.ACCENT)
     sc.title = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     sc.title:SetPoint("TOPLEFT", 10, -8)
-    sc.title:SetText("|cff33f29eFast Skinning & Interact Key|r")
+    sc.title:SetText("|cff33f29eFast Skinning, Fishing & Interact Key|r")
     sc.status = sc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sc.status:SetPoint("LEFT", sc.title, "RIGHT", 10, 0)
     sc.desc = sc:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -276,8 +275,8 @@ local function buildWindow()
     sc.desc:SetWidth(452)
     sc.desc:SetJustifyH("LEFT")
     sc.desc:SetWordWrap(false)
-    sc.desc:SetText("Click to press any key or Mouse Wheel — binds Interact, enables wide Soft-Interact & Fast Auto-Loot.")
-    sc.bindBtn = T.Button(sc, 118, 24, "Set Skin Key", { small = true, primary = true })
+    sc.desc:SetText("Bind any key, Mouse Wheel, or MB4/MB5 — skins corpses, reels bobbers & loots fast with Soft-Interact.")
+    sc.bindBtn = T.Button(sc, 118, 24, "Set Interact Key", { small = true, primary = true })
     sc.bindBtn:SetPoint("RIGHT", -10, 0)
     if FP.UI and FP.UI.AttachInteractKeyCapture then
         FP.UI.AttachInteractKeyCapture(sc.bindBtn, refreshSkinCard)

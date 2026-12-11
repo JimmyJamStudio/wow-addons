@@ -2,6 +2,25 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.6] - 2026-12-11
+
+### Fixed
+- **Critical Movement / Keybind Fix (Removed Floating Skinning Pop-Up):** Removed the floating `EZGGSkinPrompt` popup whose build-time `OnKeyDown` hook could swallow `WASD` movement and keybinds when visible (and could trigger combat protection warnings). Fast Skinning, Fishing bobbers, and quick pickups now run purely via the clean **1-Click Interact Keybind** card at the top of **Tweaks** (`/ezgg skin [key]` / `/ezgg interact [key]`) — bind `F`, Mouse Wheel, or `MB4`/`MB5` with zero floating popups or combat taint.
+- **Buff Food Counted in Food Restock (`Items.lua`):** Expanded food detection to recognize Classic & WoW: Forever buff foods (such as *Tender Wolf Steak*, *Grilled Squid*, *Smoked Desert Dumplings*, *Nightfin Soup*, and custom Forever foods via secret-safe `C_TooltipInfo`) while keeping alcohol excluded, so you won't get false low-food alerts when carrying buff food.
+- **Top Status Bar `Reals` Overflow:** Fixed the horizontal counter bar width calculation (`GetUnboundedStringWidth()` + per-icon padding) so right-edge counts like `Reals 32` never overflow past the bar border.
+- **Market Filter Tab Selection:** Fixed clicking an empty Market Analytics filter tab bouncing immediately back to `All`; tabs now stay selected with a clear explanation when empty.
+
+### Added & Improved
+- **Market Analytics `Movers` Tab (Top Price Drops & Rises):** Replaced `Deals` with factual **`Movers`** showing **Top 10 Price Drops** and **Top 10 Price Rises (Good to Farm / Sell)** vs each item's rolling average, with independent **`Show 10 more`** / **`Show top 10`** controls and honest `PRICE DROP` / `PRICE RISE` badges.
+- **Hub Scale & Readability Polish:**
+  - Set default **Hub Scale** to **`Comfortable (108%)`** and added a 1-click **`Hub size:`** picker (`95%` / `100%` / `108%` / `115%` / `125%`) in **Settings → HUD & Style**.
+  - **Full Warcraft Classic Theme Sync:** Tracker header, section bars, chevrons, progress fills, and Settings checkboxes now dynamically switch to warm burnished gold & dark oak when using the **Warcraft Classic** skin.
+  - **Attunements & Tier 0.5 Readability + Cross-Links:** Added dark translucent step cards, left status accent bars, crisp uppercase badges (`NEXT`, `IN LOG`, `TURN IN`, `LATER`), higher-contrast typography, renamed window to **`Attunements & Tier 0.5`**, fixed the truncated `Tier 0.5 Quest Chain` tab label, and added direct **`Dungeon Sets` ↔ `Tier 0.5 Quest Chain`** jump buttons.
+  - **Redesigned Dungeons Left Sidebar:** Taller 34px zebra-shaded rows with level-bracket coloring, right-aligned quest progress (`Done` / `3/10` / `10q`), colored `Horde`/`Alliance` tags, and cyan `[F]` Forever badges.
+  - **Cleaned Settings Checkboxes:** Replaced leading `...` sentence-fragment labels in Alerts & Marks and Don't-Sell Guard with crisp standalone labels.
+- **100% Anonymous Local Data Collector + `View / Export` Window:** Stripped `db.chars` so `EZGGCollectedDB` never records character or realm names, added a visible **100% Local & Private** notice + 2-click **`Clear Data`** button in **Settings → Add-ons**, and added a themed **`View / Export`** popup (`/ezgg collect view` / `export`) with a plain-English transparency preview and 1-click valid JSON export.
+- **Upgraded New Player Quick-Start (`/ezgg welcome`):** Added 1-click Theme picker (`Emerald Forged`, `Warcraft Classic`, `Atmospheric Glass`, `Clean Slate`) alongside HUD Layout presets, universal Day-1 basics (EZGG Tracker, Don't-Sell Guard, Travel Gear), and a privacy reassurance line.
+
 ## [0.3.5] - 2026-12-10
 
 ### Added

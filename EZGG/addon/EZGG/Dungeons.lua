@@ -1935,13 +1935,14 @@ function D.TrackerLines()
             local pipGet  = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON) and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_GET, 12) .. " ") or ""
             local pipLog  = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON) and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_LOG, 12) .. " ") or ""
             local pipTurn = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON) and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_TURN, 12) .. " ") or ""
+            local acHex = (FP.Theme and FP.Theme.AccentHex and FP.Theme.AccentHex()) or "|cff33f29e"
             if s.done == s.total then
-                out[hdrIdx] = dgIcon .. string.format("|cff33f29e%s quests: all done|r", dgName)
+                out[hdrIdx] = dgIcon .. string.format("%s%s quests: all done|r", acHex, dgName)
             else
                 local preNeed = s.prereqToGet or 0
                 local toGet = s.ready + preNeed
                 local inLeft = s.insideTotal or s.inside or 0
-                local parts = { string.format("|cff33f29e%d/%d done|r", s.done, s.total) }
+                local parts = { string.format("%s%d/%d done|r", acHex, s.done, s.total) }
                 if s.active > 0 then
                     parts[#parts + 1] = string.format("|cffffd240%d in log|r", s.active)
                 end
@@ -1952,7 +1953,7 @@ function D.TrackerLines()
                 if inLeft > 0 then
                     parts[#parts + 1] = string.format("|cff6bb0ff%d inside|r", inLeft)
                 end
-                out[hdrIdx] = dgIcon .. "|cff33f29e" .. dgName .. "|r"
+                out[hdrIdx] = dgIcon .. acHex .. dgName .. "|r"
                 meta[hdrIdx].sub = table.concat(parts, " · ")
                 local shownMainID = {}
                 for _, e in ipairs(s.list) do
@@ -2100,7 +2101,7 @@ local WIDTH, ROW_H = 700, 40
 local SIDE_W = 204
 local WIN_W  = SIDE_W + WIDTH + 22 -- 926px total: 204px scrollable sidebar + 700px detail pane
 local RIGHT_X = SIDE_W + 22
-local win, scroll, content, summaryText, skillBar, trackBox, hideDoneBox, otherBox, arrowsBtn, entranceBtn, shareBtn
+local win, scroll, content, summaryText, skillBar, trackBox, hideDoneBox, otherBox, arrowsBtn, entranceBtn, t05ChainBtn, shareBtn
 local sideScroll, sideBody, sideFilterBtns = nil, nil, {}
 local sideFilter = "all" -- "all" | "classic" | "forever"
 local tabs, sideRows, rows = {}, {}, {}
@@ -2364,32 +2365,60 @@ end
 local function ensureSideRow(i)
     if sideRows[i] then return sideRows[i] end
     local b = CreateFrame("Button", nil, sideBody)
-    b:SetSize(SIDE_W - 28, 30)
+    b:SetSize(SIDE_W - 28, 34)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints()
+    b.sep = b:CreateTexture(nil, "BORDER")
+    b.sep:SetPoint("BOTTOMLEFT", 6, 0)
+    b.sep:SetPoint("BOTTOMRIGHT", -4, 0)
+    b.sep:SetHeight(1)
+    b.sep:SetColorTexture(1, 1, 1, 0.045)
     b.hl = b:CreateTexture(nil, "HIGHLIGHT")
     b.hl:SetAllPoints()
-    b.hl:SetColorTexture(1, 1, 1, 0.06)
+    b.hl:SetColorTexture(1, 1, 1, 0.08)
     b.bar = b:CreateTexture(nil, "OVERLAY")
     b.bar:SetPoint("TOPLEFT", 0, -2)
     b.bar:SetPoint("BOTTOMLEFT", 0, 2)
-    b.bar:SetWidth(2)
+    b.bar:SetWidth(3)
     b.bar:SetColorTexture(0.20, 0.95, 0.62, 1)
 
     b.title = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.title:SetPoint("TOPLEFT", 7, -3)
+    b.title:SetPoint("TOPLEFT", 8, -4)
     b.title:SetPoint("RIGHT", -4, 0)
     b.title:SetJustifyH("LEFT")
     b.title:SetWordWrap(false)
+    if b.title.SetShadowOffset then b.title:SetShadowOffset(1, -1) end
+    if b.title.SetShadowColor then b.title:SetShadowColor(0, 0, 0, 0.90) end
 
-    b.sub = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    b.sub:SetPoint("TOPLEFT", 7, -16)
-    b.sub:SetPoint("RIGHT", -4, 0)
+    b.sub = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.sub:SetPoint("BOTTOMLEFT", 8, 4)
+    b.sub:SetPoint("RIGHT", -44, 0)
     b.sub:SetJustifyH("LEFT")
     b.sub:SetWordWrap(false)
+    if b.sub.SetFont then pcall(b.sub.SetFont, b.sub, "Fonts\\FRIZQT__.TTF", 10, "") end
+
+    b.count = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.count:SetPoint("BOTTOMRIGHT", -6, 4)
+    b.count:SetWidth(40)
+    b.count:SetJustifyH("RIGHT")
+    b.count:SetWordWrap(false)
+    if b.count.SetFont then pcall(b.count.SetFont, b.count, "Fonts\\FRIZQT__.TTF", 10, "") end
 
     sideRows[i] = b
     return b
+end
+
+local function levelRangeColor(levelsStr, playerLvl)
+    local lo, hi = tostring(levelsStr or ""):match("(%d+)%s*%-%s*(%d+)")
+    lo, hi = tonumber(lo), tonumber(hi)
+    if not (lo and hi and playerLvl and playerLvl > 0) then return "|cff9aa6b8" end
+    if playerLvl >= lo - 3 and playerLvl <= hi + 3 then
+        return "|cffffd240" -- right in your level bracket!
+    elseif playerLvl < lo - 3 then
+        return "|cffff7b54" -- higher than your level
+    else
+        return "|cff8590a3" -- outleveled
+    end
 end
 
 local function updateSidebar()
@@ -2402,6 +2431,10 @@ local function updateSidebar()
     end
 
     local fac = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
+    local pLvl = (UnitLevel and UnitLevel("player")) or 60
+    local T = FP.Theme
+    local acHex = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
+    local acRGB = (T and T.AccentRGB and T.AccentRGB()) or { 0.20, 0.95, 0.62, 1 }
     local y = -2
     local idx = 0
     for _, dg in ipairs(D.LIST) do
@@ -2415,21 +2448,38 @@ local function updateSidebar()
             r:ClearAllPoints()
             r:SetPoint("TOPLEFT", 2, y)
 
-            local pinMark = (FP.db and FP.db.dungeons and FP.db.dungeons[dg.key]) and "|cff33f29e★ |r" or ""
-            local fTag = dg.forever and " |cff33f29e[F]|r" or ""
+            local isPinned = (FP.db and FP.db.dungeons and FP.db.dungeons[dg.key]) and true or false
+            local pinMark = isPinned and (acHex .. "* |r") or ""
+            local fTag = dg.forever and " |cff4de6ff[F]|r" or ""
             r.title:SetText(pinMark .. (dg.short or dg.name) .. fTag)
 
             local onlyFac = dungeonFactionTag(dg)
+            local oppositeFac = (onlyFac and onlyFac ~= fac and not showOtherFaction)
             local facBadge = ""
             if onlyFac == "Horde" then
-                facBadge = (fac == "Horde") and " · |cfff87171H|r" or " · |cff7c5050H|r"
+                facBadge = (fac == "Horde") and " · |cfff87171Horde|r" or " · |cff7c5050Horde|r"
             elseif onlyFac == "Alliance" then
-                facBadge = (fac == "Alliance") and " · |cff60a5faA|r" or " · |cff506580A|r"
+                facBadge = (fac == "Alliance") and " · |cff60a5faAlliance|r" or " · |cff506580Alliance|r"
             end
-            r.sub:SetText(string.format("Lv %s%s · %d q", dg.levels or "?", facBadge, #(dg.quests or {})))
+            local lvCol = oppositeFac and "|cff6e7684" or levelRangeColor(dg.levels, pLvl)
+            r.sub:SetText(string.format("%sLv %s|r%s", lvCol, dg.levels or "?", facBadge))
 
+            -- Right-aligned quest progress badge (Done / 3/10 / 10q)
+            local s = D.Summary and D.Summary(dg)
+            if s and s.total and s.total > 0 then
+                if s.done >= s.total then
+                    r.count:SetText(acHex .. "Done|r")
+                elseif (s.done or 0) > 0 or (s.active or 0) > 0 then
+                    r.count:SetText(string.format("%s%d|r|cff8a94a6/%d|r", acHex, s.done or 0, s.total))
+                else
+                    r.count:SetText(string.format("|cffaeb8c9%dq|r", s.total))
+                end
+            else
+                r.count:SetText(string.format("|cff6e7684%dq|r", #(dg.quests or {})))
+            end
+
+            r.bar:SetColorTexture(acRGB[1], acRGB[2], acRGB[3], 1)
             if isSel then
-                local T = FP.Theme
                 if T and T.MEDIA and T.WindowSkin and T.WindowSkin() ~= "slate" then
                     r.bg:SetTexture(T.MEDIA.ROW_ACTIVE)
                     r.bg:SetTexCoord(0, 1, 0, 1)
@@ -2437,14 +2487,14 @@ local function updateSidebar()
                     r.bg:SetColorTexture(0.13, 0.19, 0.26, 0.96)
                 end
                 r.bar:Show()
-                r.title:SetTextColor(1, 1, 1)
+                r.title:SetTextColor(1, 0.96, 0.86)
             else
-                r.bg:SetColorTexture(0, 0, 0, 0)
+                r.bg:SetColorTexture(1, 1, 1, (idx % 2 == 0) and 0.025 or 0.0)
                 r.bar:Hide()
-                if onlyFac and onlyFac ~= fac and not showOtherFaction then
-                    r.title:SetTextColor(0.50, 0.54, 0.62)
+                if oppositeFac then
+                    r.title:SetTextColor(0.55, 0.60, 0.68)
                 else
-                    r.title:SetTextColor(0.84, 0.88, 0.94)
+                    r.title:SetTextColor(0.93, 0.95, 0.98)
                 end
             end
 
@@ -2456,9 +2506,13 @@ local function updateSidebar()
             end)
             r:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:AddLine(dgRef.name, 0.2, 0.95, 0.62)
+                GameTooltip:AddLine(dgRef.name, acRGB[1], acRGB[2], acRGB[3])
                 local tag = dgRef.forever and "WoW: Forever Custom Dungeon" or "Classic Dungeon"
                 GameTooltip:AddLine(string.format("%s  ·  Levels %s", tag, dgRef.levels or "?"), 0.85, 0.88, 0.94)
+                if s and s.total and s.total > 0 then
+                    GameTooltip:AddLine(string.format("Quests: %d/%d done  ·  %d in log  ·  %d to pick up",
+                        s.done or 0, s.total, s.active or 0, s.ready or 0), 0.72, 0.84, 0.96)
+                end
                 if onlyFac then
                     GameTooltip:AddLine(onlyFac .. "-only dungeon quests", onlyFac == "Horde" and 0.97 or 0.38, onlyFac == "Horde" and 0.44 or 0.65, onlyFac == "Horde" and 0.44 or 0.98)
                 end
@@ -2466,7 +2520,7 @@ local function updateSidebar()
             end)
             r:SetScript("OnLeave", function() GameTooltip:Hide() end)
             r:Show()
-            y = y - 31
+            y = y - 35
         end
     end
     for i = idx + 1, #sideRows do sideRows[i]:Hide() end
@@ -2490,6 +2544,20 @@ local function build()
         GameTooltip:Show()
     end)
     entranceBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    t05ChainBtn = T.Button(win.header, 142, 22, "Tier 0.5 Quest Chain", { small = true, primary = true })
+    t05ChainBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+    t05ChainBtn:SetScript("OnClick", function()
+        if FP.Attune and FP.Attune.Show then FP.Attune.Show("t05") end
+    end)
+    t05ChainBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Tier 0.5 (Dungeon Set 2) Quest Chain", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Opens the full 29-step Tier 0.5 upgrade quest checklist with turn-in waypoints and tracker pinning.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    t05ChainBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    t05ChainBtn:Hide()
 
     arrowsBtn = T.Button(win.header, 118, 22, "Arrows: pickups", { small = true, primary = true })
     arrowsBtn:SetPoint("RIGHT", entranceBtn, "LEFT", -6, 0)
@@ -2634,6 +2702,7 @@ function D.Update()
     end
     arrowsBtn:Show()
     entranceBtn:Show()
+    if t05ChainBtn then t05ChainBtn:Hide() end
     trackBox:Show()
     otherBox:Show()
     if shareBtn then
@@ -3375,6 +3444,7 @@ end
 renderSets = function()
     arrowsBtn:Hide()
     entranceBtn:Hide()
+    if t05ChainBtn then t05ChainBtn:Show() end
     trackBox:Hide()
     otherBox:Show()
     if shareBtn then shareBtn:Hide() end

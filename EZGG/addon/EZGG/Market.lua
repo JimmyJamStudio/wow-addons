@@ -759,11 +759,11 @@ function M.Analyze(itemID)
         advice = "Baseline recorded! Scan the AH again on another day/session to unlock price trends and Buy/Sell alerts."
     elseif pctVsAvg <= -22 and avgVol >= 2 then
         signal = "BUY"
-        advice = string.format("Trading %d%% below its recent average (%s) with %d listed — strong Buy Low window!",
+        advice = string.format("Down %d%% below its recent average (%s) with %d listed — notable price drop.",
             math.abs(pctVsAvg), M.FormatGold(math.floor(baseline + 0.5), true), volNow)
     elseif pctVsAvg >= 20 then
         signal = "SELL"
-        advice = string.format("Spiking +%d%% above its recent average (%s) — great time to sell stock from your bags!",
+        advice = string.format("Up +%d%% above its recent average (%s) — surging price (good candidate to farm or sell!).",
             pctVsAvg, M.FormatGold(math.floor(baseline + 0.5), true))
     elseif volNow > 0 and avgVol >= 4 and volNow <= avgVol * 0.45 then
         signal = "LOW_SUPPLY"
@@ -834,14 +834,14 @@ function M.Analyze(itemID)
     }
 end
 
--- Build categorized Market Radar lists: deals (Buy Low), sellBags (Sell High), watchlist, all
+-- Build categorized Market Radar lists: drops (Price Drops), rises (Price Rises), deals, sellBags, watchlist, all
 function M.Radar(query)
     local rdb, root = M.DB()
     local qLow = query and query ~= "" and query:lower() or nil
     local bags = bagItemIDs()
     local craftMats = craftingMatIDs()
 
-    local deals, sellBags, watchlist, all = {}, {}, {}, {}
+    local drops, rises, deals, sellBags, watchlist, all = {}, {}, {}, {}, {}, {}
 
     for id in pairs(rdb.items) do
         local a = M.Analyze(id)
@@ -858,7 +858,14 @@ function M.Radar(query)
                 if a.watched or a.craftMat then
                     watchlist[#watchlist + 1] = a
                 end
-                if a.signal == "BUY" and a.curMin >= 500 then -- skip trivial <5s gray spam
+                if a.days >= 2 and a.curMin >= 500 then -- skip trivial <5s gray spam
+                    if a.pctVsAvg <= -3 then
+                        drops[#drops + 1] = a
+                    elseif a.pctVsAvg >= 3 then
+                        rises[#rises + 1] = a
+                    end
+                end
+                if a.signal == "BUY" and a.curMin >= 500 then
                     deals[#deals + 1] = a
                 end
                 if a.inBags > 0 and (a.signal == "SELL" or a.pctVsAvg >= 12 or a.bagValue >= 5000) then
@@ -868,6 +875,16 @@ function M.Radar(query)
         end
     end
 
+    table.sort(drops, function(u, v)
+        if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg < v.pctVsAvg end
+        if u.volNow ~= v.volNow then return u.volNow > v.volNow end
+        return u.curMin > v.curMin
+    end)
+    table.sort(rises, function(u, v)
+        if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg > v.pctVsAvg end
+        if u.volNow ~= v.volNow then return u.volNow > v.volNow end
+        return u.curMin > v.curMin
+    end)
     table.sort(deals, function(u, v)
         if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg < v.pctVsAvg end
         return u.volNow > v.volNow
@@ -886,7 +903,7 @@ function M.Radar(query)
         return u.curMin > v.curMin
     end)
 
-    return { deals = deals, sellBags = sellBags, watchlist = watchlist, all = all }
+    return { drops = drops, rises = rises, deals = deals, sellBags = sellBags, watchlist = watchlist, all = all }
 end
 
 ---------------------------------------------------------------------------

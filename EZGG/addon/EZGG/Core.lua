@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.5"
+FP.version = "0.3.6"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -493,7 +493,7 @@ SlashCmdList.EZGG = function(msg)
         if FP.UI and FP.UI.UpdateMountButton then FP.UI.UpdateMountButton() end
         FP:Refresh()
         FP:Print("Mount/Dismount button " .. (FP.db.mountBtn.shown and "shown." or "hidden."))
-    elseif cmd == "skin" or cmd == "fastskin" then
+    elseif cmd == "skin" or cmd == "fastskin" or cmd == "interact" then
         local key = rest and rest:match("^%s*(%S+)")
         if key then key = key:upper() end
         if FP.Tweaks and FP.Tweaks.EnableFastSkinning then

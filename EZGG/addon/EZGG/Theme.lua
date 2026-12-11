@@ -187,6 +187,15 @@ function T.IconTag(path, size)
     return string.format("|T%s:%d:%d:0:0|t", path, sz, sz)
 end
 
+-- Skin-aware primary accent color (burnished Warcraft gold in Warcraft Classic, EZGG emerald otherwise).
+function T.AccentHex()
+    return (T.WindowSkin and T.WindowSkin() == "warcraft") and "|cffffd240" or "|cff33f29e"
+end
+
+function T.AccentRGB()
+    return (T.WindowSkin and T.WindowSkin() == "warcraft") and T.C.WOW_TITLE or T.C.ACCENT
+end
+
 -- Crisp collapsible chevron texture (rotated Blizzard expand arrow).
 function T.Chevron(parent, size)
     local sz = size or 12
@@ -199,7 +208,8 @@ function T.Chevron(parent, size)
         end
         if self.SetVertexColor then
             if expanded then
-                self:SetVertexColor(0.20, 0.95, 0.62, 0.95)
+                local ac = T.AccentRGB()
+                self:SetVertexColor(ac[1], ac[2], ac[3], 0.95)
             else
                 self:SetVertexColor(0.58, 0.64, 0.74, 0.85)
             end
@@ -448,15 +458,50 @@ local function layoutDB()
     return FP.db.layout
 end
 
+T.HUB_SCALES = {
+    { key = 0.95, label = "Compact (95%)" },
+    { key = 1.00, label = "Standard (100%)" },
+    { key = 1.08, label = "Comfortable (108%)" },
+    { key = 1.15, label = "Large (115%)" },
+    { key = 1.25, label = "XL (125%)" },
+}
+
+function T.HubScale()
+    local s = FP.db and FP.db.hubScale
+    if type(s) == "number" and s >= 0.70 and s <= 1.40 then return s end
+    return 1.08
+end
+
+function T.HubScaleLabel(val)
+    val = val or T.HubScale()
+    for _, o in ipairs(T.HUB_SCALES) do
+        if math.abs(o.key - val) < 0.01 then return o.label end
+    end
+    return string.format("%d%%", math.floor(val * 100 + 0.5))
+end
+
 local L = { huds = {}, order = {}, movers = {}, windows = {}, active = false }
 FP.Layout = L
 
+function T.ApplyHubScale(val)
+    val = math.max(0.70, math.min(1.40, tonumber(val) or 1.08))
+    if FP.db then FP.db.hubScale = val end
+    if FP.db and FP.db.layout and FP.db.layout.windows then
+        for _, wdb in pairs(FP.db.layout.windows) do
+            if type(wdb) == "table" then wdb.scale = nil end
+        end
+    end
+    for _, w in pairs(L.windows) do
+        if w and w.SetScale then w:SetScale(val) end
+    end
+end
+
 local function applyWinLayout(f, name)
-    if not (name and FP.db and FP.db.layout and FP.db.layout.windows) then return end
-    local saved = FP.db.layout.windows[name]
-    if not saved then return end
-    if saved.scale then f:SetScale(saved.scale) end
-    if saved.point then
+    local baseScale = T.HubScale()
+    local saved = (name and FP.db and FP.db.layout and FP.db.layout.windows)
+        and FP.db.layout.windows[name] or nil
+    if f.SetScale then f:SetScale((saved and saved.scale) or baseScale) end
+    if saved and saved.point then
         f:ClearAllPoints()
         f:SetPoint(saved.point[1], UIParent, saved.point[2], saved.point[3], saved.point[4])
     end
@@ -790,6 +835,8 @@ function T.Tab(parent, w, h, text)
 end
 
 -- Crisp 16x16 custom dark checkbox with emerald check fill.
+local themedCheckboxes = {}
+
 function T.Checkbox(parent, label, get, set, opts)
     opts = opts or {}
     local cb = CreateFrame("CheckButton", nil, parent)
@@ -804,9 +851,10 @@ function T.Checkbox(parent, label, get, set, opts)
     local fill = cb:CreateTexture(nil, "ARTWORK")
     fill:SetPoint("TOPLEFT", 3, -3)
     fill:SetPoint("BOTTOMRIGHT", -3, 3)
-    setColor(fill, T.C.ACCENT)
+    setColor(fill, T.AccentRGB())
     fill:Hide()
     cb._fill = fill
+    themedCheckboxes[#themedCheckboxes + 1] = cb
 
     local fontObj = opts.small and "GameFontHighlightSmall" or "GameFontHighlight"
     cb.label = cb:CreateFontString(nil, "OVERLAY", fontObj)
@@ -1021,7 +1069,7 @@ function L.ResetAll()
         L.ResetHUD(key)
     end
     for _, w in pairs(L.windows) do
-        w:SetScale(1)
+        if w.SetScale then w:SetScale(T.HubScale()) end
         w:ClearAllPoints()
         w:SetPoint("CENTER")
     end
@@ -1727,6 +1775,10 @@ function T.ApplyAllWindowSkins(fromHUD)
     end
     for _, b in ipairs(forgedButtons) do
         if b and b._fpSyncVisual then b._fpSyncVisual() end
+    end
+    local acc = T.AccentRGB()
+    for _, cb in ipairs(themedCheckboxes) do
+        if cb and cb._fill then setColor(cb._fill, acc) end
     end
     if FP.UI and FP.UI.SyncMinimapSkin then FP.UI.SyncMinimapSkin() end
     if not fromHUD and FP.ApplyHUDStyles then FP.ApplyHUDStyles() end

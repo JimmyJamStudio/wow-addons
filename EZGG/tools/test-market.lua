@@ -86,10 +86,12 @@ fails(aLotus.inBags == 8 and aLotus.bagValue == 8 * 630000, "Black Lotus calcula
 local aCloth = M.Analyze(14047)
 fails(aCloth and aCloth.signal == "FAIR", "Runecloth is FAIR value")
 
--- 4. Verify Radar buckets (Hot Deals + Sell Bags + Watchlist)
+-- 4. Verify Radar buckets (Price Drops & Rises Movers + Sell Bags + Watchlist)
 M.SetWatched(13466, true)
 local radar = M.Radar()
-fails(#radar.deals == 1 and radar.deals[1].id == 13466, "Hot Deals surfaces Plaguebloom")
+fails(#radar.drops == 1 and radar.drops[1].id == 13466, "Price Drops surfaces dipping Plaguebloom (-36%)")
+fails(#radar.rises == 1 and radar.rises[1].id == 13468, "Price Rises surfaces surging Black Lotus (+40%)")
+fails(#radar.deals == 1 and radar.deals[1].id == 13466, "Hot Deals alias still surfaces Plaguebloom")
 fails(#radar.sellBags >= 1 and radar.sellBags[1].id == 13468, "Sell Bags surfaces spiking Black Lotus first")
 fails(#radar.watchlist == 1 and radar.watchlist[1].id == 13466, "Watchlist includes starred Plaguebloom")
 

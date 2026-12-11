@@ -9,6 +9,7 @@ local GetItemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
 local RequestLoad = C_Item and C_Item.RequestLoadItemDataByID
 
 local CLASS_CONSUMABLE, CLASS_WEAPON, CLASS_PROJECTILE = 0, 2, 6
+local SUB_FOOD_DRINK = 5
 local SUB_BANDAGE = 7
 local AMMO_ARROW, AMMO_BULLET = 2, 3
 local WEAPON_BOW, WEAPON_GUN, WEAPON_CROSSBOW = 2, 3, 18
@@ -18,8 +19,48 @@ local RANGED_SLOT = INVSLOT_RANGED or 18
 local LURES = { [6529] = true, [6530] = true, [6532] = true, [6533] = true, [6811] = true, [7307] = true }
 
 -- Item spell names are English for now. Localising them is a release task.
-local FOOD_SPELLS = { ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+-- Includes Classic & Forever buff-food spell names (Tender Wolf Steak, Grilled Squid, etc.)
+local FOOD_SPELLS = {
+    ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true,
+    ["Well Fed"] = true, ["Blessed Sunfruit"] = true,
+    ["Increased Stamina"] = true, ["Increased Agility"] = true,
+    ["Increased Intellect"] = true, ["Increased Spirit"] = true,
+    ["Increased Strength"] = true,
+}
 local DRINK_SPELLS = { ["Drink"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+
+-- Inspect tooltip safely (Midnight 12.0 secret-safe) for Food & Drink subclass items
+-- whose use-spell is a custom buff name (e.g. Tender Wolf Steak, Smoked Desert Dumplings, Forever food).
+local function tooltipFoodDrink(id)
+    if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return false, false end
+    local ok, info = pcall(C_TooltipInfo.GetItemByID, id)
+    if not (ok and type(info) == "table" and type(info.lines) == "table") then return false, false end
+    local isFood, isDrink = false, false
+    for _, line in ipairs(info.lines) do
+        local txt = line and line.leftText
+        if type(txt) == "string" and not (issecretvalue and issecretvalue(txt)) then
+            local low = txt:lower()
+            if low:find("remain seated while eating", 1, true)
+                or low:find("well fed", 1, true)
+                or low:find("restores .- health") then
+                isFood = true
+            end
+            if low:find("remain seated while drinking", 1, true)
+                or low:find("restores .- mana") then
+                isDrink = true
+            end
+        end
+    end
+    return isFood, isDrink
+end
+
+local FOOD_NAME_HINTS = {
+    "steak", "roast", "stew", "soup", "dumpling", "omelet", "bread", "cheese",
+    "pie", "cake", "chops", "squid", "salmon", "snapper", "quail", "jerky",
+    "sausage", "ribs", "haunch", "shank", "tuber", "mushroom", "chili",
+    "kabob", "bisque", "chowder", "filet", "fillet", "kebab", "bacon", "ham",
+    "mutton", "venison", "pork", "feast",
+}
 
 function Items.Name(id)
     local name = GetItemInfo(id)
@@ -56,6 +97,27 @@ function Items.Classify(id)
     if classID == CLASS_CONSUMABLE then
         if FOOD_SPELLS[spell] then c.cats.food = true end
         if DRINK_SPELLS[spell] then c.cats.drink = true end
+        if subClassID == SUB_FOOD_DRINK and not (c.cats.food and c.cats.drink) then
+            local tFood, tDrink = tooltipFoodDrink(id)
+            if tFood then c.cats.food = true end
+            if tDrink then c.cats.drink = true end
+            if not c.cats.food and not c.cats.drink then
+                local sLow = type(spell) == "string" and spell:lower() or ""
+                if sLow:find("food", 1, true) or sLow:find("well fed", 1, true) or sLow:find("feast", 1, true) then
+                    c.cats.food = true
+                elseif sLow:find("drink", 1, true) then
+                    c.cats.drink = true
+                else
+                    local nLow = name:lower()
+                    for _, kw in ipairs(FOOD_NAME_HINTS) do
+                        if nLow:find(kw, 1, true) then
+                            c.cats.food = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
         if spell == "First Aid" or subClassID == SUB_BANDAGE then c.cats.bandage = true end
         if spell == "Healing Potion" or name:find("Healing Potion", 1, true) then c.cats.healpot = true end
         if spell == "Restore Mana" or name:find("Mana Potion", 1, true) then c.cats.manapot = true end

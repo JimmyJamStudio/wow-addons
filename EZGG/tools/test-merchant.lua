@@ -276,4 +276,25 @@ merchantStock = {
 M.Stock()
 fails(I.ExpectedVendorRank("food", 50) == 50, "unlimited lvl 50 vendor food raises expected tier to 50")
 
+-- 11. Buff food (e.g. Tender Wolf Steak) & custom Forever foods count as food; booze does not!
+ITEM_DB[18045] = { "Tender Wolf Steak",     50, 40, 0, 5, "Well Fed", 20 }
+ITEM_DB[99002] = { "Forever Spiced Essence", 60, 55, 0, 5, "Custom Buff", 20 }
+ITEM_DB[21151] = { "Rumsey Rum Black Label", 1,  0, 0, 5, "Rumsey Rum Black Label", 20 }
+_G.C_TooltipInfo = {
+    GetItemByID = function(id)
+        if id == 99002 then
+            return { lines = { { leftText = "Use: Restores 2148 health over 30 sec. Must remain seated while eating." } } }
+        elseif id == 21151 then
+            return { lines = { { leftText = "Use: Increases Stamina by 15 for 15 min. Strong alcohol." } } }
+        end
+        return nil
+    end,
+}
+local cSteak = I.Classify(18045)
+fails(cSteak and cSteak.cats.food == true, "Tender Wolf Steak (Well Fed) must count as food")
+local cCustom = I.Classify(99002)
+fails(cCustom and cCustom.cats.food == true, "Custom Forever food detected via C_TooltipInfo must count as food")
+local cRum = I.Classify(21151)
+fails(cRum and not cRum.cats.food and not cRum.cats.drink, "Alcohol (Rumsey Rum) must NOT falsely count as food or drink")
+
 print("OK: merchant tier warnings & auto-buy tests passed")

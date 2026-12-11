@@ -186,14 +186,14 @@ assert(db.quests[4903] and db.quests[4903].t == "Warlord's Command")
 assert(db.quests[4903].s.kind == "npc" and db.quests[4903].s.id == 9077)
 assert(db.quests[4903].cls.HUNTER == true and db.quests[4903].races.Orc == true and db.quests[4903].fac.Horde == true)
 assert(db.npcs[9077].q == true)
-assert(db.chars["Zugzug-Cannons"] and db.chars["Zugzug-Cannons"].class == "HUNTER")
+assert(db.chars == nil, "collector must NOT store character or realm names (strictly anonymous)")
 
 -- Switch to a Mage alt -> same quest adds MAGE without losing HUNTER; class trainer tags MAGE!
 curClass, curRace, curPlayerName = "MAGE", "Scourge", "Frosty"
 fire("PLAYER_LOGIN")
 fire("QUEST_DETAIL")
 assert(db.quests[4903].cls.HUNTER == true and db.quests[4903].cls.MAGE == true)
-assert(db.chars["Frosty-Cannons"] and db.chars["Frosty-Cannons"].class == "MAGE" and db.chars["Zugzug-Cannons"].class == "HUNTER")
+assert(db.chars == nil, "collector must remain strictly anonymous across alts")
 curIsTradeTrainer = false
 curUnits.npc = { guid = "Creature-0-1-1-1-5885-000001", name = "Deino", level = 60 }
 fire("TRAINER_SHOW")
@@ -352,7 +352,21 @@ fire("GOSSIP_SHOW")
 assert(pdb.phantom[8004] == nil and pdb.quests[8004].offered == true and pdb.quests[8004].unlockedAtLvl == 56,
     "Once server offers a previously gated quest, it clears from db.phantom")
 
--- 14. Disabled collector ignores events
+-- 14. Readable preview & JSON export formatting (strictly anonymous!)
+local readable = C.FormatReadable(40)
+assert(type(readable) == "string" and readable:find("ZERO personal info", 1, true), "readable preview must include privacy header")
+assert(readable:find("Quest Giver Bob", 1, true), "readable preview must list recorded NPCs")
+assert(not readable:find("Zugzug", 1, true) and not readable:find("Frosty", 1, true) and not readable:find("Cannons", 1, true),
+    "readable preview must NEVER contain character or realm names")
+
+local exported = C.FormatExport()
+assert(type(exported) == "string" and exported:sub(1, 1) == "{" and exported:sub(-1) == "}", "JSON export must be a valid JSON object")
+assert(exported:find('"format":"ezgg-forever-world-v1"', 1, true), "JSON export must include format version")
+assert(exported:find('"Quest Giver Bob"', 1, true), "JSON export must contain recorded NPCs")
+assert(not exported:find("Zugzug", 1, true) and not exported:find("Frosty", 1, true) and not exported:find("Cannons", 1, true),
+    "JSON export must NEVER leak character or realm names")
+
+-- 15. Disabled collector ignores events
 C.SetEnabled(false)
 curUnits.npc = { guid = "Creature-0-1-1-361-3001-000001", name = "Ignored NPC", level = 55 }
 fire("GOSSIP_SHOW")

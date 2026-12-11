@@ -567,38 +567,13 @@ FP.Theme.ApplyAllWindowSkins()
 fails(borderColor and borderColor[2] > 0.9 and borderColor[1] < 0.4,
     "Emerald Forged skin restores minimap button ring to EZGG emerald")
 
--- 10. Fast Skinning Prompt: detects skinnable dead corpse on softinteract, skips red (skill too low), skips living mobs!
-local fakeSoftDead = true
-local fakeSoftTip = { lines = { { leftText = "Timber Wolf" }, { leftText = "Skinnable", leftColor = { r = 0.25, g = 1.0, b = 0.25 } } } }
-_G.UnitExists = function(u) return u == "softinteract" end
-_G.UnitIsDead = function(u) return u == "softinteract" and fakeSoftDead end
-_G.UnitIsPlayer = function() return false end
-_G.UnitName = function(u) return u == "softinteract" and "Timber Wolf" or nil end
-_G.C_TooltipInfo = { GetUnit = function(u) return u == "softinteract" and fakeSoftTip or nil end }
-_G.GetProfessions = function() return 1 end
-_G.GetProfessionInfo = function() return "Skinning", 0, 300, 300, 0, 0, 393, 0 end
-_G.GetBindingKey = function(cmd) return cmd == "INTERACTTARGET" and "F" or nil end
-
-local isSkin, mob = UI._IsUnitSkinnable("softinteract")
-fails(isSkin and mob == "Timber Wolf", "Detects skinnable dead beast on softinteract")
-
-fakeSoftTip = { lines = { { leftText = "Core Hound" }, { leftText = "Skinnable", leftColor = { r = 1.0, g = 0.1, b = 0.1 } } } }
-local isRedSkin = UI._IsUnitSkinnable("softinteract")
-fails(not isRedSkin, "Skips red 'Skinnable' tooltip when player skill is too low")
-
-fakeSoftDead = false
-fakeSoftTip = { lines = { { leftText = "Timber Wolf" }, { leftText = "Skinnable", leftColor = { r = 0.25, g = 1.0, b = 0.25 } } } }
-fails(not UI._IsUnitSkinnable("softinteract"), "Ignores living mobs")
-
-local knifeHeld = {}
-_G.GetItemCount = function(id) return knifeHeld[id] or 0 end
-fails(not UI._HasSkinningKnife(), "Skinning prompt stays hidden when no skinning knife is carried or equipped")
-knifeHeld[7005] = 1
-fails(UI._HasSkinningKnife(), "Detects Skinning Knife (7005) in bags")
-knifeHeld = { [12709] = 1 }
-fails(UI._HasSkinningKnife(), "Detects Finkle's Skinner (12709)")
+-- 10. Interact Key formatting helper (used by Tweaks 1-click keybind setup)
+fails(UI.FormatBindKey("MOUSEWHEELDOWN") == "MWHEELDN", "Formats MOUSEWHEELDOWN cleanly")
+fails(UI.FormatBindKey("BUTTON4") == "MB4", "Formats BUTTON4 cleanly")
+fails(UI.FormatBindKey("SHIFT-F") == "S-F", "Formats SHIFT-F cleanly")
 
 -- 11. Quick Potion & Gadget Bar: detects equipped on-use neck (even via tooltip 'Use:' fallback!) + bagged on-use gear!
+_G.C_TooltipInfo = _G.C_TooltipInfo or {}
 local origGetInvID, origGetInvLink, origGetSpell = _G.GetInventoryItemID, _G.GetInventoryItemLink, _G.GetItemSpell
 _G.GetInventoryItemID = function(_, slot)
     if slot == 2 then return 285501 end -- Equipped activatable Neck piece (Forever custom!)
