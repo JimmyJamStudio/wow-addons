@@ -1268,7 +1268,9 @@ function L.SetEditMode(on, fromBlizzard)
                 if spec.preview then pcall(spec.preview) end
                 local target = spec.getFrame and spec.getFrame()
                 if target and not isCombatBlocked(target) then
-                    L.ApplyHUD(key, target)
+                    -- Secure buttons are already laid out; re-applying scale/points here is what
+                    -- Blizzard blocks when Edit Mode opens, so leave them alone.
+                    if not (target.IsProtected and target:IsProtected()) then L.ApplyHUD(key, target) end
                     local mv = ensureMover(key, spec, target)
                     mv:Show()
                 end

@@ -1236,8 +1236,10 @@ local function buildMountButton()
         local cur = self:GetScale() or 1
         local nxt = math.floor((cur + delta * 0.05) * 100 + 0.5) / 100
         nxt = math.max(0.70, math.min(1.60, nxt))
-        self:SetScale(nxt)
-        if FP.Layout then FP.Layout.SaveHUD("mountBtn", self) end
+        -- SetHUDScale saves the scale too: an unsaved scale made Edit Mode "fix" it with a
+        -- blocked SetScale() on this secure button.
+        if FP.Layout and FP.Layout.SetHUDScale then FP.Layout.SetHUDScale("mountBtn", self, nxt)
+        else self:SetScale(nxt) end
     end)
 
     b:SetScript("PreClick", function(self, button)
@@ -2526,8 +2528,8 @@ local function buildPotionBar()
         local cur = bar:GetScale() or 1
         local nxt = math.floor((cur + delta * 0.05) * 100 + 0.5) / 100
         nxt = math.max(0.70, math.min(1.60, nxt))
-        bar:SetScale(nxt)
-        if FP.Layout then FP.Layout.SaveHUD("potionBar", bar) end
+        if FP.Layout and FP.Layout.SetHUDScale then FP.Layout.SetHUDScale("potionBar", bar, nxt)
+        else bar:SetScale(nxt) end
     end
     bar:SetScript("OnMouseWheel", onWheel)
     bar:SetScript("OnEnter", function(self)
