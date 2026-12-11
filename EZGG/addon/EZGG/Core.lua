@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.4"
+FP.version = "0.3.5"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -181,7 +181,7 @@ end
 
 local function getAddonVersion()
     local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-    return (meta and meta(ADDON, "Version")) or "0.3.4"
+    return (meta and meta(ADDON, "Version")) or "0.3.5"
 end
 
 local function compareVer(a, b)
@@ -682,7 +682,7 @@ local function sendVersionPing(channel)
     local nowT = (GetTime and GetTime()) or 0
     if verLastSent[channel] and (nowT - verLastSent[channel]) < 300 then return end
     verLastSent[channel] = nowT
-    pcall(C_ChatInfo.SendAddonMessage, VER_PREFIX, "V:" .. tostring(FP.version or "0.3.4"), channel)
+    pcall(C_ChatInfo.SendAddonMessage, VER_PREFIX, "V:" .. tostring(FP.version or "0.3.5"), channel)
 end
 
 local function broadcastVersion()
@@ -716,7 +716,7 @@ FP:On("CHAT_MSG_ADDON", function(_, prefix, msg)
     if prefix ~= VER_PREFIX or type(msg) ~= "string" then return end
     local remoteVer = msg:match("^V:([%d%.]+)$")
     if not remoteVer then return end
-    local myVer = FP.version or "0.3.4"
+    local myVer = FP.version or "0.3.5"
     if isNewerVersion(remoteVer, myVer) then
         verNotified = true
         FP:Print(string.format(

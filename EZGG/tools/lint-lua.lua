@@ -107,7 +107,7 @@ local ALLOWED_GGET = setOf({
     "GetQuestLogLeaderBoard", "GetQuestLogSpecialItemInfo", "GetQuestLogRewardXP",
     "GetQuestDifficultyColor", "GetQuestTagInfo", "GetQuestLink", "GetQuestID", "GetTitleText", "IsQuestComplete",
     "IsQuestFlaggedCompleted", "SelectQuestLogEntry", "SetAbandonQuest",
-    "QuestLogPushQuest", "GetQuestLogPushable", "GetNumQuestLeaderBoards",
+    "QuestLogPushQuest", "GetQuestLogPushable", "GetNumQuestLeaderBoards", "ExpandQuestHeader",
     "GetRaidTargetIndex", "SetRaidTarget", "CanBeRaidTarget", "GetUnitSpeed",
     "GetNumMacros", "GetMacroIndexByName", "GetMacroInfo", "CreateMacro", "EditMacro",
     "DeleteMacro", "PickupMacro", "MAX_ACCOUNT_MACROS", "MAX_CHARACTER_MACROS",

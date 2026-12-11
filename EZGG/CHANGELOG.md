@@ -2,6 +2,15 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [0.3.5] - 2026-12-10
+
+### Added
+- **Quest Hub Town Tags on Tracker:** Recognizes 28 major Classic & WoW: Forever quest hub towns (*Booty Bay*, *Gadgetzan*, *Everlook*, *Light's Hope*, *Cenarion Hold*, *Ratchet*, *Thorium Point*, *Kargath*, *Morgan's Vigil*, *Flame Crest*, *Theramore*, *Camp Mojache*, *Feathermoon*, *Marshal's Refuge*, etc.) and displays a crisp single-line hub tag right on zone headers (e.g. `Stranglethorn Vale · Booty Bay`) and turn-in lines (`Turn in: Pix Xizzix · Booty Bay`).
+- **Collapsed Quest Log Header Detector:** Detects when Blizzard's Quest Log (`L`) has collapsed zone headers hiding quests from the WoW API and displays a 1-click **`+ N collapsed Quest Log header (click to expand)`** row at the bottom of the tracker so no active quest is ever silently missed.
+
+### Fixed
+- **Subzone `here` Matching & Live Quest Events:** Zone Quest Tracker now matches `GetSubZoneText()` (e.g. *Booty Bay* inside *Stranglethorn Vale*) so subzone quests float to the top as `here` instead of auto-collapsing, and listens to `QUEST_ACCEPTED`, `QUEST_REMOVED`, `QUEST_TURNED_IN`, and `ZONE_CHANGED_INDOORS` for instant tracker updates. Added an automated quest-completeness invariant test verifying every active quest in `C_QuestLog` appears in the tracker under both destination-zone and default-zone grouping.
+
 ## [0.3.4] - 2026-12-10
 
 ### Added

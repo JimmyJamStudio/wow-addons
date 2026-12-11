@@ -1967,6 +1967,41 @@ local function zoneNameForArea(areaID)
     return name
 end
 
+-- Major Classic & WoW: Forever quest hub towns by (areaID, x, y) so the tracker surfaces
+-- recognizable hubs like Booty Bay, Gadgetzan, Everlook, Light's Hope & Cenarion Hold right
+-- on zone headers and turn-in lines without fragmenting zones into tiny sections.
+local HUB_SUBZONES = {
+    [33]   = { { "Booty Bay", 23, 34, 69, 82 }, { "Grom'gol", 29, 35, 25, 33 } },
+    [440]  = { { "Gadgetzan", 48, 56, 23, 32 }, { "Steamwheedle", 64, 70, 20, 27 } },
+    [618]  = { { "Everlook", 57, 65, 33, 42 } },
+    [139]  = { { "Light's Hope", 78, 85, 53, 63 } },
+    [28]   = { { "Chillwind", 40, 46, 81, 88 }, { "Bulwark", 25, 30, 55, 62 }, { "Caer Darrow", 66, 75, 70, 81 } },
+    [1377] = { { "Cenarion Hold", 46, 56, 31, 42 } },
+    [17]   = { { "Ratchet", 60, 66, 34, 42 }, { "Crossroads", 48, 55, 26, 34 } },
+    [46]   = { { "Morgan's Vigil", 81, 89, 64, 73 }, { "Flame Crest", 61, 69, 20, 29 } },
+    [51]   = { { "Thorium Point", 33, 41, 23, 33 } },
+    [3]    = { { "Kargath", 1, 10, 40, 52 } },
+    [15]   = { { "Theramore", 61, 72, 43, 56 }, { "Brackenwall", 32, 40, 25, 35 } },
+    [357]  = { { "Camp Mojache", 71, 79, 39, 48 }, { "Feathermoon", 27, 35, 40, 50 } },
+    [267]  = { { "Tarren Mill", 59, 66, 16, 25 }, { "Southshore", 46, 55, 53, 63 } },
+    [405]  = { { "Shadowprey", 21, 29, 66, 76 }, { "Nijel's Point", 62, 70, 6, 15 } },
+    [490]  = { { "Marshal's Refuge", 40, 49, 4, 13 } },
+    [361]  = { { "Bloodvenom", 31, 38, 49, 58 }, { "Emerald Sanctuary", 48, 55, 78, 86 } },
+    [11]   = { { "Menethil", 4, 14, 52, 65 } },
+    [10]   = { { "Darkshire", 71, 80, 41, 51 } },
+}
+
+local function hubSubZoneForPoint(areaID, x, y)
+    local list = areaID and HUB_SUBZONES[areaID]
+    if not (list and x and y) then return nil end
+    for _, h in ipairs(list) do
+        if x >= h[2] and x <= h[3] and y >= h[4] and y <= h[5] then
+            return h[1]
+        end
+    end
+    return nil
+end
+
 local function pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, py)
     if type(spawns) ~= "table" then return nil end
     local best, bestScore, bestDist = nil, -1, math.huge
@@ -1986,7 +2021,11 @@ local function pickSpawnPoint(spawns, curAreaID, curZoneNorm, logZoneNorm, px, p
                     end
                     if score > bestScore or (score == bestScore and dist < bestDist) then
                         bestScore, bestDist = score, dist
-                        best = { areaID = areaID, x = pt[1], y = pt[2], zoneName = zName, inCurZone = inCur }
+                        best = {
+                            areaID = areaID, x = pt[1], y = pt[2],
+                            zoneName = zName, subZone = hubSubZoneForPoint(areaID, pt[1], pt[2]),
+                            inCurZone = inCur,
+                        }
                     end
                     if not (inCur and px and py) then break end
                 end
@@ -2388,6 +2427,7 @@ local function buildZoneQuestRows(showQItems)
 
     local curZone = currentZoneName()
     local curZoneNorm = normZone(curZone)
+    local curSubNorm = normZone(GetSubZoneText and GetSubZoneText() or nil)
     local curAreaID, px, py = currentAreaAndPos()
 
     local groups, groupOrder = {}, {}
@@ -2405,11 +2445,15 @@ local function buildZoneQuestRows(showQItems)
     end
 
     local headerZone = "Quests"
+    local collapsedHeaders = {}
     for i = 1, numEntries do
         local okI, info = pcall(QL.GetInfo, i)
         if okI and info then
             if info.isHeader then
                 if info.title and info.title ~= "" then headerZone = info.title end
+                if info.isCollapsed and info.title and info.title ~= "" then
+                    collapsedHeaders[#collapsedHeaders + 1] = info.title
+                end
             elseif not info.isHidden and info.questID and info.questID > 0 then
                 local qid = info.questID
                 if not dgMain[qid] and not attMain[qid] and not hiddenQ[qid] then
@@ -2435,6 +2479,7 @@ local function buildZoneQuestRows(showQItems)
                     -- of its current objective (or turn-in NPC once complete), so a Tanaris quest
                     -- sending you to Winterspring shows right under Winterspring before you even fly!
                     local inCurByLog = (curZoneNorm ~= nil and logZoneNorm == curZoneNorm)
+                        or (curSubNorm ~= nil and logZoneNorm == curSubNorm)
                     local inCurByNav = nav and nav.inCurZone and true or false
                     local inCurByText = false
                     if not inCurByLog and not inCurByNav and curZoneNorm and #curZoneNorm >= 4 then
@@ -2452,6 +2497,7 @@ local function buildZoneQuestRows(showQItems)
                         groupName = nav.zoneName
                         promoted = (destNorm ~= logZoneNorm)
                         isCurGroup = (curZoneNorm ~= nil and destNorm == curZoneNorm)
+                            or (curSubNorm ~= nil and destNorm == curSubNorm)
                     else
                         promoted = (not inCurByLog) and (inCurByNav or inCurByText) and (curZone ~= nil)
                         groupName = promoted and curZone or logZone
@@ -2482,7 +2528,7 @@ local function buildZoneQuestRows(showQItems)
         end
     end
 
-    if #groupOrder == 0 then return rows end
+    if #groupOrder == 0 and #collapsedHeaders == 0 then return rows end
 
     -- Float the player's current zone to the very top; sort remaining destination zones alphabetically when grouping by destination.
     local byDestSort = groupByDestEnabled()
@@ -2522,10 +2568,22 @@ local function buildZoneQuestRows(showQItems)
         tipLines[#tipLines + 1] = "|cff8a909eLeft-click: expand/collapse  ·  Right-click: open Quest Log.|r"
 
         local grpRef = g
+        -- Surface the primary hub town (Booty Bay, Gadgetzan, Everlook, Light's Hope, etc.)
+        -- on the zone header — capped at 1 hub and <=32 chars combined so headers stay a crisp single line.
+        local primaryHub = nil
+        for _, q in ipairs(g.quests) do
+            local sz = q.nav and q.nav.subZone
+            if sz and normZone(sz) ~= normZone(g.name) then
+                primaryHub = sz
+                break
+            end
+        end
+        local hubTag = (primaryHub and (#(g.name or "") + #primaryHub) <= 32)
+            and (" |cffe5a95c· " .. primaryHub .. "|r") or ""
         local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
             and (FP.Theme.IconTag(FP.Theme.ICON.ZONE, 12) .. " ") or ""
         rows[#rows + 1] = {
-            text = string.format("%s|cff33f29e%s|r  |cff9aa4b4%s|r%s", zIcon, g.name, countStr, hereTag),
+            text = string.format("%s|cff33f29e%s|r%s  |cff9aa4b4%s|r%s", zIcon, g.name, hubTag, countStr, hereTag),
             section = true,
             secKey = secKey,
             secIsZone = true,
@@ -2557,7 +2615,9 @@ local function buildZoneQuestRows(showQItems)
             elseif q.isComplete then
                 if q.nav and q.nav.label then
                     local whereWord = q.nav.inCurZone and "Turn in here" or "Turn in"
-                    local zBit = (not q.nav.inCurZone and q.nav.zoneName) and (" · |cffe5a95c" .. q.nav.zoneName .. "|r") or ""
+                    local place = q.nav.subZone or q.nav.zoneName
+                    local zBit = place and (not q.nav.inCurZone or q.nav.subZone)
+                        and (" · |cffe5a95c" .. place .. "|r") or ""
                     subParts[#subParts + 1] = string.format("|cff33f29e%s:|r |cffdce3ee%s|r%s", whereWord, q.nav.label, zBit)
                 else
                     subParts[#subParts + 1] = "|cff33f29eQuest Complete!|r"
@@ -2594,8 +2654,9 @@ local function buildZoneQuestRows(showQItems)
                 tipBodyParts[#tipBodyParts + 1] = "Reward XP: |cffb48eff" .. formatNum(q.xp) .. " XP|r"
             end
             if q.nav and q.nav.areaID and q.nav.x and q.nav.y then
+                local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
-                    q.nav.kind or "Target", q.nav.label or "", q.nav.zoneName or "", q.nav.x, q.nav.y)
+                    q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
                 tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
             else
                 tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: open Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
@@ -2625,6 +2686,46 @@ local function buildZoneQuestRows(showQItems)
                 onRightClick = function(anchor) showQuestContextMenu(qRef, navRef, anchor) end,
             }
         end
+    end
+    if #collapsedHeaders > 0 then
+        local hdrList = table.concat(collapsedHeaders, ", ")
+        rows[#rows + 1] = {
+            section = true,
+            secKey = "_collapsedLog",
+            text = string.format("|cffffd240+ %d collapsed Quest Log header%s|r |cff9aa4b4(click to expand)|r",
+                #collapsedHeaders, #collapsedHeaders == 1 and "" or "s"),
+            sub = "|cff8a909eHidden in Quest Log (L): " .. hdrList .. "|r",
+            rail = "active",
+            tip = "Collapsed Quest Log headers",
+            tipBody = "Blizzard's Quest Log hides quests inside collapsed zone headers (" .. hdrList .. ").\nClick to expand all headers so EZGG can track them.",
+            onClick = function()
+                if ExpandQuestHeader then
+                    pcall(ExpandQuestHeader, 0)
+                elseif C_QuestLog and C_QuestLog.ExpandQuestHeader then
+                    pcall(C_QuestLog.ExpandQuestHeader, 0)
+                end
+                FP:Schedule("goals", 0.15, G.Update)
+            end,
+        }
+    end
+    if #collapsedHeaders > 0 then
+        local hdrList = table.concat(collapsedHeaders, ", ")
+        rows[#rows + 1] = {
+            text = string.format("|cffffd240+ %d collapsed Quest Log header%s|r |cff9aa4b4(click to expand)|r",
+                #collapsedHeaders, #collapsedHeaders == 1 and "" or "s"),
+            sub = "|cff8a909eHidden in Quest Log (L): " .. hdrList .. "|r",
+            rail = "active",
+            tip = "Collapsed Quest Log headers",
+            tipBody = "Blizzard's Quest Log hides quests inside collapsed zone headers (" .. hdrList .. ").\nClick to expand all headers so EZGG can track them.",
+            onClick = function()
+                if ExpandQuestHeader then
+                    pcall(ExpandQuestHeader, 0)
+                elseif C_QuestLog and C_QuestLog.ExpandQuestHeader then
+                    pcall(C_QuestLog.ExpandQuestHeader, 0)
+                end
+                FP:Schedule("goals", 0.15, G.Update)
+            end,
+        }
     end
     return rows
 end
@@ -3586,8 +3687,12 @@ local function onZoneChanged()
 end
 FP:On("BAG_UPDATE_DELAYED", soon)
 FP:On("QUEST_LOG_UPDATE", soon)
+FP:On("QUEST_ACCEPTED", soon)
+FP:On("QUEST_REMOVED", soon)
+FP:On("QUEST_TURNED_IN", soon)
 FP:On("ZONE_CHANGED_NEW_AREA", onZoneChanged)
 FP:On("ZONE_CHANGED", soon)
+FP:On("ZONE_CHANGED_INDOORS", soon)
 FP:On("PLAYER_ENTERING_WORLD", onZoneChanged)
 FP:On("BAG_UPDATE_COOLDOWN", refreshTrackerCooldowns)
 FP:On("SPELL_UPDATE_COOLDOWN", refreshTrackerCooldowns)

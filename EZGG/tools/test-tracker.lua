@@ -157,6 +157,7 @@ local FP = {
     },
     ZONES = {
         [51]   = { 1427, "Searing Gorge" },
+        [33]   = { 1434, "Stranglethorn Vale" },
         [1637] = { 1454, "Orgrimmar" },
         [46]   = { 1428, "Burning Steppes" },
         [440]  = { 1446, "Tanaris" },
@@ -512,5 +513,93 @@ for _, row in ipairs(tracker._out) do
 end
 fails(sawStandaloneBag, "Unmatched quest-starting item in bags appears with clickable useItem")
 fails(sawAttuneEnriched, "Attunement row with matching starter item in bags shows 'Open in bags: Rexxar's Letter' + clickable useItem")
+
+-- 11. Quest-Completeness Invariant: EVERY non-hidden, non-deduped quest in C_QuestLog MUST appear
+--     in the tracker under either its default Quest Log zone or its destination/target zone
+--     (including custom WoW: Forever quests missing from QuestieDB like 'Show Me the Money!' in Booty Bay,
+--      subzone headers matching GetSubZoneText(), and collapsed Blizzard Quest Log header detection).
+local currentSubZone = ""
+function GetSubZoneText() return currentSubZone end
+questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Booty Bay" }
+questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 83929, title = "Show Me the Money!", level = 60, suggestedGroup = 0 }
+questObjs[83929] = { { text = "0/1 Tarnished Undermine Real", finished = false } }
+-- Also add a collapsed Blizzard Quest Log header to verify EZGG warns & offers 1-click expand!
+questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Winterspring", isCollapsed = true }
+
+local expandedArg = nil
+function ExpandQuestHeader(idx) expandedArg = idx end
+
+-- Verify subzone match: standing in Stranglethorn Vale (subzone: Booty Bay) floats 'Booty Bay' to top as 'here'!
+currentZone, currentSubZone, currentAreaID = "Stranglethorn Vale", "Booty Bay", 33
+FP.db.tracker.autoCollapseZones = true
+FP.db.tracker.groupByDest = true
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+G.Update()
+local sawBootyHere, sawShowMeMoney, sawCollapsedWarn = false, false, false
+for _, row in ipairs(tracker._out) do
+    if row.section and row.text:find("Booty Bay") and row.text:find("here") then sawBootyHere = true end
+    if row.questID == 83929 and row.text:find("Show Me the Money!", 1, true) then sawShowMeMoney = true end
+    if row.text:find("collapsed Quest Log header") and row.sub and row.sub:find("Winterspring") then
+        sawCollapsedWarn = true
+        if row.onClick then row.onClick() end
+    end
+end
+fails(sawBootyHere, "Subzone 'Booty Bay' matches GetSubZoneText() and floats to top as 'here'")
+fails(sawShowMeMoney, "Custom Forever quest 'Show Me the Money!' (not in QuestieDB) appears under Booty Bay")
+fails(sawCollapsedWarn and expandedArg == 0, "Collapsed Blizzard Quest Log header surfaces clickable 1-click expand row")
+
+-- Full inventory invariant: with autoCollapseZones=false, EVERY active non-deduped quest in questLogEntries
+-- must appear in tracker._out under BOTH groupByDest=true (target zone) AND groupByDest=false (default log zone)!
+local deduped = { [4024] = true, [6566] = true }
+FP.db.tracker.autoCollapseZones = false
+for _, byDest in ipairs({ true, false }) do
+    FP.db.tracker.groupByDest = byDest
+    G.Update()
+    local seenQ = {}
+    for _, row in ipairs(tracker._out) do
+        if row.questID then seenQ[row.questID] = true end
+    end
+    for _, e in ipairs(questLogEntries) do
+        if not e.isHeader and not e.isHidden and e.questID and e.questID > 0 and not deduped[e.questID] then
+            fails(seenQ[e.questID], string.format("Quest %d (%s) missing from tracker when groupByDest=%s",
+                e.questID, tostring(e.title), tostring(byDest)))
+        end
+    end
+end
+
+-- 12. Hub Subzone Tagging: a quest turning in to Pix Xizzix at (28.4, 75.8) in Stranglethorn Vale (33)
+--     surfaces '· Booty Bay' right on the Stranglethorn Vale zone header AND on the turn-in line!
+local origFinishedBy, origNpcName, origNpcSpawns = _G.LibQuestieDB.Quest.finishedBy, _G.LibQuestieDB.Npc.name, _G.LibQuestieDB.Npc.spawns
+_G.LibQuestieDB.Quest.finishedBy = function(id)
+    if id == 83930 then return { { 227802 } } end
+    return origFinishedBy(id)
+end
+_G.LibQuestieDB.Npc.name = function(id)
+    if id == 227802 then return "Pix Xizzix" end
+    return origNpcName(id)
+end
+_G.LibQuestieDB.Npc.spawns = function(id)
+    if id == 227802 then return { [33] = { { 28.4, 75.8 } } } end
+    return origNpcSpawns(id)
+end
+questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Stranglethorn Vale" }
+questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 83930, title = "Show Me the Money! (Turn-In)", level = 60, suggestedGroup = 0 }
+questComplete[83930] = true
+currentZone, currentSubZone, currentAreaID = "Orgrimmar", "", 1637
+FP.db.tracker.groupByDest = true
+FP.db.tracker.autoCollapseZones = false
+FP:Fire("ZONE_CHANGED_NEW_AREA")
+G.Update()
+local sawSTVBootyHdr, sawPixBootySub = false, false
+for _, row in ipairs(tracker._out) do
+    if row.section and row.text:find("Stranglethorn Vale", 1, true) and row.text:find("Booty Bay", 1, true) then
+        sawSTVBootyHdr = true
+    end
+    if row.questID == 83930 and row.sub and row.sub:find("Pix Xizzix", 1, true) and row.sub:find("Booty Bay", 1, true) then
+        sawPixBootySub = true
+    end
+end
+fails(sawSTVBootyHdr, "Stranglethorn Vale zone header surfaces '· Booty Bay' hub tag")
+fails(sawPixBootySub, "Completed Booty Bay quest sub-line shows 'Turn in: Pix Xizzix · Booty Bay'")
 
 print("OK tracker")
