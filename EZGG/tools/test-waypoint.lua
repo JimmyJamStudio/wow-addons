@@ -199,4 +199,55 @@ fails(titleSets == 1 and distAnchors == 1 and not hud.sub:IsShown(), "new title 
 C_Map.GetWorldPosFromMapPos = realWP
 hud.title.SetText, hud.dist.ClearAllPoints = realSetText, realClear
 
+-- 9. Quest alerts stack under the arrow instead of popping up over it (and a second pop-up under them)
+local L = FP.Layout
+local function recordPoints(f)
+    function f:SetPoint(p, rel, rp, x, y) self._pt = { p, rel, rp, x, y } end
+    function f:ClearAllPoints() self._pt = nil end
+    return f
+end
+local banner = recordPoints(CreateFrame("Frame", "EZGGAlertBanner"))
+L.RegisterHUD({ key = "lootReminder", label = "Loot", defaultPoint = { "TOP", "TOP", 0, -205 },
+    frameName = "EZGGTestLoot", stackBelow = { "alerts", "waypoint" } })
+local loot = recordPoints(CreateFrame("Button", "EZGGTestLoot"))
+hud:Show(); banner:Hide(); loot:Show()
+L.Restack()
+fails(banner._pt and banner._pt[2] == hud and banner._pt[1] == "TOP" and banner._pt[3] == "BOTTOM",
+    "alert banner sits under the shown Waypoint Arrow")
+fails(loot._pt and loot._pt[2] == hud, "loot reminder sits under the arrow while no alert is up")
+banner:Show(); L.Restack()
+fails(loot._pt and loot._pt[2] == banner, "loot reminder moves under the alert banner when both pop up")
+hud:Hide(); banner:Hide(); L.Restack()
+fails(banner._pt and banner._pt[2] == UIParent and banner._pt[5] == -145, "alert banner back at its own spot once the arrow hides")
+fails(loot._pt and loot._pt[2] == UIParent and loot._pt[5] == -205, "loot reminder back at its own spot")
+-- A HUD the player dragged somewhere is never stacked under, and never moved by stacking
+hud:Show(); banner:Show()
+FP.db.layout = FP.db.layout or { hud = {}, windows = {} }
+FP.db.layout.hud = FP.db.layout.hud or {}
+FP.db.layout.hud.waypoint = { point = { "CENTER", "CENTER", 0, 0 } }
+L.Restack()
+fails(banner._pt[2] == UIParent and banner._pt[5] == -145, "a moved arrow doesn't pull the alert banner with it")
+FP.db.layout.hud.waypoint = nil
+FP.db.layout.hud.alerts = { point = { "TOPLEFT", "TOPLEFT", 40, -40 } }
+banner._pt = "kept"
+L.Restack()
+fails(banner._pt == "kept", "a banner the player placed is left where they put it")
+fails(loot._pt[2] == hud, "loot reminder skips a moved banner and stacks under the arrow")
+FP.db.layout.hud.alerts = nil
+hud:Hide(); banner:Hide(); loot:Hide()
+
+-- 10. Edit Mode: where movers overlap, the smaller one is on top so both can be grabbed
+local function fakeMover(w, h)
+    local t = { GetWidth = function() return w end, GetHeight = function() return h end, GetScale = function() return 1 end }
+    return { _target = t, _level = 0, IsShown = function() return true end,
+        SetFrameLevel = function(self, l) self._level = l end }
+end
+local savedMovers = L.movers
+L.movers = { waypoint = fakeMover(288, 114), alerts = fakeMover(240, 46), lootReminder = fakeMover(300, 52) }
+L.LayerMovers()
+fails(L.movers.alerts._level > L.movers.waypoint._level and L.movers.lootReminder._level > L.movers.waypoint._level,
+    "alert & loot movers layer above the larger arrow mover")
+fails(L.movers.alerts._level > L.movers.lootReminder._level, "smallest mover is on top")
+L.movers = savedMovers
+
 print("OK waypoint")

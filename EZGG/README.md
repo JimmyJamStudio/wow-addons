@@ -18,7 +18,7 @@
 
 ### Everyday Automation That Just Works
 - **Auto Mount-Speed Travel Gear Swap (`/ezgg gear`, `/ezgg travel`):** Auto-detects *Carrot on a Stick*, *Mithril Spurs* boots, *Riding Skill* gloves, and custom Forever mount-speed gear — equips on mount, restores combat gear on dismount (or automatically after combat if dazed), and auto-locks every swapped piece.
-- **Quick Potion & 3-State On-Use Gear Bar (`/ezgg potions`):** Combat-safe expandable **2–8 slot** bar with bag-style Right-click use, class-aware Best Buff Food, and **all equipped & bagged on-use gear** (necks, trinkets, rings, helms, cloaks, weapons). Features a 3-state **`EQ -> USE -> BACK`** flow with per-slot Auto vs Manual swap-back (auto-swaps *Luffa* right after use; keeps disguises like *Amulet of Draconic Subversion* equipped until Click 3 or `Alt+Click`!).
+- **Quick Potion & 3-State On-Use Gear Bar (`/ezgg potions`):** Combat-safe expandable **2–8 slot** bar with bag-style Right-click use, drag & drop from your bags, class-aware Best Buff Food, and **all equipped & bagged on-use gear** (necks, trinkets, rings, helms, cloaks, weapons). Features a 3-state **`EQ -> USE -> BACK`** flow with per-slot Auto vs Manual swap-back (auto-swaps *Luffa* right after use; keeps disguises like *Amulet of Draconic Subversion* equipped until Click 3 or `Alt+Click`!).
 - **Profession Cooldown Pop-Up Bar & Bank Reminders (`/ezgg craft`):** Tracks **Salt Shaker** (3d), **Mooncloth** (4d), and **Alchemy Transmutes** (incl. Forever's *Legionite* & *Alchemist's Stone*), alerts you what's missing or sitting in your bank (including right when you open your bank!), and pops up a floating **1-click Craft button** (multi-profession side-by-side!) as soon as all mats are in your bags — then vanishes once crafted.
 - **True 1-Button Cast & Reel Fishing (`/ezgg fish`, Tweaks tab):** Bind any key or mouse button (`MB4`, `MB5`, Middle-Click, Mouse Wheel) to cast **Fishing** (auto-applying your best bag lure first) and dynamically switch that **same button** to `INTERACTTARGET` while bobbing to reel in & auto-loot — plus optional **Double Right-Click anywhere on the water** (while single Right-Click + drag still turns your camera normally) and 1-click Fishing Pole / combat weapon swap.
 - **1-Click Fast Skinning & Instant Fast Auto-Loot (`/ezgg skin`, Tweaks tab):** One-click Interact Keybind card (`F`, Mouse Wheel, `MB4`/`MB5`) with wide Soft-Interact and 1-frame **Instant Fast Auto-Loot** for instant combat-safe skinning, bobber reeling, and pickups with zero floating popups or taint.
@@ -44,7 +44,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.9.zip` (or `EZGG-0.3.9-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.10.zip` (or `EZGG-0.3.10-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

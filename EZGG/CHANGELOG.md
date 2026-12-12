@@ -2,6 +2,21 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [Unreleased]
+
+## [0.3.10] - 2026-12-12
+
+### Fixed
+- **Potion Bar Slot Picker Missing Potions (`UI.lua`):** The slot picker only listed the first 22 bag items A–Z, so potions late in the alphabet (like *Superior Healing Potion*) never showed up once your bags held enough consumables. It now lists everything, with potions first, then elixirs & flasks, bandages, food and the rest. Recipes no longer clutter the list.
+- **Long Pick Lists (`UI.lua`):** Pop-up lists longer than 36 rows (the picker's settings rows were also cut off) now scroll with the mouse wheel or the *more above / below* rows instead of dropping what didn't fit.
+- **Quest Alerts Overlapping the Waypoint Arrow (`Theme.lua`, `Waypoint.lua`):** Quest alerts popped up right on top of the Waypoint Arrow. While the alert banner is at its default spot it now sits just under the arrow whenever the arrow is up, and moves back when it goes away. Once you drag it somewhere yourself it stays exactly there.
+- **Two "LOOT" Pop-Ups per Kill, Even for Corpses You Can't Loot (`QuestMarks.lua`):** A kill that drops a quest item showed both an alert banner and a separate Loot Reminder box with the same "LOOT ..." text. Now it's just the alert banner (plus the chat line and ding), and it stays up for 10 seconds instead of 4 so it's harder to miss; the Loot Reminder box is gone. It also no longer fires for a corpse that has nothing for you (tapped by another player, or not your loot under the group's loot rules). The loot bag on the target frame follows the same rule.
+- **Can't Grab Some HUDs in Edit Mode (`Theme.lua`):** Overlapping Edit Mode handles all sat at the same level, so the Waypoint Arrow's handle took every drag meant for the Alert Banner underneath it. Smaller handles now sit on top of larger ones, so each has an edge you can grab.
+
+### Added
+- **Dungeon Quests in the Zone List Too (`Goals.lua`, `UI.lua`):** Quests from dungeons and attunements you track used to vanish from their zone in the tracker and appear only in the dungeon / attunement section, which was easy to miss. They now also show under their zone, tagged like *[Scholomance]* or *[Onyxia's Lair]*. On by default; turn it off with *Dungeon quests in zone list too* in the tracker's menu or in Settings for a shorter tracker.
+- **Drag & Drop onto the Potion Bar (`UI.lua`):** Drag an item from your bags (or character sheet) onto a slot to put it there, or onto the `+` tab to fill the next free slot. Picking an item up and clicking a slot works too. Only usable items are taken (consumables and anything with a *Use:* effect); the item stays in your bag. Out of combat only.
+
 ## [0.3.9] - 2026-12-11
 
 ### Fixed

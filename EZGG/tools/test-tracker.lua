@@ -148,7 +148,7 @@ local FP = {
     db = {
         goals = {},
         bank = { all = {} },
-        tracker = { zoneQuests = true, autoCollapseZones = true, hideBlizzTracker = false },
+        tracker = { zoneQuests = true, showTrackedInZones = false, autoCollapseZones = true, hideBlizzTracker = false },
         hudStyle = "glass",
         hudFont = "sans",
         hudFontSize = "normal",
@@ -328,6 +328,17 @@ do
     onUpdate(banner, 0.05)
     fails(not banner:IsShown() and banner._scripts.OnUpdate == nil, "Banner hides and stops its OnUpdate when every alert expired")
     banner.text.SetText, banner.SetSize = origSetText, origSetSize
+    -- A longer hold (the post-kill LOOT banner uses 10 s) outlasts a normal 4 s alert
+    nowTime = start + 20
+    FP.ScreenAlert("LOOT Boss!", 10)
+    FP.ScreenAlert("Quest kill 1/10")
+    nowTime = start + 20 + 6
+    banner._scripts.OnUpdate(banner, 0.05)
+    fails(banner:IsShown() and banner._alpha == 1 and banner.text._text:find("LOOT Boss!", 1, true)
+        and not banner.text._text:find("Quest kill", 1, true), "10 s alert still fully shown after the 4 s one expired")
+    nowTime = start + 20 + 11
+    banner._scripts.OnUpdate(banner, 0.05)
+    fails(not banner:IsShown(), "10 s alert gone after its hold and fade")
     nowTime = start
 end
 
@@ -373,6 +384,29 @@ for _, row in ipairs(tracker._out) do
     end
 end
 fails(sawExpandedPre, "Left-clicking Burning Steppes expands it and shows Disharmony of Flame with [52D] and [Blackrock Depths pre]")
+
+-- With "Dungeon quests in zone list too" OFF, tracked dungeon / attunement quests stay out of
+-- the (now expanded) Burning Steppes section...
+local function findRow(pat)
+    for _, row in ipairs(tracker._out) do
+        if not row.section and row.text:find(pat) then return row end
+    end
+end
+fails(not findRow("A Taste of Flame") and not findRow("What the Wind Carries"),
+    "showTrackedInZones=false de-dups tracked dungeon & attunement quests even in an expanded zone")
+-- ...and with it ON (the default for new players) they're listed under their zone too, tagged.
+FP.db.tracker.showTrackedInZones = nil
+G.Update()
+local dgRow, attRow = findRow("A Taste of Flame"), findRow("What the Wind Carries")
+fails(dgRow and dgRow.text:find("%[Blackrock Depths%]") and dgRow.tipBody:find("Blackrock Depths section", 1, true),
+    "Default: tracked dungeon quest also shows under its zone with a [Blackrock Depths] tag")
+fails(attRow and attRow.text:find("%[Onyxia's Lair%]"),
+    "Default: tracked attunement quest also shows under its zone with an [Onyxia's Lair] tag")
+local preRow = findRow("Disharmony of Flame")
+fails(preRow and preRow.text:find("%[Blackrock Depths pre%]") and not preRow.text:find("%[Blackrock Depths%]"),
+    "Dungeon prereq keeps its [Blackrock Depths pre] tag only")
+FP.db.tracker.showTrackedInZones = false
+G.Update()
 
 -- 5. Cross-zone destination grouping: standing in Tanaris (440), a quest logged under Orgrimmar whose objective
 --    is in Searing Gorge (51) groups directly under "Searing Gorge" (even before traveling there!) when groupByDest is ON.

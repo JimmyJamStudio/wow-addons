@@ -654,6 +654,13 @@ local function groupByDestEnabled()
     return not (FP.db and FP.db.tracker and FP.db.tracker.groupByDest == false)
 end
 
+-- On (default): quests from tracked dungeons / attunement chains ALSO show in the zone
+-- list, tagged with their dungeon or chain, so no quest seems to vanish from its zone.
+-- Off: they show only in their dungeon / attunement section (shorter tracker).
+local function showTrackedInZonesEnabled()
+    return not (FP.db and FP.db.tracker and FP.db.tracker.showTrackedInZones == false)
+end
+
 local zoneManual = {}       -- session overrides when autoCollapseZones is on: secKey -> true (collapsed) | false (expanded)
 local lastPlayerZone = nil
 
@@ -783,6 +790,7 @@ local function showTrackerOptions(anchor, opts)
     local showQItems = not (FP.db.tracker and FP.db.tracker.hideQuestItems)
     local showZones = zoneQuestsEnabled()
     local groupByDest = groupByDestEnabled()
+    local alsoInZones = showTrackedInZonesEnabled()
     local autoCol = autoCollapseZonesEnabled()
     local hideExt = FP.db.tracker and FP.db.tracker.hideBlizzTracker and true or false
     local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
@@ -831,6 +839,14 @@ local function showTrackerOptions(anchor, opts)
                   FP.db.tracker = FP.db.tracker or {}
                   FP.db.tracker.groupByDest = not groupByDest
                   zoneManual = {}
+                  G.Update()
+                  reopen()
+              end }
+        entries[#entries + 1] = { text = dot(alsoInZones) .. "Dungeon quests in zone list too", keepOpen = true,
+              tip = "On: quests from dungeons and attunements you track also show under their zone, tagged like [Scholomance], so every quest is easy to find. Off: they only show in their dungeon / attunement section (shorter tracker).",
+              value = function()
+                  FP.db.tracker = FP.db.tracker or {}
+                  FP.db.tracker.showTrackedInZones = not alsoInZones
                   G.Update()
                   reopen()
               end }
@@ -2539,13 +2555,15 @@ local function buildZoneQuestRows(showQItems)
     local okN, numEntries, numQuests = pcall(QL.GetNumQuestLogEntries)
     if not okN or not numEntries or numEntries <= 0 then return rows end
 
-    -- Smart de-dup: skip main quests already shown in tracked Dungeon / Attunement sections,
-    -- while keeping active open-world Dungeon prereqs in their Zone section with a "[Dungeon pre]" badge.
+    -- Quests of tracked Dungeon / Attunement sections: by default also listed in their zone
+    -- with a "[Dungeon]" / "[Chain]" tag; with showTrackedInZones off they're de-duped (only
+    -- in their section). Open-world Dungeon prereqs always stay here with a "[Dungeon pre]" badge.
     local dgMain, dgPre = {}, {}
     if FP.Dungeons and FP.Dungeons.TrackedQuestRoles then dgMain, dgPre = FP.Dungeons.TrackedQuestRoles() end
     local attMain = {}
     if FP.Attune and FP.Attune.TrackedQuestRoles then attMain = FP.Attune.TrackedQuestRoles() end
     local hiddenQ = FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests or {}
+    local alsoInZones = showTrackedInZonesEnabled()
 
     local curZone = currentZoneName()
     local curZoneNorm = normZone(curZone)
@@ -2591,7 +2609,8 @@ local function buildZoneQuestRows(showQItems)
                     pendingCollapsedHdr = nil
                     seenQuests = seenQuests + 1
                     local qid = info.questID
-                    if not dgMain[qid] and not attMain[qid] and not hiddenQ[qid] then
+                    local inSection = dgMain[qid] or attMain[qid]
+                    if (alsoInZones or not inSection) and not hiddenQ[qid] then
                     local isComplete = safeCall(QL.IsComplete, qid) and true or false
                     local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
                     local objs = safeCall(QL.GetQuestObjectives, qid)
@@ -2655,6 +2674,8 @@ local function buildZoneQuestRows(showQItems)
                         logZone = logZone,
                         promoted = promoted,
                         prereqOf = dgPre[qid],
+                        dungeonOf = dgMain[qid],
+                        attuneOf = (not dgMain[qid]) and attMain[qid] or nil,
                         nav = nav,
                         useItem = showQItems and specialItemForLogIdx(i) or nil,
                     }
@@ -2748,7 +2769,10 @@ local function buildZoneQuestRows(showQItems)
                 and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_TURN, 12) .. " ") or ""
             local titleStr = q.isFailed and ("|cffff6b6b" .. q.title .. "|r")
                 or (q.isComplete and ("|cff33f29e" .. q.title .. "|r") or ("|cffffd200" .. q.title .. "|r"))
-            local preBadge = q.prereqOf and (" |cff9d85d6[" .. q.prereqOf .. " pre]|r") or ""
+            local preBadge = (q.prereqOf and (" |cff9d85d6[" .. q.prereqOf .. " pre]|r"))
+                or (q.dungeonOf and (" |cff6bb0ff[" .. q.dungeonOf .. "]|r"))
+                or (q.attuneOf and (" |cffb18ce0[" .. q.attuneOf .. "]|r"))
+                or ""
             local xpShort = FP.ShortXP and FP.ShortXP(q.xp)
             local xpBadge = xpShort and (" |cff8892a8" .. xpShort .. "|r") or ""
 
@@ -2787,6 +2811,12 @@ local function buildZoneQuestRows(showQItems)
             local tipBodyParts = {}
             if q.prereqOf then
                 tipBodyParts[#tipBodyParts + 1] = "|cffb894ffPrerequisite for " .. q.prereqOf .. " dungeon quests.|r"
+            end
+            if q.dungeonOf then
+                tipBodyParts[#tipBodyParts + 1] = "|cff6bb0ffA " .. q.dungeonOf .. " dungeon quest|r: also listed in the tracker's "
+                    .. q.dungeonOf .. " section."
+            elseif q.attuneOf then
+                tipBodyParts[#tipBodyParts + 1] = "|cffb18ce0Part of the " .. q.attuneOf .. " attunement|r: also listed in the tracker's attunement section."
             end
             if q.promoted then
                 local whyHere = q.isComplete and "your turn-in NPC is in " or "your current objective is in "
@@ -2864,6 +2894,7 @@ function G.DebugQuest(query)
     local okN, nE, nQ = pcall(QL.GetNumQuestLogEntries)
     local dgMain = (FP.Dungeons and FP.Dungeons.TrackedQuestRoles and select(1, FP.Dungeons.TrackedQuestRoles())) or {}
     local attMain = (FP.Attune and FP.Attune.TrackedQuestRoles and FP.Attune.TrackedQuestRoles()) or {}
+    if showTrackedInZonesEnabled() then dgMain, attMain = {}, {} end -- nothing is de-duped
     local hiddenQ = (FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests) or {}
     local shownInTracker = {}
     local rawInTracker = {}

@@ -482,25 +482,54 @@ fails(not (overlayFor("nameplate7") and overlayFor("nameplate7").shown), "no rai
 local badge = namedFrames["EZGGTargetQuestBadge"]
 fails(badge and badge.shown and badge.tex.path:find("INV_Misc_Bag_08"), "personal loot badge shown on TargetFrame in dungeon")
 
--- Boss dies -> standalone UNIT_DIED(guid) triggers LOOT reminder + ding + pill!
+-- Boss dies -> standalone UNIT_DIED(guid) triggers ONE LOOT banner + ding (no second box)!
 nowTime = nowTime + 10
 local alertsBeforeBoss, soundsBeforeBoss = #alerts, #sounds
 units.nameplate7.dead = true
 fire("UNIT_DIED", "Creature-0-1-0-0-7795-0700")
-local lootPill = namedFrames["EZGGLootReminder"]
-fails(lootPill and lootPill.shown and lootPill.text.text:find("LOOT Hydromancer Velratha"), "post-kill loot reminder pill shown")
-fails(#alerts == alertsBeforeBoss + 1 and alerts[#alerts]:find("LOOT Hydromancer Velratha"), "post-kill loot banner shown")
+fails(#alerts == alertsBeforeBoss + 1 and alerts[#alerts]:find("LOOT Hydromancer Velratha"), "post-kill LOOT banner shown once")
+fails(namedFrames["EZGGLootReminder"] == nil, "no separate Loot Reminder box pops up alongside the banner")
 fails(#sounds == soundsBeforeBoss + 1, "post-kill loot ding played")
 fails(badge.shown, "target badge stays visible on dead boss corpse until looted")
 
--- Player loots Tiara of the Deep -> quest log updates 0/1 -> 1/1 -> reminder pill auto-clears!
+-- Player loots Tiara of the Deep -> quest log updates 0/1 -> 1/1 -> target badge clears!
 quests[8].objectives[1].numFulfilled = 1
 quests[8].objectives[1].text = "Tiara of the Deep: 1/1"
 quests[8].objectives[1].finished = true
 quests[8].complete = true
 fire("QUEST_LOG_UPDATE")
-fails(not lootPill.shown, "loot reminder pill auto-clears once quest item is looted")
 fails(not badge.shown, "target badge hides once quest item is looted")
+
+-- 12b2. No loot reminder for a corpse that has nothing for you
+local function setTiaraDone(done)
+    quests[8].objectives[1].numFulfilled = done and 1 or 0
+    quests[8].objectives[1].text = done and "Tiara of the Deep: 1/1" or "Tiara of the Deep: 0/1"
+    quests[8].objectives[1].finished = done
+    quests[8].complete = done
+    fire("QUEST_LOG_UPDATE")
+end
+setTiaraDone(false)
+local function killVelratha(guid, extra)
+    nowTime = nowTime + 10
+    units.nameplate7 = { guid = guid, name = "Hydromancer Velratha", hostile = true, raidIcon = 0, dist = 15, dead = true }
+    for k, v in pairs(extra or {}) do units.nameplate7[k] = v end
+    units.target = units.nameplate7
+    fire("PLAYER_TARGET_CHANGED")
+    fire("UNIT_DIED", guid)
+end
+local soundsBeforeNoLoot, alertsBeforeNoLoot = #sounds, #alerts
+killVelratha("Creature-0-1-0-0-7795-0701", { tapDenied = true })
+fails(#alerts == alertsBeforeNoLoot and #sounds == soundsBeforeNoLoot, "no LOOT banner or ding for a corpse another player tapped")
+fails(not badge.shown, "no loot badge on a corpse another player tapped")
+CanLootUnit = function(g) return g == "Creature-0-1-0-0-7795-0703" end
+killVelratha("Creature-0-1-0-0-7795-0702")
+fails(#alerts == alertsBeforeNoLoot and #sounds == soundsBeforeNoLoot, "no LOOT banner when the corpse has no loot for you (not your loot)")
+fails(not badge.shown, "no loot badge on a corpse with no loot for you")
+killVelratha("Creature-0-1-0-0-7795-0703")
+fails(#alerts == alertsBeforeNoLoot + 1 and alerts[#alerts]:find("LOOT", 1, true) and #sounds == soundsBeforeNoLoot + 1,
+    "LOOT banner still shows for a corpse you can loot")
+CanLootUnit = nil
+setTiaraDone(true)
 
 -- 12c. Ground pickup object (Zul'Farrak Tablet of Theka) via PLAYER_SOFT_INTERACT_CHANGED!
 local foundPickupInChecklist = false
@@ -543,23 +572,23 @@ fire("QUEST_LOG_UPDATE")
 nowTime = nowTime + 60
 local alertsBeforeStranger = #alerts
 fire("UNIT_DIED", "Creature-0-1-0-0-7795-9999")
-fails(#alerts == alertsBeforeStranger and not (lootPill and lootPill.shown),
+fails(#alerts == alertsBeforeStranger,
     "open-world stranger kill does NOT trigger a loot reminder")
 
--- 12e. Looting a corpse (LOOT_OPENED -> LOOT_CLOSED) clears its loot reminder & target badge
+-- 12e. Looting a corpse (LOOT_OPENED -> LOOT_CLOSED) clears its target badge
 --      even when the quest item did NOT drop on that corpse!
 insideInstance, instanceName, instanceType = true, "Zul'Farrak", "party"
 nowTime = nowTime + 400
 local emptyBossGuid = "Creature-0-1-0-0-7795-0888"
 units.target = { guid = emptyBossGuid, name = "Hydromancer Velratha", hostile = true, dead = true, raidIcon = 0, dist = 8 }
+local alertsBeforeEmpty = #alerts
 fire("UNIT_DIED", emptyBossGuid)
-fails(lootPill and lootPill.shown, "boss death shows loot reminder pill")
+fails(#alerts == alertsBeforeEmpty + 1, "boss death shows the LOOT banner")
 fails(badge and badge.shown, "target badge shown before looting")
 function GetNumLootItems() return 1 end
 function GetLootSourceInfo() return emptyBossGuid, 1 end
 fire("LOOT_OPENED")
 fire("LOOT_CLOSED")
-fails(not lootPill.shown, "LOOT_CLOSED clears loot reminder even when quest item did not drop")
 fails(not badge.shown, "LOOT_CLOSED hides target badge on already-looted corpse")
 GetNumLootItems, GetLootSourceInfo = nil, nil
 
@@ -583,7 +612,7 @@ QM.Changed()
 nowTime = nowTime + 60
 local alertsBeforeTrash = #alerts
 fire("UNIT_DIED", "Creature-0-1-0-0-5261-0001")
-fails(#alerts == alertsBeforeTrash and not lootPill.shown, "multi-mob random trash drop does not spam loot reminder")
+fails(#alerts == alertsBeforeTrash, "multi-mob random trash drop does not spam loot reminder")
 insideInstance, instanceName, instanceType = false, "", "none"
 units.target = nil
 
@@ -633,7 +662,7 @@ fails(#alerts == alertsBeforeFK + 2, "second BRD Flame Keeper triggers its own f
 -- Killing Flame Keeper pops up the post-kill LOOT reminder for Shadowforge Torch!
 units.nameplate7.dead = true
 fire("UNIT_DIED", fk1Guid)
-fails(lootPill and lootPill.shown and lootPill.text.text:find("Shadowforge Torch", 1, true),
+fails(alerts[#alerts]:find("LOOT", 1, true) and alerts[#alerts]:find("Shadowforge Torch", 1, true),
     "BRD Flame Keeper death shows post-kill LOOT Shadowforge Torch reminder")
 QM.ClearLootReminders()
 

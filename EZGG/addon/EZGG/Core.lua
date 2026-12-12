@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.9"
+FP.version = "0.3.10"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -111,6 +111,7 @@ local DEFAULTS = {
     devilsaurRoutes = true,   -- draw Un'Goro Crater Devilsaur patrol routes on the World Map
     tracker = {
         zoneQuests = true,
+        showTrackedInZones = true, -- tracked dungeon/attunement quests also listed under their zone
         autoCollapseZones = true,
         hideBlizzTracker = false,
     },

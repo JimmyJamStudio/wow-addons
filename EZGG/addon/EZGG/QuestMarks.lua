@@ -41,7 +41,8 @@ local PICKUP_POST_LOOT_GRACE = 1.8 -- quiet window after looting so a despawning
 local PICKUP_GUID_COOLDOWN = 25    -- seconds before re-alerting for the exact same unlooted ground object
 local PICKUP_CHAT_COOLDOWN = 45 -- keep chat clean while screen alert + ding fire on every new pickup
 local DEAD_TTL = 180            -- seconds to remember a dead GUID from the combat log
-local LOOT_REMINDER_TTL = 90   -- seconds before an un-dismissed boss loot reminder auto-hides
+local LOOT_ALERT_HOLD = 10     -- seconds the post-kill "LOOT ...!" banner stays up (other alerts: 4)
+local LOOT_CHECK_DELAY = 1.2   -- seconds after a kill before asking whether the corpse has loot for you
 local LOOT_DING_COOLDOWN = 5   -- seconds between loot-reminder dings (avoids AoE pull spam)
 local PLATE_ICON_SIZE = 28
 local LOOT_ICON = "Interface\\Icons\\INV_Misc_Bag_08"
@@ -728,10 +729,9 @@ local alertedPickupChat = {} -- [objKey] = time (rate-limits chat print without 
 local deadGUIDs = {}         -- [guid] = time
 local lootedGUIDs = {}       -- [guid] = time (corpses & ground pickups already looted by player)
 local activeLootGUIDs = {}   -- GUIDs seen in the currently open loot window
-local activeLootMob = nil    -- dead target name seen when loot window opened
 local lastLootClosedAt = 0   -- timestamp of most recent loot/pickup advance (anti-re-alert grace)
-local lootReminders = {}     -- [questID:label] = { guid, mob, title, label, progress, questID, at, ttl }
 local lootRemindedGUID = {}  -- [guid] = time
+local noLootGUIDs = {}       -- [guid] = time (corpses with nothing for you to loot)
 local lastLootDing = 0
 local lastMarkDing = 0
 local lastAnnouncedInstance = nil
@@ -936,6 +936,32 @@ local function targetFrameAnchor()
     return _G.ElvUF_Target or _G.SUFUnittarget or _G.TargetFrame
 end
 
+-- Units that might be the corpse, to read its tap state when CanLootUnit can't answer.
+local CORPSE_TOKENS = { "target", "mouseover", "softinteract", "focus" }
+
+-- Does this corpse have loot for you? false: no (another player's tap, not your turn under
+-- the group's loot rules, or already emptied). true: yes. nil: the client can't tell.
+-- Loot is assigned a moment after the death, so right at the death pass tapOnly: then only
+-- "tapped by another player" counts, which is already known.
+local function corpseHasLootForYou(guid, tapOnly)
+    guid = safeString(guid)
+    if not guid then return nil end
+    if CanLootUnit and not tapOnly then
+        local ok, hasLoot = pcall(CanLootUnit, guid)
+        if ok and hasLoot ~= nil then
+            local b = safeBool(hasLoot)
+            if b ~= nil then return b end
+        end
+    end
+    for _, u in ipairs(CORPSE_TOKENS) do
+        if UnitGUID and safeString(UnitGUID(u)) == guid then
+            if UnitIsTapDenied and safeBool(UnitIsTapDenied(u)) == true then return false end
+            return nil
+        end
+    end
+    return nil
+end
+
 local function updateTargetBadge()
     local parent = targetFrameAnchor()
     if not (cfg().on and cfg().lootReminder ~= false and parent and UnitExists and UnitExists("target")) then
@@ -968,7 +994,8 @@ local function updateTargetBadge()
     end
     -- On a corpse, only keep the badge up if it still drops an unfinished quest item
     -- and hasn't already been looted by you.
-    if dead and (not hasDrop or (guid and lootedGUIDs[guid])) then
+    if dead and (not hasDrop or (guid and (lootedGUIDs[guid] or noLootGUIDs[guid]))
+        or (UnitIsTapDenied and safeBool(UnitIsTapDenied("target")) == true)) then
         if targetBadge then targetBadge:Hide() end
         return
     end
@@ -1007,123 +1034,19 @@ local function updateTargetBadge()
 end
 
 ---------------------------------------------------------------------------
--- Post-kill "Don't forget to loot!" reminder pill (bosses & dungeon drops)
+-- Post-kill "LOOT ...!" reminder (bosses & named single drops): one alert banner
 ---------------------------------------------------------------------------
-local lootFrame
-
-local function showScreenAlert(msg)
+local function showScreenAlert(msg, hold)
     if not (msg and FP.db and FP.db.screenAlert) then return end
     if FP.ScreenAlert then
-        FP.ScreenAlert(msg)
+        FP.ScreenAlert(msg, hold)
     elseif RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         RaidNotice_AddMessage(RaidWarningFrame, msg, ChatTypeInfo["RAID_WARNING"])
     end
 end
 
-local lootPreviewing = false
-local function ensureLootFrame()
-    if lootFrame then return lootFrame end
-    if not (CreateFrame and UIParent) then return nil end
-    lootFrame = CreateFrame("Button", "EZGGLootReminder", UIParent)
-    lootFrame:SetFrameStrata("DIALOG")
-    lootFrame:SetPoint("TOP", UIParent, "TOP", 0, -205)
-    lootFrame:SetSize(360, 38)
-    if lootFrame.SetClampedToScreen then lootFrame:SetClampedToScreen(true) end
-    if lootFrame.SetMovable then lootFrame:SetMovable(true) end
-    if lootFrame.EnableMouse then lootFrame:EnableMouse(true) end
-    if lootFrame.RegisterForDrag then lootFrame:RegisterForDrag("LeftButton") end
-    if lootFrame.RegisterForClicks then lootFrame:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-    if FP.Theme then
-        FP.Theme.Backdrop(lootFrame, FP.Theme.C.BG, FP.Theme.C.BORDER_MED, FP.Theme.C.GOLD)
-    else
-        local bg = lootFrame:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        if bg.SetColorTexture then bg:SetColorTexture(0.06, 0.06, 0.09, 0.92) end
-        local edge = lootFrame:CreateTexture(nil, "BORDER")
-        edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
-        if edge.SetColorTexture then edge:SetColorTexture(1, 0.82, 0.2, 0.9) end
-    end
-    lootFrame.text = lootFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    lootFrame.text:SetPoint("CENTER", 0, 0)
-    if lootFrame.SetScript then
-        lootFrame:SetScript("OnDragStart", function(self) self.dragging = true; if self.StartMoving then self:StartMoving() end end)
-        lootFrame:SetScript("OnDragStop", function(self)
-            if self.StopMovingOrSizing then self:StopMovingOrSizing() end
-            if FP.Layout then FP.Layout.SaveHUD("lootReminder", self) end
-        end)
-        lootFrame:SetScript("OnClick", function(self)
-            if self.dragging then self.dragging = nil; return end
-            lootReminders = {}
-            self:Hide()
-        end)
-    end
-    if FP.Layout then FP.Layout.ApplyHUD("lootReminder", lootFrame) end
-    lootFrame:Hide()
-    return lootFrame
-end
-
-local function updateLootReminderUI()
-    if lootPreviewing then
-        local f = ensureLootFrame()
-        if f then
-            f.text:SetText(string.format("|T%s:14|t |cffffd200LOOT Princess Theradras|r — Quest Item (0/1)\n|cff9d9d9dClick to dismiss  ·  clears automatically when looted|r", LOOT_ICON))
-            local w = f.text.GetStringWidth and (f.text:GetStringWidth() + 28) or 360
-            local h = f.text.GetStringHeight and (f.text:GetStringHeight() + 14) or 40
-            f:SetSize(math.max(260, w), math.max(36, h))
-            f:Show()
-        end
-        return
-    end
-    local t = now()
-    local active = {}
-    for k, r in pairs(lootReminders) do
-        if t - r.at > (r.ttl or LOOT_REMINDER_TTL) then
-            lootReminders[k] = nil
-        else
-            active[#active + 1] = r
-        end
-    end
-    if #active == 0 or not cfg().on then
-        if lootFrame then lootFrame:Hide() end
-        return
-    end
-    table.sort(active, function(a, b) return a.at > b.at end)
-
-    if not ensureLootFrame() then return end
-
-    local lines = {}
-    local limit = math.min(#active, 3)
-    for i = 1, limit do
-        local r = active[i]
-        local prog = r.progress and (" (" .. r.progress .. ")") or ""
-        lines[#lines + 1] = string.format("|T%s:14|t |cffffd200LOOT %s|r — %s%s", LOOT_ICON, r.mob, r.label, prog)
-    end
-    lines[#lines + 1] = "|cff9d9d9dClick to dismiss  ·  clears automatically when looted|r"
-    lootFrame.text:SetText(table.concat(lines, "\n"))
-    local w = lootFrame.text.GetStringWidth and (lootFrame.text:GetStringWidth() + 28) or 360
-    local h = lootFrame.text.GetStringHeight and (lootFrame.text:GetStringHeight() + 14) or (20 + limit * 18)
-    lootFrame:SetSize(math.max(260, w), math.max(36, h))
-    lootFrame:Show()
-
-    if C_Timer and C_Timer.After then
-        FP:Schedule("questmarks_loot_ttl", 10, updateLootReminderUI)
-    end
-end
-
-if FP.Layout then
-    FP.Layout.RegisterHUD({
-        key = "lootReminder",
-        label = "EZGG: Boss Loot Reminder",
-        defaultPoint = { "TOP", "TOP", 0, -205 },
-        getFrame = function() return ensureLootFrame() end,
-        preview = function() lootPreviewing = true; updateLootReminderUI() end,
-        endPreview = function() lootPreviewing = false; updateLootReminderUI() end,
-    })
-end
-
 function QM.ClearLootReminders()
-    lootReminders = {}
-    if lootFrame then lootFrame:Hide() end
+    if targetBadge then targetBadge:Hide() end
 end
 
 local engagedGUIDs = {}      -- [guid] = time when player/pet/group fought this mob (for loot reminders)
@@ -1141,6 +1064,8 @@ local function isOurSource(srcGUID, srcFlags)
     if petGUID and s == petGUID then return true end
     return false
 end
+
+local announceLootReminder
 
 local function onMobDied(guid, name, fromOurs, fromBoss)
     if not cfg().on then return end
@@ -1196,23 +1121,39 @@ local function onMobDied(guid, name, fromOurs, fromBoss)
 
     if guid then lootRemindedGUID[guid] = t; pruneOld(lootRemindedGUID, GUID_COOLDOWN) end
     local displayMob = mobName or bossHits[1].label or "Boss"
-    for _, h in ipairs(bossHits) do
-        local rkey = tostring(h.questID or 0) .. ":" .. tostring(h.label or "")
-        lootReminders[rkey] = {
-            guid = guid, mob = displayMob, title = h.title, label = h.label,
-            progress = h.progress, questID = h.questID,
-            at = t, ttl = (h.req == 1) and LOOT_REMINDER_TTL or 45,
-        }
+    if guid and corpseHasLootForYou(guid, true) == false then
+        -- Already known to be someone else's (tapped by another player): stay quiet.
+        noLootGUIDs[guid] = t; pruneOld(noLootGUIDs, GUID_COOLDOWN)
+        return
     end
-    updateLootReminderUI()
+    -- Wait for the corpse's loot to be assigned, then remind only if there's loot for you.
+    if guid and CanLootUnit then
+        FP:Schedule("questmarks_lootchk:" .. guid, LOOT_CHECK_DELAY, function()
+            if lootedGUIDs[guid] then return end
+            if corpseHasLootForYou(guid) == false then
+                noLootGUIDs[guid] = now(); pruneOld(noLootGUIDs, GUID_COOLDOWN)
+                updateTargetBadge()
+                return
+            end
+            announceLootReminder(guid, displayMob, bossHits)
+        end)
+        return
+    end
+    announceLootReminder(guid, displayMob, bossHits)
+end
+
+-- One reminder per kill: the alert banner, plus a chat line and a ding with quest alerts on.
+-- (There used to be a separate Loot Reminder box too, showing the same text twice.)
+function announceLootReminder(guid, displayMob, bossHits)
+    local t = now()
+    local first = bossHits[1]
+    local prog = first.progress and (" (" .. first.progress .. ")") or ""
+    showScreenAlert(string.format("|T%s:0|t LOOT %s! — %s%s", LOOT_ICON, displayMob, first.label, prog), LOOT_ALERT_HOLD)
     updateTargetBadge()
 
     if cfg().alert then
-        local first = bossHits[1]
-        local prog = first.progress and (" (" .. first.progress .. ")") or ""
         FP:Print(string.format("|cffffd200Don't forget to loot|r |T%s:0|t |cffffd200%s|r — %s%s",
             LOOT_ICON, displayMob, first.label, prog))
-        showScreenAlert(string.format("|T%s:0|t LOOT %s! — %s%s", LOOT_ICON, displayMob, first.label, prog))
         if t - lastLootDing >= LOOT_DING_COOLDOWN then
             lastLootDing = t
             playDing()
@@ -1237,9 +1178,7 @@ local function recordActiveLootSources()
     end
     if UnitExists and UnitExists("target") and UnitIsDeadOrGhost and safeBool(UnitIsDeadOrGhost("target")) then
         local tg = safeString(UnitGUID and UnitGUID("target"))
-        local tn = safeString(UnitName and UnitName("target"))
         if tg then activeLootGUIDs[tg] = true end
-        if tn then activeLootMob = tn:lower() end
     end
     -- Also capture soft-interact ground object GUID while looting a bush/crate/herb
     -- so closing loot never re-alerts on the fading object you just picked up.
@@ -1251,23 +1190,12 @@ local function onLootClosed()
     local t = now()
     lastLootClosedAt = t
     dirty = true
-    local changed = false
     for g in pairs(activeLootGUIDs) do
         lootedGUIDs[g] = t
         alertedGUID[g] = t
         pruneOld(lootedGUIDs, GUID_COOLDOWN)
     end
-    for rkey, r in pairs(lootReminders) do
-        local matchedGuid = r.guid and activeLootGUIDs[r.guid]
-        local matchedName = activeLootMob and r.mob and r.mob:lower() == activeLootMob
-        if matchedGuid or matchedName then
-            lootReminders[rkey] = nil
-            changed = true
-        end
-    end
     activeLootGUIDs = {}
-    activeLootMob = nil
-    if changed then updateLootReminderUI() end
     updateTargetBadge()
 end
 
@@ -1501,20 +1429,6 @@ local function checkProgress(silentSeed)
                             for pk in pairs(alertedPickup) do
                                 if pk:sub(1, #qPrefix) == qPrefix then
                                     alertedPickup[pk] = tAdv - (PICKUP_COOLDOWN - PICKUP_POST_LOOT_GRACE)
-                                end
-                            end
-                            -- Auto-clear any matching post-kill loot reminder once looted!
-                            local pName = parseMobName(o.text)
-                            local rkey = tostring(qid) .. ":" .. tostring(pName or o.text or info.title or "")
-                            if lootReminders[rkey] then
-                                lootReminders[rkey] = nil
-                                updateLootReminderUI()
-                            else
-                                for lk, lr in pairs(lootReminders) do
-                                    if lr.questID == qid then
-                                        lootReminders[lk] = nil
-                                        updateLootReminderUI()
-                                    end
                                 end
                             end
                         end

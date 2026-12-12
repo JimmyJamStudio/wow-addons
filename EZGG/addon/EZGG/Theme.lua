@@ -1017,6 +1017,34 @@ local function isCombatBlocked(frame)
     return frame and frame.IsProtected and frame:IsProtected() and true or false
 end
 
+-- Pop-ups that share the top-center column (the quest alert banner) sit under whatever is
+-- already showing there (the Waypoint Arrow) instead of drawing over it. A spec lists the
+-- HUDs it stacks under, nearest first, in stackBelow and names its frame in frameName. Only HUDs still at their default spot take part: once the
+-- player drags one somewhere, it stays exactly where they put it.
+local STACK_GAP = 4
+
+local function peekHUDFrame(key)
+    local spec = L.huds[key]
+    return spec and spec.frameName and _G[spec.frameName] or nil
+end
+
+local function isDefaultPlaced(key)
+    local saved = L.GetHUD(key)
+    if saved and saved.point then return false end
+    local spec = L.huds[key]
+    return not (spec and spec.legacyPoint and spec.legacyPoint())
+end
+
+local function stackAnchor(key)
+    local spec = L.huds[key]
+    if not (spec and spec.stackBelow) then return nil end
+    for _, above in ipairs(spec.stackBelow) do
+        local af = peekHUDFrame(above)
+        if af and af.IsShown and af:IsShown() and isDefaultPlaced(above) then return af end
+    end
+    return nil
+end
+
 function L.ApplyHUD(key, frame)
     if not frame then return end
     if isCombatBlocked(frame) then
@@ -1033,7 +1061,14 @@ function L.ApplyHUD(key, frame)
             frame:SetScale(scale)
         end
     end
-    local p = (saved and saved.point) or (spec and spec.legacyPoint and spec.legacyPoint()) or (spec and spec.defaultPoint)
+    local p = (saved and saved.point) or (spec and spec.legacyPoint and spec.legacyPoint())
+    local above = not p and stackAnchor(key)
+    if above then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOP", above, "BOTTOM", 0, -STACK_GAP)
+        return
+    end
+    p = p or (spec and spec.defaultPoint)
     if p then
         frame:ClearAllPoints()
         frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -1050,6 +1085,18 @@ function L.SaveHUD(key, frame)
     hdb[key].point = pt
     local spec = L.huds[key]
     if spec and spec.onSave then spec.onSave(pt, hdb[key].scale) end
+end
+
+-- Re-place the stacking pop-ups after something in their column shows or hides.
+function L.Restack()
+    for _, key in ipairs(L.order) do
+        local spec = L.huds[key]
+        if spec and spec.stackBelow and isDefaultPlaced(key) then
+            local f = peekHUDFrame(key)
+            local mv = L.movers[key]
+            if f and not (mv and mv._dragging) then L.ApplyHUD(key, f) end
+        end
+    end
 end
 
 function L.SetHUDScale(key, frame, scale)
@@ -1228,6 +1275,7 @@ local function ensureMover(key, spec, target)
             self:ClearAllPoints()
             self:SetAllPoints(t)
             self._updateLabel()
+            L.LayerMovers()
         end)
         mv:SetScript("OnEnter", function(self)
             T.SetBorderColor(self, { 1, 1, 1, 0.95 })
@@ -1249,6 +1297,28 @@ local function ensureMover(key, spec, target)
     mv:SetAllPoints(target)
     mv._updateLabel()
     return mv
+end
+
+-- Movers share one strata, so where two overlap the later one took every drag and the
+-- one underneath could not be grabbed. Put smaller movers above larger ones: a small
+-- mover can't cover a larger one completely, so each keeps an edge to grab.
+local MOVER_BASE_LEVEL = 60
+function L.LayerMovers()
+    local shown = {}
+    for key, mv in pairs(L.movers) do
+        if mv:IsShown() then
+            local t = mv._target
+            local sc = (t and t.GetScale and t:GetScale()) or 1
+            local w = (t and t.GetWidth and t:GetWidth()) or 0
+            local h = (t and t.GetHeight and t:GetHeight()) or 0
+            shown[#shown + 1] = { mv = mv, key = key, area = w * h * sc * sc }
+        end
+    end
+    table.sort(shown, function(a, b)
+        if a.area ~= b.area then return a.area > b.area end
+        return a.key < b.key
+    end)
+    for i, e in ipairs(shown) do e.mv:SetFrameLevel(MOVER_BASE_LEVEL + i) end
 end
 
 function L.SetEditMode(on, fromBlizzard)
@@ -1276,6 +1346,9 @@ function L.SetEditMode(on, fromBlizzard)
                 end
             end
         end
+        -- Previews only just appeared, so stack the pop-ups under them now.
+        L.Restack()
+        L.LayerMovers()
         if not fromBlizzard then
             ensureMoveBar():Show()
         end
@@ -1410,9 +1483,9 @@ local function updateAlertBanner()
     local nowT = GetTime()
     local alpha, expired = 0, false
     for _, it in ipairs(alertItems) do
-        local age = nowT - it.at
-        if age < ALERT_HOLD + ALERT_FADE then
-            local a = age <= ALERT_HOLD and 1 or math.max(0, 1 - (age - ALERT_HOLD) / ALERT_FADE)
+        local age, hold = nowT - it.at, it.hold
+        if age < hold + ALERT_FADE then
+            local a = age <= hold and 1 or math.max(0, 1 - (age - hold) / ALERT_FADE)
             if a > alpha then alpha = a end
         else
             expired = true
@@ -1421,7 +1494,7 @@ local function updateAlertBanner()
     if expired then
         local kept = {}
         for _, it in ipairs(alertItems) do
-            if nowT - it.at < ALERT_HOLD + ALERT_FADE then kept[#kept + 1] = it end
+            if nowT - it.at < it.hold + ALERT_FADE then kept[#kept + 1] = it end
         end
         alertItems = kept
         alertLayoutDirty = true
@@ -1477,6 +1550,8 @@ L.RegisterHUD({
     key = "alerts",
     label = "EZGG: Alert Banner",
     defaultPoint = { "TOP", "TOP", 0, -145 },
+    frameName = "EZGGAlertBanner",
+    stackBelow = { "waypoint" },
     getFrame = function() return ensureAlertBanner() end,
     preview = function()
         ensureAlertBanner()
@@ -1490,7 +1565,8 @@ L.RegisterHUD({
     end,
 })
 
-function FP.ScreenAlert(msg)
+-- hold: seconds the line stays fully visible before it fades (default ALERT_HOLD).
+function FP.ScreenAlert(msg, hold)
     if not msg or msg == "" then return end
     if FP.db and FP.db.alertStyle == "chat" then return end
     local f = ensureAlertBanner()
@@ -1501,7 +1577,7 @@ function FP.ScreenAlert(msg)
         return
     end
     applyAlertStyle()
-    alertItems[#alertItems + 1] = { text = msg, at = GetTime() }
+    alertItems[#alertItems + 1] = { text = msg, at = GetTime(), hold = tonumber(hold) or ALERT_HOLD }
     while #alertItems > 3 do table.remove(alertItems, 1) end
     alertLayoutDirty = true
     f:SetScript("OnUpdate", updateAlertBanner)

@@ -748,4 +748,128 @@ fails(setArgs and math.abs(setArgs[1] - (fakeNow - 3600)) < 0.01,
 _G.C_Timer = savedTimer
 _G.GetTime = origGetTime
 
+-- 13. Slot picker lists every consumable (potions first), even with a full bag of food.
+--     Bug: only the first 22 consumables A-Z were listed, so "Superior Healing Potion" was cut.
+itemMeta[3928] = { name = "Superior Healing Potion", classID = 0, subClassID = 0, icon = 134833 }
+itemMeta[9999] = { name = "Recipe: Ancient Snack", classID = 9, subClassID = 0, icon = 134939 }
+bagSlots = { { itemID = 3928, stackCount = 3, hyperlink = "|Hitem:3928:|h[Superior Healing Potion]|h" },
+             { itemID = 9999, stackCount = 1, hyperlink = "|Hitem:9999:|h[Recipe: Ancient Snack]|h" } }
+for i = 1, 30 do
+    local id = 30000 + i
+    itemMeta[id] = { name = string.format("Apple Pie %02d", i), classID = 0, subClassID = 5, icon = 133950 }
+    bagSlots[#bagSlots + 1] = { itemID = id, stackCount = 5, hyperlink = "|Hitem:" .. id .. ":|h[" .. itemMeta[id].name .. "]|h" }
+end
+local origGetSpell = GetItemSpell
+GetItemSpell = function(id)
+    if id == 9999 then return "Learn Recipe", 483 end -- recipes have "Use: Teaches you..."
+    return origGetSpell(id)
+end
+local captured
+local realPickList = UI.PickList
+UI.PickList = function(_, entries) captured = entries end
+UI._ShowPotionSlotPicker(_G.EZGGPotionBtn1, 1)
+UI.PickList = realPickList
+local potAt, firstFoodAt, lastFoodAt, recipeAt
+for i, e in ipairs(captured or {}) do
+    local t = e.text or ""
+    if t:find("Superior Healing Potion", 1, true) then potAt = i end
+    if t:find("Apple Pie", 1, true) then firstFoodAt = firstFoodAt or i; lastFoodAt = i end
+    if t:find("Recipe:", 1, true) then recipeAt = i end
+end
+fails(potAt and firstFoodAt and potAt < firstFoodAt, "Picker lists Superior Healing Potion ahead of 30 foods")
+fails(captured[lastFoodAt].text:find("Apple Pie 30", 1, true), "Picker lists all 30 foods (no 22-item cut-off)")
+fails(not recipeAt, "Recipes (Use: Teaches you...) stay out of the potion picker")
+GetItemSpell = origGetSpell
+
+-- 14. Long pick lists scroll instead of dropping rows past the 36th.
+local long = {}
+for i = 1, 60 do long[i] = { text = "Row " .. i, value = i } end
+UI.HidePickList()
+UI.PickList(_G.EZGGPotionBtn1, long, function() end)
+local pickFrame = _G.EZGGPickList
+local function visibleRows()
+    local out = {}
+    for _, b in ipairs(pickFrame.buttons) do
+        if b._shown then out[#out + 1] = b.text._text end
+    end
+    return out
+end
+local function hasRow(rows, txt)
+    for _, t in ipairs(rows) do if t == txt then return true end end
+    return false
+end
+local rows = visibleRows()
+fails(hasRow(rows, "Row 1") and not hasRow(rows, "Row 60"), "Long pick list starts at the top")
+fails(rows[#rows]:find("more", 1, true), "Long pick list shows a 'more below' row")
+for _ = 1, 20 do pickFrame._scripts.OnMouseWheel(pickFrame, -1) end
+rows = visibleRows()
+fails(hasRow(rows, "Row 60") and not hasRow(rows, "Row 1"), "Mouse wheel scrolls to the end of a long pick list")
+UI.HidePickList()
+
+-- 15. Drag & drop onto a Potion Bar slot: usable items go on the bar, others are refused.
+local cursor
+GetCursorInfo = function()
+    if cursor then return "item", cursor.id, cursor.link end
+end
+ClearCursor = function() cursor = nil end
+itemMeta[2589] = { name = "Linen Cloth", classID = 7, subClassID = 5, icon = 132889 }
+bagSlots[#bagSlots + 1] = { itemID = 2589, stackCount = 20, hyperlink = "|Hitem:2589:|h[Linen Cloth]|h" }
+local dropTime = 200
+_G.GetTime = function() return dropTime end
+FP.db.potionBar.useClick = "right"
+FP.db.potionBar.slots[2] = { kind = "auto", auto = "mana" }
+UI.UpdatePotionBar()
+local slot2 = _G.EZGGPotionBtn2
+cursor = { id = 3928, link = "|Hitem:3928:|h[Superior Healing Potion]|h" }
+slot2._scripts.OnReceiveDrag(slot2)
+fails(FP.db.potionBar.slots[2].kind == "item" and FP.db.potionBar.slots[2].id == 3928,
+    "Dropping Superior Healing Potion on slot 2 puts it there")
+fails(cursor == nil, "Dropped item goes back to the bag (cursor cleared)")
+fails(slot2:GetAttribute("item2") == "item:3928", "Dropped potion is usable from the slot right away")
+
+dropTime = 210
+cursor = { id = 2589, link = "|Hitem:2589:|h[Linen Cloth]|h" }
+slot2._scripts.OnReceiveDrag(slot2)
+fails(FP.db.potionBar.slots[2].id == 3928 and cursor == nil, "Linen Cloth (no Use effect) is refused and returned")
+dropTime = 220
+cursor = { id = 9999, link = "|Hitem:9999:|h[Recipe: Ancient Snack]|h" }
+slot2._scripts.OnReceiveDrag(slot2)
+fails(FP.db.potionBar.slots[2].id == 3928, "Recipes are refused on the Potion Bar")
+
+-- Click-to-place: clicking a slot while holding an item places it and does NOT use the slot's item.
+dropTime = 230
+cursor = { id = 13446, link = "|Hitem:13446:|h[Major Healing Potion]|h" }
+itemMeta[13446] = itemMeta[13446] or { name = "Major Healing Potion", classID = 0, subClassID = 1, icon = 134834 }
+slot2._scripts.PreClick(slot2, "RightButton")
+fails(slot2:GetAttribute("type2") == "", "Click with an item on the cursor blanks the slot's use action")
+slot2._scripts.PostClick(slot2, "RightButton")
+fails(FP.db.potionBar.slots[2].id == 13446 and cursor == nil, "Click with an item on the cursor places it in the slot")
+fails(slot2:GetAttribute("type2") == "item", "Slot's use action is restored after placing")
+
+-- Dropping on the '+' button fills the first free slot.
+dropTime = 240
+FP.db.potionBar.count = 8
+FP.db.potionBar.collapseExtra = true
+for s = 5, 8 do FP.db.potionBar.slots[s] = nil end
+UI.UpdatePotionBar()
+cursor = { id = 3928, link = "|Hitem:3928:|h[Superior Healing Potion]|h" }
+_G.EZGGPotionAddBtn._scripts.OnReceiveDrag(_G.EZGGPotionAddBtn)
+local filled
+for s = 1, 8 do
+    local sp = FP.db.potionBar.slots[s]
+    if sp and sp.kind == "item" and sp.id == 3928 then filled = s end
+end
+fails(filled and _G["EZGGPotionBtn" .. filled]:IsShown(), "Dropping on + fills a free slot and shows it")
+
+-- In combat nothing changes.
+dropTime = 250
+InCombatLockdown = function() return true end
+local before = FP.db.potionBar.slots[2].id
+cursor = { id = 3928, link = "|Hitem:3928:|h[Superior Healing Potion]|h" }
+slot2._scripts.OnReceiveDrag(slot2)
+fails(FP.db.potionBar.slots[2].id == before, "Drops are ignored in combat")
+InCombatLockdown = function() return false end
+cursor = nil
+_G.GetTime = origGetTime
+
 print("OK mount & counter & potions")

@@ -58,18 +58,78 @@ function UI.PickList(anchor, entries, onPick, opts)
         return
     end
     pick.anchor = anchor
+    pick.entries, pick.onPick, pick.offset, pick.minW = entries, onPick, 0, 0
+    if not pick._wheel then
+        pick._wheel = true
+        pick:EnableMouseWheel(true)
+        pick:SetScript("OnMouseWheel", function(self, delta)
+            UI._ScrollPickList(-(delta or 0) * 3)
+        end)
+    end
+    UI._RenderPickList()
+    pick:ClearAllPoints()
+    pick:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
+    pickOpenedAt = (GetTime and GetTime()) or 0
+    pick:Show()
+end
 
+-- Lists longer than PICK_MAX rows scroll (mouse wheel, or click the "more" rows) instead
+-- of silently dropping everything past the last row.
+function UI._ScrollPickList(step)
+    if not (pick and pick.entries) then return end
+    if #pick.entries <= PICK_MAX then return end
+    -- Two rows of a scrolling list are the "more above / below" rows.
+    local maxOff = #pick.entries - (PICK_MAX - 2)
+    local off = math.max(0, math.min(maxOff, (pick.offset or 0) + (step or 0)))
+    if off == pick.offset then return end
+    pick.offset = off
+    UI._RenderPickList()
+end
+
+function UI._RenderPickList()
+    local entries, onPick = pick.entries, pick.onPick
     for _, b in ipairs(pick.buttons) do b:Hide() end
     for _, d in ipairs(pick.dividers) do d:Hide() end
     for _, h in ipairs(pick.headers) do h:Hide() end
 
-    local n = math.min(#entries, PICK_MAX)
+    local total = #entries
+    local scrolls = total > PICK_MAX
+    local first, last = 1, total
+    if scrolls then
+        -- Two of the PICK_MAX rows become "more above / below" rows.
+        local rows = PICK_MAX - 2
+        pick.offset = math.max(0, math.min(pick.offset or 0, total - rows))
+        first = pick.offset + 1
+        last = math.min(total, pick.offset + rows)
+    end
+    local shown = {}
+    if scrolls then
+        local above = first - 1
+        shown[#shown + 1] = {
+            text = above > 0 and string.format("|cff8a909e^ %d more (scroll up)|r", above)
+                or "|cff586070(top of list)|r",
+            keepOpen = true, disabled = above == 0, value = -(PICK_MAX - 4),
+            _scroll = true,
+        }
+    end
+    for i = first, last do shown[#shown + 1] = entries[i] end
+    if scrolls then
+        local below = total - last
+        shown[#shown + 1] = {
+            text = below > 0 and string.format("|cff8a909ev %d more (scroll down)|r", below)
+                or "|cff586070(end of list)|r",
+            keepOpen = true, disabled = below == 0, value = PICK_MAX - 4,
+            _scroll = true,
+        }
+    end
+
+    local n = #shown
     local y = -6
     local maxW = 192
     local bi, di, hi = 0, 0, 0
 
     for i = 1, n do
-        local e = entries[i]
+        local e = shown[i]
         if e.divider then
             di = di + 1
             local line = pick.dividers[di]
@@ -128,6 +188,10 @@ function UI.PickList(anchor, entries, onPick, opts)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", 4, y)
             b:SetScript("OnClick", function()
+                if e._scroll then
+                    if not e.disabled then UI._ScrollPickList(e.value) end
+                    return
+                end
                 if not e.keepOpen then pick:Hide() end
                 if not e.disabled then onPick(e.value) end
             end)
@@ -147,7 +211,9 @@ function UI.PickList(anchor, entries, onPick, opts)
         end
     end
 
-    local width = math.min(math.max(maxW, 204), 310)
+    -- Never shrink while scrolling, so the list doesn't jump sideways under the mouse.
+    local width = math.max(math.min(math.max(maxW, 204), 310), pick.minW or 0)
+    pick.minW = width
     for i = 1, bi do
         pick.buttons[i]:SetWidth(width - 8)
         pick.buttons[i].text:SetWidth(width - 24)
@@ -156,10 +222,6 @@ function UI.PickList(anchor, entries, onPick, opts)
         pick.headers[i]:SetWidth(width - 24)
     end
     pick:SetSize(width, -y + 6)
-    pick:ClearAllPoints()
-    pick:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
-    pickOpenedAt = (GetTime and GetTime()) or 0
-    pick:Show()
 end
 
 -- Text for an item: icon + name, greyed with its level when you're too low.
@@ -1886,8 +1948,9 @@ local function bagConsumables()
                         equipLoc, icon, classID, subClassID = el, ic, cid, scid
                     end
                     local link = info.hyperlink
-                    local hasUse = itemHasUseEffect(id, link, nil, bag, slot)
-                    -- Include Consumables (classID 0) and any item with a Use effect
+                    -- Include Consumables (classID 0) and any item with a Use effect, but not
+                    -- recipes (classID 9): their "Use: Teaches you..." line is no potion.
+                    local hasUse = classID ~= 9 and itemHasUseEffect(id, link, nil, bag, slot)
                     if classID == 0 or hasUse then
                         local gName, gIlvl
                         if getInfo then
@@ -2316,6 +2379,85 @@ local function onPotionSpellCast(_, unit, _, spellID)
     end
 end
 
+-- Sort key for the picker's consumable list. Classic files many potions under the
+-- generic "Consumable" subclass, so the name is checked as well.
+local function consumableRank(it)
+    local low = (it.name or ""):lower()
+    local sub = (it.classID == 0) and it.subClassID or nil
+    if sub == 1 or low:find("potion", 1, true) or low:find("healthstone", 1, true)
+        or low:find("draught", 1, true) or low:find(" rune", 1, true) then
+        return 1
+    end
+    if sub == 2 or sub == 3 or low:find("elixir", 1, true) or low:find("flask", 1, true) then return 2 end
+    if sub == 7 or low:find("bandage", 1, true) then return 3 end
+    if sub == 5 then return 4 end
+    if it.classID == 0 then return 5 end
+    return 6
+end
+
+---------------------------------------------------------------------------
+-- Drag & drop: drop an item from your bags (or character sheet) on a slot to put it
+-- there. Only items you can actually use are taken: consumables and anything with a
+-- Use: effect. The item itself goes straight back where it came from.
+---------------------------------------------------------------------------
+local function cursorItem()
+    if not GetCursorInfo then return nil end
+    local ok, kind, id, link = pcall(GetCursorInfo)
+    if ok and kind == "item" and type(id) == "number" and not isSecret(id) then
+        return id, (type(link) == "string" and not isSecret(link)) and link or nil
+    end
+    return nil
+end
+
+local function usableOnPotionBar(id, link)
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local classID = getInstant and select(6, getInstant(id))
+    if classID == 9 then return false end -- recipes: "Use: Teaches you..." isn't a bar item
+    if classID == 0 then return true end
+    local bag, slot = findItemInBags(id)
+    local invSlot = (not bag) and equippedSlotForItem(id) or nil
+    return itemHasUseEffect(id, link, invSlot, bag, slot) and true or false
+end
+
+local lastPotionDropAt = -10
+
+-- Puts the item on the cursor into potion slot slotIdx (or the first free extra slot
+-- when slotIdx is "add"). Returns true when there was an item to handle.
+local function dropCursorOnPotionSlot(slotIdx)
+    local id, link = cursorItem()
+    if not id then return false end
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Drop items on the Quick Potion Bar right after combat.")
+        return true
+    end
+    lastPotionDropAt = (GetTime and GetTime()) or 0
+    local name = (link and link:match("%[(.-)%]"))
+        or (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("item " .. id)
+    local ok = usableOnPotionBar(id, link)
+    if ClearCursor then pcall(ClearCursor) end -- the item returns to its bag slot
+    if not ok then
+        FP:Print("|cffffffff" .. name .. "|r has no Use effect, so it can't go on the Quick Potion Bar.")
+        return true
+    end
+    local cfg = potDB()
+    if slotIdx == "add" then
+        local cap = (cfg.count == 2 or cfg.count == 4 or cfg.count == 6 or cfg.count == 8) and cfg.count or 8
+        slotIdx = nil
+        for s = 1, cap do
+            if not cfg.slots[s] then slotIdx = s; break end
+        end
+        if not slotIdx then
+            FP:Print("The Quick Potion Bar is full: drop the item on a slot to replace it.")
+            return true
+        end
+    end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local icon = getInstant and select(5, getInstant(id))
+    cfg.slots[slotIdx] = { kind = "item", id = id, name = name, icon = icon }
+    UI.UpdatePotionBar()
+    return true
+end
+
 local potionBar
 local potBtns = {}
 local potCDTimer, potCDTimerAt
@@ -2406,26 +2548,32 @@ local function showPotionSlotPicker(anchor, slotIdx)
         entries[#entries + 1] = { divider = true }
     end
     entries[#entries + 1] = { header = "CONSUMABLES IN BAGS" }
-    local shown = 0
+    -- Potions first, then elixirs/flasks, bandages, food, everything else (A-Z within
+    -- each group), so the items people actually put here are at the top of the list.
+    local others = {}
     for _, it in ipairs(list) do
-        if not eqSeen[it.id] then
-            shown = shown + 1
-            if shown <= 22 then
-                local active = cur and cur.kind == "item" and cur.id == it.id
-                local mark = active and "|cff33f29e* |r" or "  "
-                local ic = it.icon and ("|T" .. it.icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
-                local buff = FP.Crafting and FP.Crafting.ItemSummary and FP.Crafting.ItemSummary(it.id)
-                local buffTxt = buff and (" |cff4de6c8(" .. buff .. ")|r") or ""
-                entries[#entries + 1] = {
-                    id = it.id,
-                    text = string.format("%s%s%s |cff8a909ex%d|r%s", mark, ic, it.name, it.count, buffTxt),
-                    value = function()
-                        cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
-                        UI.UpdatePotionBar()
-                    end,
-                }
-            end
-        end
+        if not eqSeen[it.id] then others[#others + 1] = it end
+    end
+    table.sort(others, function(a, b)
+        local ra, rb = consumableRank(a), consumableRank(b)
+        if ra ~= rb then return ra < rb end
+        return (a.name or "") < (b.name or "")
+    end)
+    local shown = #others
+    for _, it in ipairs(others) do
+        local active = cur and cur.kind == "item" and cur.id == it.id
+        local mark = active and "|cff33f29e* |r" or "  "
+        local ic = it.icon and ("|T" .. it.icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+        local buff = FP.Crafting and FP.Crafting.ItemSummary and FP.Crafting.ItemSummary(it.id)
+        local buffTxt = buff and (" |cff4de6c8(" .. buff .. ")|r") or ""
+        entries[#entries + 1] = {
+            id = it.id,
+            text = string.format("%s%s%s |cff8a909ex%d|r%s", mark, ic, it.name, it.count, buffTxt),
+            value = function()
+                cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
+                UI.UpdatePotionBar()
+            end,
+        }
     end
     if shown == 0 and #eqList == 0 then
         entries[#entries + 1] = { text = "|cff808080No usable potions, gadgets, or on-use gear found.|r", disabled = true }
@@ -2650,6 +2798,7 @@ local function buildPotionBar()
             GameTooltip:AddDoubleLine("|cffffd240Right-Click|r", "Drink / Use (bag style, works in combat!)", 1, 0.82, 0.25, 0.92, 0.95, 0.98)
             GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "Pick item, Auto-Best, slots or layout", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         end
+        GameTooltip:AddDoubleLine("|cffffd240Drop item on slot|r", "Put it on the bar", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "Move bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:AddDoubleLine("|cffffd240Ctrl + Wheel|r", "Resize bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:Show()
@@ -2710,8 +2859,18 @@ local function buildPotionBar()
             end
         end)
         b:SetScript("OnMouseWheel", onWheel)
+        b:SetScript("OnReceiveDrag", function() dropCursorOnPotionSlot(slotIdx) end)
         b:SetScript("PreClick", function(self, btn)
             self._wasReadyToUse = false
+            -- Clicking with an item on the cursor (or right after one was dropped here)
+            -- places it in this slot: blank this click's secure action so nothing is used.
+            local recentDrop = ((GetTime and GetTime()) or 0) - lastPotionDropAt < 0.3
+            if (cursorItem() or recentDrop) and not (InCombatLockdown and InCombatLockdown()) then
+                self._dropClick = true
+                self:SetAttribute("type1", "")
+                self:SetAttribute("type2", "")
+                return
+            end
             if not self._itemID then return end
             if IsAltKeyDown and IsAltKeyDown() then return end
             local cfg = potDB()
@@ -2729,6 +2888,12 @@ local function buildPotionBar()
             end
         end)
         b:SetScript("PostClick", function(self, btn)
+            if self._dropClick then
+                self._dropClick = nil
+                dropCursorOnPotionSlot(slotIdx)
+                UI.UpdatePotionBar() -- restores this slot's click actions
+                return
+            end
             local cfg = potDB()
             -- Alt+Click directly swaps back the remembered real gear piece at any time!
             if IsAltKeyDown and IsAltKeyDown() and self._eqSlot and cfg.swapBack and cfg.swapBack[self._eqSlot] then
@@ -2825,7 +2990,7 @@ local function buildPotionBar()
                 GameTooltip:AddLine("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize", 0.58, 0.64, 0.72)
             else
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx .. " (Empty)", 0.2, 0.95, 0.62)
-                GameTooltip:AddLine("Click to pick any potion, elixir, bandage, or buff food from your bags (or set Auto-Best).", 0.85, 0.88, 0.94, true)
+                GameTooltip:AddLine("Click to pick any potion, elixir, bandage, or buff food from your bags (or set Auto-Best), or drag one from your bags onto this slot.", 0.85, 0.88, 0.94, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(useHint, 0.72, 0.78, 0.86)
                 GameTooltip:AddLine("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize", 0.58, 0.64, 0.72)
@@ -2849,7 +3014,9 @@ local function buildPotionBar()
     addHl:SetAllPoints()
     addHl:SetColorTexture(0.20, 0.95, 0.62, 0.18)
     addBtn:SetScript("OnMouseWheel", onWheel)
+    addBtn:SetScript("OnReceiveDrag", function() dropCursorOnPotionSlot("add") end)
     addBtn:SetScript("OnClick", function(self)
+        if dropCursorOnPotionSlot("add") then return end
         if InCombatLockdown and InCombatLockdown() then
             FP:Print("Add Quick Potion slots right after combat.")
             return
@@ -3085,6 +3252,8 @@ UI._OnPotionEquipmentChanged = onPotionEquipmentChanged
 UI._OnPotionSpellCast = onPotionSpellCast
 UI._RestoreGadgetSlot = restoreGadgetSlot
 UI._UpdatePotionCooldowns = updatePotionCooldowns
+UI._ShowPotionSlotPicker = showPotionSlotPicker
+UI._DropCursorOnPotionSlot = dropCursorOnPotionSlot
 
 if FP.Layout then
     FP.Layout.RegisterHUD({
@@ -3614,7 +3783,7 @@ local function buildOptions()
 
     options.secHUD = makeSectionHeader(body, "HUD, TRACKER & STYLE")
     local hudRow = CreateFrame("Frame", nil, body)
-    hudRow:SetSize(616, 122)
+    hudRow:SetSize(616, 144)
     local function trDB()
         db.tracker = db.tracker or {}
         return db.tracker
@@ -3772,7 +3941,7 @@ local function buildOptions()
         end, { small = true })
     hudRow.zoneCB:SetPoint("TOPLEFT", 2, -54)
     addTip(hudRow.zoneCB, "Active quests by zone",
-        "Displays all active Quest Log quests inside the EZGG Tracker, automatically floating your current zone to the top and de-duping tracked dungeon/attunement quests.")
+        "Displays all active Quest Log quests inside the EZGG Tracker, automatically floating your current zone to the top.")
     hudRow.autoColCB = T.Checkbox(hudRow, "Auto-collapse other zones",
         function() return trDB().autoCollapseZones ~= false end,
         function(v)
@@ -3813,6 +3982,16 @@ local function buildOptions()
     hudRow.hideExtCB:SetPoint("TOPLEFT", 2, -98)
     addTip(hudRow.hideExtCB, "Hide Blizzard & Questie trackers",
         "Suppresses Blizzard's default Objective Tracker and Questie's quest list so only EZGG's tracker appears on screen. All Questie map & minimap pins stay untouched.")
+
+    hudRow.alsoZoneCB = T.Checkbox(hudRow, "Also list tracked dungeon & attunement quests under their zone",
+        function() return trDB().showTrackedInZones ~= false end,
+        function(v)
+            trDB().showTrackedInZones = v
+            if FP.Goals then FP.Goals.Update() end
+        end, { small = true })
+    hudRow.alsoZoneCB:SetPoint("TOPLEFT", 2, -120)
+    addTip(hudRow.alsoZoneCB, "Dungeon quests in zone list too",
+        "On: quests from dungeons and attunements you track show in their dungeon / attunement section AND under their zone, tagged like [Scholomance], so every quest is easy to find. Off: only in their section, for a shorter tracker.")
     options.hudRow = hudRow
 
     options.secMount = makeSectionHeader(body, "MOUNT / DISMOUNT BUTTON")
@@ -4278,7 +4457,8 @@ local function updateOptions()
         if options.hudRow.destCB then options.hudRow.destCB.refresh() end
         if options.hudRow.syncCB then options.hudRow.syncCB.refresh() end
         options.hudRow.hideExtCB.refresh()
-        y = y - 130
+        if options.hudRow.alsoZoneCB then options.hudRow.alsoZoneCB.refresh() end
+        y = y - 152
 
     elseif optionsTab == "restock" then
         for _, h in ipairs(options.colHeaders or {}) do h:Show() end
@@ -4542,6 +4722,9 @@ local function registerBlizzOptions()
         { "Auto-collapse other zones",
           function() return trDB().autoCollapseZones ~= false end,
           function(v) trDB().autoCollapseZones = v; if FP.Goals then FP.Goals.Update() end end },
+        { "Dungeon quests in zone list too",
+          function() return trDB().showTrackedInZones ~= false end,
+          function(v) trDB().showTrackedInZones = v; if FP.Goals then FP.Goals.Update() end end },
         { "Hide Blizzard & Questie trackers",
           function() return trDB().hideBlizzTracker and true or false end,
           function(v) trDB().hideBlizzTracker = v; if FP.Goals and FP.Goals.ApplyExternalTrackerHide then FP.Goals.ApplyExternalTrackerHide() end end },

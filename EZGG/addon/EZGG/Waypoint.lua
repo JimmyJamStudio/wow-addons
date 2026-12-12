@@ -570,6 +570,12 @@ local function ensureHUD()
     hud = f
     if FP.Layout and FP.Layout.ApplyHUD then FP.Layout.ApplyHUD("waypoint", f) end
     f:Hide()
+    -- Quest alerts stack under the arrow while it's up, so they never pop up on top of it;
+    -- let them move back when it appears or goes away.
+    if f.HookScript and FP.Layout and FP.Layout.Restack then
+        f:HookScript("OnShow", function() FP.Layout.Restack() end)
+        f:HookScript("OnHide", function() FP.Layout.Restack() end)
+    end
     return f
 end
 
@@ -919,6 +925,7 @@ if FP.Layout and FP.Layout.RegisterHUD then
         key = "waypoint",
         label = "EZGG Waypoint Arrow",
         defaultPoint = { "TOP", "TOP", 0, -155 },
+        frameName = "EZGGWaypointArrow",
         getFrame = function() return ensureHUD() end,
         preview = function()
             hudPreviewing = true
