@@ -329,7 +329,7 @@ end
 local function buildWindow()
     if win then return win end
     local T = FP.Theme
-    win = T.Window("EZGGMarketFrame", WIN_W, WIN_H, "Market Analytics & Stock Charts")
+    win = T.Window("EZGGMarketFrame", WIN_W, WIN_H, "Market Analytics")
     if T.AttachHub then T.AttachHub(win, "market") end
 
     -- Header action buttons
@@ -384,8 +384,13 @@ local function buildWindow()
     win.goldBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     win.statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    -- Between the title and the buttons: it gives way (cut short) rather than run into the title.
     win.statusText:SetPoint("RIGHT", win.goldBtn, "LEFT", -10, 0)
-    win.statusText:SetWidth(170)
+    if win.title then
+        win.statusText:SetPoint("LEFT", win.title, "RIGHT", 12, 0)
+    else
+        win.statusText:SetWidth(170)
+    end
     win.statusText:SetJustifyH("RIGHT")
     win.statusText:SetWordWrap(false)
 

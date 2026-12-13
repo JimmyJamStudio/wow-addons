@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-13
+
+### Fixed
+- **Market Window Status Text Running Into the Title (`MarketUI.lua`):** With the new *Gold* and *Craft profits* buttons, "7509 items · Last scan: 3h ago" overlapped the window title. The title is now *Market Analytics*, and the status text sits between the title and the buttons, cut short rather than overlapping if space runs out.
+
 ## [0.3.14] - 2026-12-13
 
 ### Fixed
