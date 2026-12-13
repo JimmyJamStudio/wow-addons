@@ -3325,7 +3325,7 @@ end
 -- "objectives" (in the log, work left) or "turnin" (in the log and complete).
 local T05_BADGE = {
     pickup     = "|cffffd240! Pick up:|r ",
-    objectives = "|cffffd240● T0.5 Quest:|r ",
+    objectives = "|cffffd240T0.5 Quest:|r ",
     turnin     = "|cff33f29e? Turn in:|r ",
 }
 local T05_DEST_PREFIX = {

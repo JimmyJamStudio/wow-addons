@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-13
+
+### Fixed
+- **Empty Boxes Instead of Symbols (`Theme.lua`, `CraftUI.lua`, `Secrets.lua`, `Undermine.lua`, `Dungeons.lua`, `Goals.lua`):** The game's fonts have no ▸ ▾ ● ✓ ★ ≡, so they showed as empty boxes: the expand/collapse arrows on the Crafting window's sections, the ticks and dots in the Secrets window and the Undermine Reals tracker, the pinned star, and "≡ menu" in tracker tooltips. They are now built-in game icons (plus/minus buttons, the ready-check tick, a yellow dot, the star raid marker), or plain words for the tracker menu. A new check in `tools/test-tooltips.lua` fails the build if any text uses a character the game's font can't draw.
+
 ## [0.3.15] - 2026-12-13
 
 ### Fixed

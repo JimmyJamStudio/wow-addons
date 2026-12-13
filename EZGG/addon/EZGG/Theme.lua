@@ -198,6 +198,14 @@ end
 --   * "How to use" lines ("Left-click: open  ·  Right-click: menu"): the key in gold, what it
 --     does in near-white, so you can scan what each click does at a glance.
 ---------------------------------------------------------------------------
+-- Small symbols as built-in game icons. The game's fonts have no ▸ ▾ ● ✓ ★ ≡ (they show as
+-- empty boxes), so text never uses those characters (test-tooltips.lua checks).
+T.ICON_EXPAND   = "|TInterface\\Buttons\\UI-PlusButton-Up:12:12:0:0|t"     -- collapsed section: click to open
+T.ICON_COLLAPSE = "|TInterface\\Buttons\\UI-MinusButton-Up:12:12:0:0|t"    -- open section: click to close
+T.ICON_CHECK    = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12:0:0|t"   -- done / affordable
+T.ICON_DOT      = "|TInterface\\COMMON\\Indicator-Yellow:12:12:0:0|t"      -- active / to do
+T.ICON_STAR     = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:12:12:0:0|t" -- pinned
+
 T.TIP_NOTE = { 0.82, 0.86, 0.92 }
 local TIP_KEY, TIP_ACT, TIP_SEP = "|cffffd24a", "|cffeef1f5", "  |cffaab3c1·|r  "
 

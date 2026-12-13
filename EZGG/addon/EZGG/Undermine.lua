@@ -11,6 +11,12 @@
 -- (level 60) sends you to a rotating set of dungeons for three items.
 local _, FP = ...
 local U = {}
+
+-- A small built-in icon from the theme ("ICON_CHECK", "ICON_DOT"), or nothing without one.
+local function themeIcon(name)
+    local T = FP.Theme
+    return (T and T[name]) or ""
+end
 FP.Undermine = U
 
 local REALS_ITEM_ID   = 226404
@@ -404,7 +410,7 @@ function U.TrackerLines()
         for _, g in ipairs(today) do if g.inst == inst then here = g end end
         if here then
             local parts = {}
-            for _, b in ipairs(here.bosses) do parts[#parts + 1] = "|cff33f29e✓|r " .. b.boss end
+            for _, b in ipairs(here.bosses) do parts[#parts + 1] = themeIcon("ICON_CHECK") .. " " .. b.boss end
             add(string.format("  |cffc8d0dc%s today:|r %s", inst, table.concat(parts, "  ")), { rail = "ready",
                 tip = inst, tipBody = "Bosses here that already paid you Reals today. Any other boss here still pays." })
         else
@@ -424,19 +430,19 @@ function U.TrackerLines()
 
     local wk = U.WeeklyState()
     if wk.status == "available" then
-        add("  |cffffd240●|r Weekly: |cffffffffIn Demand|r from Pix Xizzix", { rail = "active",
+        add("  " .. themeIcon("ICON_DOT") .. " Weekly: |cffffffffIn Demand|r from Pix Xizzix", { rail = "active",
             sub = string.format("%s (%.1f, %.1f) · level 60 · 3 dungeon items for an Undermine Satchel", P.town, P.x, P.y),
             click = function() U.Waypoint() end, tip = "Weekly: In Demand",
             tipBody = "Pix Xizzix gives one In Demand quest a week (it changes which dungeons each week). "
                 .. "Unfinished quest items are lost at the weekly reset.\nClick for a map arrow to Pix." })
     elseif wk.status == "active" then
-        add(string.format("  |cffffd240●|r Weekly: |cffffffff%s|r %s", wk.title,
+        add(string.format("  %s Weekly: |cffffffff%s|r %s", themeIcon("ICON_DOT"), wk.title,
             wk.ready and "|cff33f29e(ready to turn in)|r" or "|cff8a909e(in your quest log)|r"),
             { rail = wk.ready and "ready" or "active", questID = wk.questID,
               click = function() U.Waypoint() end, tip = wk.title,
               tipBody = "Turn it in to Pix Xizzix in Booty Bay before the weekly reset. Click for a map arrow." })
     elseif wk.status == "done" then
-        add(string.format("  |cff33f29e✓|r |cff8a909eWeekly In Demand done · next in %s|r", U.FormatDuration(wk.resetIn)),
+        add(string.format("  %s |cffc4c9d2Weekly In Demand done · next in %s|r", themeIcon("ICON_CHECK"), U.FormatDuration(wk.resetIn)),
             { rail = "done", tip = "Weekly: In Demand", tipBody = "Done for this week." })
     end
     return lines, keys, meta
@@ -589,7 +595,7 @@ function U.UpdateWindow()
             r.icon:SetTexture(tex)
             r.name:SetText(qualityHex(quality) .. name .. "|r")
             if qty >= price then
-                r.cost:SetText(string.format("|cff33f29e✓ %d|r", price))
+                r.cost:SetText(string.format("%s |cff33f29e%d|r", themeIcon("ICON_CHECK"), price))
             else
                 r.cost:SetText(string.format("|cffc8d0dc%d|r |cff6e7888(%d more)|r", price, price - qty))
             end

@@ -244,7 +244,7 @@ do
     fails(trinket and trinket.name:GetText():find("Adaptive Combat Assistant", 1, true), "item name from the game")
     fails(trinket.cost:GetText():find("45 more", 1, true), "125-Real trinket with 80 Reals: 45 more, got " .. trinket.cost:GetText())
     fails(cloak and cloak.name:GetText():find("Arcanoweave Cloak", 1, true), "uncached item shows its built-in name")
-    fails(cloak.cost:GetText():find("✓ 75", 1, true), "75-Real cloak is affordable with 80")
+    fails(cloak.cost:GetText():find("ReadyCheck-Ready", 1, true) and cloak.cost:GetText():find("75", 1, true), "75-Real cloak is affordable with 80 (tick icon)")
     trinket._scripts.OnClick(trinket)
     fails(linked and linked:find("272437", 1, true), "Shift-click links the item in chat")
     fails(#U._WindowRows() == 36, "one row per item")

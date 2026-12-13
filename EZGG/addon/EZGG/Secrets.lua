@@ -756,7 +756,7 @@ function S.TrackerLines()
 
             if st.done then
                 local r = #lines + 1
-                lines[r] = "  |cff33f29e✓ Complete|r — " .. (sec.rewardName or sec.title)
+                lines[r] = "  " .. T.ICON_CHECK .. " |cff33f29eComplete|r — " .. (sec.rewardName or sec.title)
                 meta[r]  = {
                     rail  = "ready",
                     click = function() S.Show(sec.key) end,
@@ -767,7 +767,7 @@ function S.TrackerLines()
                 local step = sec.steps[st.nextIdx]
                 local ss   = st.steps[st.nextIdx]
                 local r = #lines + 1
-                local prefix = ss.active and "|cffffd240●|r " or "|cffc084fc▸|r "
+                local prefix = ss.active and (T.ICON_DOT .. " ") or "|cffc084fc»|r "
                 local countTxt = (step.itemCount and step.itemCount > 1)
                     and string.format(" (%d/%d)", ss.bagHave or 0, step.itemCount) or ""
                 lines[r] = string.format("  %s%d. %s%s", prefix, st.nextIdx, step.title, countTxt)
@@ -1033,6 +1033,7 @@ end
 
 function S.Update()
     if not (win and win:IsShown()) then return end
+    local T = FP.Theme
 
     for _, fb in ipairs(win.filterBtns or {}) do
         fb:SetActive(fb._fkey == activeFilter)
@@ -1064,7 +1065,7 @@ function S.Update()
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 2, sy)
         row.icon:SetTexture(sec.icon or ICON_SECRET)
-        local pinMark = S.IsTracked(sec.key) and "|cff33f29e★ |r" or ""
+        local pinMark = S.IsTracked(sec.key) and (T.ICON_STAR .. " ") or ""
         row.title:SetText(pinMark .. sec.title)
 
         local tags = {}
@@ -1152,7 +1153,7 @@ function S.Update()
     win.stepScroll:SetPoint("BOTTOMRIGHT", -24, 10)
 
     local tracked = S.IsTracked(sec.key)
-    hdr.pinBtn:SetText(tracked and "Pinned ★" or "Pin to Tracker")
+    hdr.pinBtn:SetText(tracked and ("Pinned " .. T.ICON_STAR) or "Pin to Tracker")
     hdr.pinBtn:SetActive(tracked)
     hdr.doneBtn:SetText(st.done and "Reset Checks" or "Mark Done")
 
@@ -1170,11 +1171,11 @@ function S.Update()
 
         if ss.done then
             card.chkBg:SetColorTexture(0.11, 0.34, 0.24, 0.95)
-            card.chkFs:SetText("|cff33f29e✓|r")
+            card.chkFs:SetText(T.ICON_CHECK)
             card.title:SetText(string.format("|cff6f7c8e%d. %s|r", i, step.title))
         elseif ss.active then
             card.chkBg:SetColorTexture(0.34, 0.26, 0.08, 0.95)
-            card.chkFs:SetText("|cffffd240●|r")
+            card.chkFs:SetText(T.ICON_DOT)
             card.title:SetText(string.format("|cffffd240%d. %s|r  |cff9aa4b4(in log)|r", i, step.title))
         else
             card.chkBg:SetColorTexture(0.14, 0.17, 0.23, 0.95)

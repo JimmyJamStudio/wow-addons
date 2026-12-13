@@ -2735,9 +2735,9 @@ local function buildZoneQuestRows(showQItems)
             string.format("%d active quest%s (%d ready to turn in).", total, total == 1 and "" or "s", g.ready),
         }
         if byDestSort then
-            tipLines[#tipLines + 1] = "|cff4de6c8Grouped by destination zone:|r shows quests whose current step or turn-in is in " .. g.name .. " (toggle in ≡ menu -> Quests)."
+            tipLines[#tipLines + 1] = "|cff4de6c8Grouped by destination zone:|r shows quests whose current step or turn-in is in " .. g.name .. " (toggle it in the tracker menu, the three-line button: Quests)."
         else
-            tipLines[#tipLines + 1] = "|cff9aa4b4Grouped by Quest Log zone.|r Enable 'Group by destination zone' in ≡ menu -> Quests to group by where your next step is."
+            tipLines[#tipLines + 1] = "|cff9aa4b4Grouped by Quest Log zone.|r Turn on 'Group by destination zone' in the tracker menu (the three-line button: Quests) to group by where your next step is."
         end
         if g.xpTotal > 0 then
             local pct = maxXP > 0 and string.format(" (%.0f%% of lvl)", (g.xpTotal / maxXP) * 100) or ""
@@ -2835,7 +2835,7 @@ local function buildZoneQuestRows(showQItems)
             if q.promoted then
                 local whyHere = q.isComplete and "your turn-in NPC is in " or "your current objective is in "
                 tipBodyParts[#tipBodyParts + 1] = "|cff6bb0ffOrigin:|r " .. q.logZone .. " (Quest Log)"
-                tipBodyParts[#tipBodyParts + 1] = "|cff33f29eShown under " .. g.name .. "|r because " .. whyHere .. g.name .. " (toggle in ≡ menu -> Group by destination zone)."
+                tipBodyParts[#tipBodyParts + 1] = "|cff33f29eShown under " .. g.name .. "|r because " .. whyHere .. g.name .. " (toggle it in the tracker menu, the three-line button: Group by destination zone)."
             end
             if q.xp > 0 then
                 tipBodyParts[#tipBodyParts + 1] = "Reward XP: |cffb48eff" .. formatNum(q.xp) .. " XP|r"

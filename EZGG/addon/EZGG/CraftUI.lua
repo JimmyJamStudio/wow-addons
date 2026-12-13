@@ -339,7 +339,7 @@ end
 local function addSection(title, list, render, empty, limit, secKey, defaultCollapsed)
     limit = limit or SECTION_LIMIT
     local collapsed = isSecCollapsed(secKey, defaultCollapsed)
-    local arrow = secKey and (collapsed and "|cff8a909e▸|r " or "|cff33f29e▾|r ") or ""
+    local arrow = secKey and ((collapsed and T.ICON_EXPAND or T.ICON_COLLAPSE) .. " ") or ""
     local hint = (secKey and collapsed and #list > 0) and "  |cff707c90· click to expand|r" or ""
     local hdrIdx = #lines + 1
     lines[hdrIdx] = {
