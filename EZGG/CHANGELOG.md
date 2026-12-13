@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-13
+
+### Fixed
+- **Minimap Button Logo Still Off-Centre (`UI.lua`):** 0.3.13 moved the logo from low-right to slightly high-left of the ring. It now sits halfway between, on the ring's centre, and the logo and its backing use even sizes so their edges land on whole pixels instead of being rounded differently at different UI scales.
+
 ## [0.3.13] - 2026-12-13
 
 ### Added

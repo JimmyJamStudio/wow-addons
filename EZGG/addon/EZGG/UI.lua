@@ -394,12 +394,13 @@ local function buildMinimap()
 
     -- Classic Blizzard circular minimap button backing + EZGG emblem + sculpted ring
     -- matching standard addon minimap buttons, forged in EZGG's emerald metallic tint!
-    -- The ring (53x53 from the top-left corner) is centred at (15.5, -14.5) in this 31x31
-    -- button, 1px above the button's centre: backing and logo sit there, like standard
-    -- minimap buttons (LibDBIcon). They used to sit 1px right and 2px low.
-    local RING_X, RING_Y = 0, 1
+    -- The ring (53x53 from the top-left corner) is centred at about (16, -15) in this 31x31
+    -- button: half a pixel right of and above the button's centre. Seen in game, (1, -1)
+    -- sat low-right and (0, 1) high-left. Even sizes keep every edge on a whole pixel
+    -- there, so the game never has to round the logo one way or the other.
+    local RING_X, RING_Y = 0.5, 0.5
     local bg = mini:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(25, 25)
+    bg:SetSize(24, 24)
     bg:SetPoint("CENTER", RING_X, RING_Y)
     bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
     bg:SetVertexColor(0.03, 0.06, 0.07, 0.98)
