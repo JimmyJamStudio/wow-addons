@@ -416,7 +416,7 @@ local function buildWindow()
                 if cur ~= nil then
                     GameTooltip:AddLine(string.format("Current: %s   (Default: %s)", tostring(cur), tostring(def or "?")), 0.8, 0.8, 0.8)
                 else
-                    GameTooltip:AddLine("Not available on this client.", 0.6, 0.6, 0.6)
+                    GameTooltip:AddLine("Not available on this client.", 0.82, 0.86, 0.92)
                 end
                 GameTooltip:Show()
             end)

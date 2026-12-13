@@ -2203,7 +2203,7 @@ local function questTooltip(row)
         GameTooltip:AddLine(e.att.name .. " Attunement", 0.2, 0.95, 0.62)
         GameTooltip:AddLine(string.format("%d/%d steps done", e.done or 0, e.total or 0), 0.78, 0.82, 0.88)
         if e.att.reward then GameTooltip:AddLine("Reward: " .. e.att.reward, 0.95, 0.85, 0.40, true) end
-        GameTooltip:AddLine("Click row: expand/collapse  ·  Track button: show on HUD tracker.", 0.55, 0.60, 0.68)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Click row: expand/collapse  ·  Track button: show on HUD tracker."), 1, 1, 1, true)
         GameTooltip:Show()
         return
     end
@@ -2211,7 +2211,7 @@ local function questTooltip(row)
         GameTooltip:AddLine(e.set.name, 0.2, 0.95, 0.62)
         GameTooltip:AddLine(string.format("%s  ·  %d/%d owned", e.set.tierLabel or "Dungeon Set", e.owned, e.total), 0.78, 0.82, 0.88)
         if e.set.note then GameTooltip:AddLine(e.set.note, 0.95, 0.85, 0.40, true) end
-        GameTooltip:AddLine("Click row: expand/collapse  ·  Pin button: show on HUD tracker.", 0.55, 0.60, 0.68)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Click row: expand/collapse  ·  Pin button: show on HUD tracker."), 1, 1, 1, true)
         GameTooltip:Show()
         return
     end
@@ -2222,18 +2222,18 @@ local function questTooltip(row)
         else
             GameTooltip:AddLine(e.name or ("Item " .. tostring(e.id)), 1, 1, 1)
         end
-        GameTooltip:AddLine(string.format("%s  ·  %s", e.setName or "Dungeon Set", e.slot or ""), 0.65, 0.72, 0.80)
+        GameTooltip:AddLine(string.format("%s  ·  %s", e.setName or "Dungeon Set", e.slot or ""), 0.82, 0.86, 0.92)
         if e.sourceText then GameTooltip:AddLine("Source: " .. e.sourceText, 0.95, 0.82, 0.30, true) end
         if e.questNote then GameTooltip:AddLine("Quest: " .. e.questNote, 0.78, 0.65, 1.0, true) end
         if e.where and e.where[2] and e.where[3] then
-            GameTooltip:AddLine("Click: set TomTom arrow to " .. (e.where[4] or "location") .. ".", 0.55, 0.60, 0.68)
+            GameTooltip:AddLine(FP.Theme.FormatHint("Click: set TomTom arrow to " .. (e.where[4] or "location") .. "."), 1, 1, 1, true)
         end
         GameTooltip:Show()
         return
     end
     if e.isPrereqStep then
         GameTooltip:AddLine(string.format("Step %d/%d: %s", e.stepNum, e.stepTotal, e.title), 0.78, 0.65, 1.0)
-        GameTooltip:AddLine("Prerequisite for: " .. (e.parentTitle or ""), 0.65, 0.72, 0.80)
+        GameTooltip:AddLine("Prerequisite for: " .. (e.parentTitle or ""), 0.82, 0.86, 0.92)
     else
         GameTooltip:AddLine(e.title, 1, 1, 1)
     end
@@ -2241,7 +2241,7 @@ local function questTooltip(row)
         e.level or 1, e.faction or "Shared",
         e.class and ("  ·  " .. e.class:sub(1, 1) .. e.class:sub(2):lower()) or "",
         e.forever and "  ·  WoW: Forever" or "", e.id)
-    GameTooltip:AddLine(meta, 0.65, 0.72, 0.80)
+    GameTooltip:AddLine(meta, 0.82, 0.86, 0.92)
     if e.where then
         local npc = e.where[4]
         local ztxt = formatZone(e.where, true)
@@ -2290,7 +2290,7 @@ local function questTooltip(row)
     end
     if e.where and e.where[2] and e.where[3] then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(TomTom and "Click: set TomTom arrow to quest giver." or "Click: set map pin / print coords.", 0.55, 0.60, 0.68)
+        GameTooltip:AddLine(FP.Theme.FormatHint(TomTom and "Click: set TomTom arrow to quest giver." or "Click: set map pin / print coords."), 1, 1, 1, true)
     end
     GameTooltip:Show()
 end
@@ -3365,7 +3365,7 @@ local function appendT05QuestRow(out, meta, t05)
             if FP.Attune and FP.Attune.Show then FP.Attune.Show("t05") end
         end,
         tip     = string.format("Tier 0.5 Upgrade (%d/%d) — %s", t05.doneCount, t05.total, e.title or ""),
-        tipBody = (t05.tipBody or "") .. "\n|cff33f29eLeft-click:|r Set waypoint arrow  ·  |cff8a909eRight-click:|r Open Tier 0.5 chain",
+        tipBody = (t05.tipBody or "") .. "\n|cff33f29eLeft-click:|r Set waypoint arrow  ·  |cffbcc3cfRight-click:|r Open Tier 0.5 chain",
     }
 end
 

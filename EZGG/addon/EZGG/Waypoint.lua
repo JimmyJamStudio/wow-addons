@@ -547,12 +547,12 @@ local function ensureHUD()
             GameTooltip:AddLine(wp.title or "Waypoint", 0.2, 0.95, 0.62)
             GameTooltip:AddLine(string.format("%s  (%.1f, %.1f)", mapName(wp.mapID), wp.x * 100, wp.y * 100), 0.85, 0.88, 0.94)
             if #queue > 1 then
-                GameTooltip:AddLine(string.format("Queue: %d/%d waypoints  (Left-click: next)", activeIdx, #queue), 0.65, 0.72, 0.82)
+                GameTooltip:AddLine(string.format("Queue: %d/%d waypoints  (Left-click: next)", activeIdx, #queue), 0.82, 0.86, 0.92)
             end
         else
             GameTooltip:AddLine("EZGG Waypoint Arrow", 0.2, 0.95, 0.62)
         end
-        GameTooltip:AddLine("Drag to move  ·  Right-click for options / clear", 0.55, 0.60, 0.68)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Drag to move  ·  Right-click for options / clear"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function(self)

@@ -202,7 +202,7 @@ function UI._RenderPickList()
                     GameTooltip:Show()
                 elseif e.tip then
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    GameTooltip:AddLine(e.tip, 1, 1, 1, true)
+                    if T.AddTipBody then T.AddTipBody(GameTooltip, e.tip, 0.93, 0.95, 0.98) else GameTooltip:AddLine(e.tip, 1, 1, 1, true) end
                     GameTooltip:Show()
                 end
             end)
@@ -322,6 +322,7 @@ function UI.ShowMenu(anchor, opts)
         { text = ic(T.ICON.CRAFT)   .. "Craft queue",         value = function() FP.CraftUI.ShowGoals() end },
         { text = ic(T.ICON.MACROS)  .. "Craftsman's Writs",   value = function() FP.CraftUI.ShowWrits() end },
         { text = ic(T.ICON.BAG)     .. "Merchant's Favor",    value = function() FP.CraftUI.ShowFavor() end },
+        { text = ic("Interface\\Icons\\INV_Misc_Coin_02") .. "Undermine Reals",     value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end },
         { divider = true },
         { header = "HUD & Widgets" },
         { text = dot(trackerShown) .. "Goal tracker", keepOpen = true,
@@ -441,7 +442,7 @@ local function buildMinimap()
             logoTag .. "|cff33f29eEZGG|r",
             "|cffffd240v" .. tostring(FP.version or "0.3.1") .. "|r"
         )
-        GameTooltip:AddLine("All-in-One WoW: Forever Companion", 0.64, 0.70, 0.80)
+        GameTooltip:AddLine("All-in-One WoW: Forever Companion", 0.82, 0.86, 0.92)
         GameTooltip:AddLine(" ")
 
         -- Live Quick Status Snapshot (Details-style scannable aligned columns)
@@ -449,7 +450,7 @@ local function buildMinimap()
             local okQ, _, numQuests = pcall(C_QuestLog.GetNumQuestLogEntries)
             if okQ and type(numQuests) == "number" then
                 local qCol = (numQuests >= 38 and "|cffff6b6b") or (numQuests >= 33 and "|cffffd240") or "|cff33f29e"
-                GameTooltip:AddDoubleLine("|cffffa834Quest Log:|r", qCol .. numQuests .. "|r |cff8a909e/ 40|r")
+                GameTooltip:AddDoubleLine("|cffffa834Quest Log:|r", qCol .. numQuests .. "|r |cffbcc3cf/ 40|r")
             end
         end
         local trSlots = 0
@@ -511,7 +512,7 @@ FP:On("PLAYER_LOGIN", function()
         ldb:NewDataObject("EZGG", {
             type = "launcher", label = "EZGG", icon = LOGO_TEX,
             OnClick = function(self) UI.ShowMenu(self) end,
-            OnTooltipShow = function(tt) tt:AddLine("EZGG"); tt:AddLine("Click: menu.", 0.6, 0.6, 0.6) end,
+            OnTooltipShow = function(tt) tt:AddLine("EZGG"); tt:AddLine(FP.Theme.FormatHint("Click: menu."), 1, 1, 1, true) end,
         })
     end
 end)
@@ -593,23 +594,23 @@ local function counterTooltip(self)
     local showReals, realsQty = shouldShowReals()
     if showReals then
         GameTooltip:AddDoubleLine("Tarnished Undermine Reals", tostring(realsQty), 1, 0.85, 0.35, 1, 0.92, 0.55)
-        GameTooltip:AddLine("  Spend at Pix Xizzix — Booty Bay (28.4, 75.8)", 0.65, 0.72, 0.82)
+        GameTooltip:AddLine("  Spend at Pix Xizzix — Booty Bay (28.4, 75.8)", 0.82, 0.86, 0.92)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Shows what you carry / restock target. Yellow = below \"keep at least\".", 0.6, 0.64, 0.7, true)
+    GameTooltip:AddLine("Shows what you carry / restock target. Yellow = below \"keep at least\".", 0.82, 0.86, 0.92, true)
     for _, note in ipairs(FP.Restock.LevelNotes()) do
         GameTooltip:AddLine(note, 1, 0.82, 0.2, true)
     end
     local petfood = FP.db.cats.petfood
     if petfood and petfood.enabled and (FP.Restock.counts.petfood or 0) > 0 then
-        GameTooltip:AddLine("Pet food includes anything your pet can eat, so it overlaps with your own food.", 0.6, 0.64, 0.7, true)
+        GameTooltip:AddLine("Pet food includes anything your pet can eat, so it overlaps with your own food.", 0.82, 0.86, 0.92, true)
     end
     if bankAt then
-        GameTooltip:AddLine("Bank as of " .. date("%b %d %H:%M", bankAt), 0.6, 0.64, 0.7)
+        GameTooltip:AddLine("Bank as of " .. date("%b %d %H:%M", bankAt), 0.82, 0.86, 0.92)
     else
-        GameTooltip:AddLine("Visit a banker once to include your bank.", 0.6, 0.64, 0.7)
+        GameTooltip:AddLine("Visit a banker once to include your bank.", 0.82, 0.86, 0.92)
     end
-    GameTooltip:AddLine("Left-click: Open EZGG Hub  ·  Right-click: choose items & layout  ·  Drag: move.", 0.55, 0.6, 0.68)
+    GameTooltip:AddLine(FP.Theme.FormatHint("Left-click: Open EZGG Hub  ·  Right-click: choose items & layout  ·  Drag: move."), 1, 1, 1, true)
     GameTooltip:Show()
 end
 
@@ -707,6 +708,11 @@ local function showCounterMenu(anchor, opts)
                     FP:Print("Pix Xizzix (Undermine Trader): Booty Bay, Stranglethorn Vale (28.4, 75.8).")
                 end
             end,
+        }
+        entries[#entries + 1] = {
+            text = "|cffffd240Rewards:|r what Pix Xizzix sells",
+            tip = "Opens Pix Xizzix's reward list: prices, what you can afford, item tooltips (/ezgg reals).",
+            value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end,
         }
     end
     entries[#entries + 1] = { divider = true }
@@ -1426,7 +1432,7 @@ local function buildMountButton()
             GameTooltip:AddLine("Mode: " .. mountModeLabel() .. epicNote, 0.90, 0.92, 0.96)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Right-click: pick mount or hide  ·  Shift+Drag: move  ·  Ctrl+Wheel: resize", 0.60, 0.65, 0.72, true)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1615,9 +1621,9 @@ local function buildProfCDBar()
                 "|cff33f29e" .. (cd.cdLabel or "READY") .. "|r"
             )
             GameTooltip:AddLine(" ")
-            GameTooltip:AddDoubleLine("|cff9aa4b4Profession|r", "|cffffffff" .. (cd.profName or "") .. "|r")
+            GameTooltip:AddDoubleLine("|cffc4ccd8Profession|r", "|cffffffff" .. (cd.profName or "") .. "|r")
             for _, m in ipairs(st.mats or {}) do
-                GameTooltip:AddDoubleLine("|cff9aa4b4" .. m.name .. "|r", string.format("|cff33f29e%d / %d in bags|r", m.bags or 0, m.need or 1))
+                GameTooltip:AddDoubleLine("|cffc4ccd8" .. m.name .. "|r", string.format("|cff33f29e%d / %d in bags|r", m.bags or 0, m.need or 1))
             end
             if cd.needsMoonwell then
                 GameTooltip:AddLine("|cffffd240Requires standing near a Moonwell.|r", 1, 0.85, 0.35, true)
@@ -2980,20 +2986,20 @@ local function buildPotionBar()
                 end
                 GameTooltip:AddLine(useHint, 0.90, 0.93, 0.96)
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize", 0.58, 0.64, 0.72)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             elseif spec and spec.kind == "auto" and POT_AUTO_META[spec.auto] then
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx, 0.2, 0.95, 0.62)
                 GameTooltip:AddLine(POT_AUTO_META[spec.auto].label, 1, 0.82, 0.25)
                 GameTooltip:AddLine("None found in your bags right now — it will auto-fill as soon as you loot or buy one.", 0.85, 0.55, 0.45, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize", 0.58, 0.64, 0.72)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             else
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx .. " (Empty)", 0.2, 0.95, 0.62)
                 GameTooltip:AddLine("Click to pick any potion, elixir, bandage, or buff food from your bags (or set Auto-Best), or drag one from your bags onto this slot.", 0.85, 0.88, 0.94, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(useHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize", 0.58, 0.64, 0.72)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             end
             GameTooltip:Show()
         end)

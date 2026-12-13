@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.10"
+FP.version = "0.3.11"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -295,6 +295,7 @@ local HELP = {
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
+    "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
     "/ezgg minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/ezgg macros - class macros and the weapon swap builder",
     "/ezgg version - add-on and recipe data versions",
@@ -410,6 +411,8 @@ SlashCmdList.EZGG = function(msg)
         FP.Keep.PrintList()
     elseif cmd == "marks" or cmd == "mark" or cmd == "hunt" or cmd == "questmarks" then
         FP.QuestMarks.Command(rest)
+    elseif cmd == "reals" or cmd == "undermine" or cmd == "pix" then
+        if FP.Undermine then FP.Undermine.ToggleRewards() end
     elseif cmd == "tweaks" or cmd == "tweak" or cmd == "cvars" or cmd == "console" then
         if FP.Tweaks then FP.Tweaks.Toggle() end
     elseif cmd == "market" or cmd == "ah" or cmd == "prices" or cmd == "stocks" then

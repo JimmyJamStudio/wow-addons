@@ -182,10 +182,102 @@ T.ICON = {
 function T.IconTag(path, size)
     if not path then return "" end
     local sz = size or 13
+    if type(path) == "number" then -- a file ID (e.g. a currency's iconFileID): game icons, trim them too
+        return string.format("|T%d:%d:%d:0:0:64:64:5:59:5:59|t", path, sz, sz)
+    end
+    if type(path) ~= "string" then return "" end
     if path:find("Interface\\Icons\\", 1, true) then
         return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", path, sz, sz)
     end
     return string.format("|T%s:%d:%d:0:0|t", path, sz, sz)
+end
+
+---------------------------------------------------------------------------
+-- Tooltip readability: one style for every EZGG tooltip.
+--   * Notes / explanations: light blue-grey (never the old dim 0.55-0.65 grey).
+--   * "How to use" lines ("Left-click: open  ·  Right-click: menu"): the key in gold, what it
+--     does in near-white, so you can scan what each click does at a glance.
+---------------------------------------------------------------------------
+T.TIP_NOTE = { 0.82, 0.86, 0.92 }
+local TIP_KEY, TIP_ACT, TIP_SEP = "|cffffd24a", "|cffeef1f5", "  |cffaab3c1·|r  "
+
+-- Dim greys used inside tooltip strings -> readable equivalents (same hue, brighter).
+local TIP_GRAY_FIX = {
+    ["9d9d9d"] = "c4c9d2", ["808080"] = "b8bec8", ["8a909e"] = "bcc3cf", ["6e7888"] = "aab3c1",
+    ["7c8594"] = "b4bcc9", ["646c7a"] = "a8b0bd", ["9aa4b4"] = "c4ccd8", ["586070"] = "a0a9b6",
+}
+
+local function stripCodes(s)
+    return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+function T.BrightenGrays(s)
+    if type(s) ~= "string" then return s end
+    return (s:gsub("|c([fF][fF])(%x%x%x%x%x%x)", function(a, hex)
+        local fix = TIP_GRAY_FIX[hex:lower()]
+        return "|c" .. a .. (fix or hex)
+    end))
+end
+
+-- "Left-click: ...", "Shift+Drag: ...", "x: ...", or "Click to ..." lines.
+function T.IsHintLine(line)
+    if type(line) ~= "string" then return false end
+    local plain = stripCodes(line)
+    local key = plain:match("^%s*([^:]+):")
+    if key and #key <= 30 then
+        local k = key:lower()
+        if k:find("click", 1, true) or k:find("drag", 1, true) or k:find("wheel", 1, true)
+            or k == "x" or k == "*" or k == "+" then
+            return true
+        end
+    end
+    local first = plain:match("^%s*(%S+)")
+    return first ~= nil and first:lower():find("click$") ~= nil and plain:find(" to ", 1, true) ~= nil
+end
+
+function T.FormatHint(text)
+    if type(text) ~= "string" then return text end
+    local plain = stripCodes(text)
+    plain = plain:gsub("%s+·%s+", "\001"):gsub("%.%s%s+", ".\001")
+    local parts = {}
+    for part in (plain .. "\001"):gmatch("(.-)\001") do
+        part = part:match("^%s*(.-)%s*$")
+        if part ~= "" then
+            local key, rest = part:match("^([^:]+):%s*(.*)$")
+            if key and #key <= 30 and not key:find("/", 1, true) then
+                parts[#parts + 1] = TIP_KEY .. key .. ":|r " .. TIP_ACT .. rest .. "|r"
+            else
+                parts[#parts + 1] = TIP_ACT .. part .. "|r"
+            end
+        end
+    end
+    return table.concat(parts, TIP_SEP)
+end
+
+-- Add a (multi-line) tooltip body: hint lines get the hint style, everything else is a
+-- readable note in r, g, b (default T.TIP_NOTE), with dim inline greys brightened.
+function T.AddTipBody(tt, body, r, g, b)
+    if not (tt and tt.AddLine) or type(body) ~= "string" or body == "" then return end
+    r, g, b = r or T.TIP_NOTE[1], g or T.TIP_NOTE[2], b or T.TIP_NOTE[3]
+    for line in (body .. "\n"):gmatch("(.-)\n") do
+        if line == "" then
+            tt:AddLine(" ")
+        elseif T.IsHintLine(line) then
+            tt:AddLine(T.FormatHint(line), 1, 1, 1, true)
+        else
+            tt:AddLine(T.BrightenGrays(line), r, g, b, true)
+        end
+    end
+end
+
+-- Show "Title\nmore lines..." as a tooltip: the first line as a white title, the rest via AddTipBody.
+function T.ShowTip(owner, anchor, text)
+    if not (GameTooltip and owner) or type(text) ~= "string" then return end
+    GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    local first, rest = text:match("^(.-)\n(.*)$")
+    GameTooltip:SetText(first or text, 1, 1, 1, 1, true)
+    if rest and rest ~= "" then T.AddTipBody(GameTooltip, rest) end
+    GameTooltip:Show()
 end
 
 -- Skin-aware primary accent color (burnished Warcraft gold in Warcraft Classic, EZGG emerald otherwise).
@@ -1763,7 +1855,7 @@ function T.AttachHub(win, activeKey)
             if not tabDef.tip then return end
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             GameTooltip:AddLine("|cff33f29e" .. tabDef.label .. "|r", 1, 1, 1)
-            GameTooltip:AddLine(tabDef.tip, 0.84, 0.88, 0.94, true)
+            T.AddTipBody(GameTooltip, tabDef.tip, 0.84, 0.88, 0.94)
             GameTooltip:Show()
         end)
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)

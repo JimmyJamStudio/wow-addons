@@ -274,7 +274,7 @@ local function addWritLines(tt, itemID, doShow)
             if s.learned then
                 tt:AddLine(s.can and s.can > 0 and "  You can craft it now." or "  You know the recipe.", 0.6, 1, 0.6)
             elseif w.prof then
-                tt:AddLine("  Made with " .. (T.PROF_NAME[w.prof] or "a profession") .. ", or buy it.", 0.7, 0.7, 0.7)
+                tt:AddLine("  Made with " .. (T.PROF_NAME[w.prof] or "a profession") .. ", or buy it.", 0.82, 0.86, 0.92)
             end
         end
         local rep = T.TIER_REP[w.tier]

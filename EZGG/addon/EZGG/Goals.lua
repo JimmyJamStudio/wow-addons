@@ -18,6 +18,26 @@ local linkQuestInChat
 local openQuestInLog
 local pendingCombatTracker = false
 
+-- Tooltip text in EZGG's shared readable style (Theme.AddTipBody), with a plain fallback.
+local function addTipBody(tt, body, r, g, b)
+    local T = FP.Theme
+    if T and T.AddTipBody then
+        T.AddTipBody(tt, body, r, g, b)
+    elseif body then
+        tt:AddLine(body, r or 0.86, g or 0.90, b or 0.96, true)
+    end
+end
+
+-- "Title\nnote..." button tips: title in white, the rest through addTipBody.
+local function showSplitTip(owner, text)
+    GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+    text = text or ""
+    local first, rest = text:match("^(.-)\n(.*)$")
+    GameTooltip:SetText(first or text, 1, 1, 1, 1, true)
+    if rest and rest ~= "" then addTipBody(GameTooltip, rest) end
+    GameTooltip:Show()
+end
+
 local function goals()
     FP.db.goals = FP.db.goals or {}
     return FP.db.goals
@@ -1072,7 +1092,7 @@ local function buildTracker()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Open EZGG Hub", 0.2, 0.95, 0.62)
         GameTooltip:AddLine("Left-click: Open main Hub (Dungeons · Attunements · Crafting · Gear · Tweaks · Settings)", 0.88, 0.91, 0.96, true)
-        GameTooltip:AddLine("Right-click: Quick jump menu", 0.65, 0.70, 0.78)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: Quick jump menu"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     hubBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1486,13 +1506,13 @@ local function trackerRow(i)
             GameTooltip:SetItemByID(self.itemID)
             if self.tipBody then
                 GameTooltip:AddLine(" ")
-                GameTooltip:AddLine(self.tipBody, 0.86, 0.90, 0.96, true)
+                addTipBody(GameTooltip, self.tipBody, 0.86, 0.90, 0.96)
             end
             GameTooltip:Show()
         elseif self.tip then
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:AddLine(self.tip, 1, 1, 1)
-            if self.tipBody then GameTooltip:AddLine(self.tipBody, 0.86, 0.90, 0.96, true) end
+            if self.tipBody then addTipBody(GameTooltip, self.tipBody, 0.86, 0.90, 0.96) end
             GameTooltip:Show()
         end
     end)
@@ -1526,11 +1546,7 @@ local function trackerRow(i)
     r.btn:EnableMouseWheel(true)
     r.btn:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
     r.btn:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
-    r.btn:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(self.tip or "", 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
+    r.btn:SetScript("OnEnter", function(self) showSplitTip(self, self.tip) end)
     r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Sleek frameless hover-revealed 16x16 "x" button (quiet until hovered).
@@ -1551,9 +1567,7 @@ local function trackerRow(i)
         self._hover = true
         self:SetAlpha(1)
         self._label:SetText("|cffffffffx|r")
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(self.tip or "", 1, 1, 1, 1, true)
-        GameTooltip:Show()
+        showSplitTip(self, self.tip)
     end)
     r.x:SetScript("OnLeave", function(self)
         self._hover = false
@@ -2018,7 +2032,7 @@ local function trackerCraft(profID, recipeID, crafts, name)
     local can = G.CraftCount(profID, recipeID, crafts)
     if can <= 0 then return nil end
     return { text = "Craft " .. can,
-             tip = string.format("Craft %d %s.\n|cff9d9d9dOpens the profession first if it isn't open; then click again.|r", can, name),
+             tip = string.format("Craft %d %s.\n|cffc4c9d2Opens the profession first if it isn't open; then click again.|r", can, name),
              fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
 end
 
@@ -2830,9 +2844,9 @@ local function buildZoneQuestRows(showQItems)
                 local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
-                tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
             else
-                tipBodyParts[#tipBodyParts + 1] = "|cff8a909eLeft-click: open Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: open Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
             end
 
             local qRef, navRef = q, q.nav
@@ -3459,6 +3473,8 @@ local function updateTracker(lines)
     if FP.Attune then attune, attuneKeys, attuneMeta = FP.Attune.TrackerLines() end
     local secLines, secKeys, secMeta = {}, {}, {}
     if FP.Secrets and FP.Secrets.TrackerLines then secLines, secKeys, secMeta = FP.Secrets.TrackerLines() end
+    local umLines, umKeys, umMeta = {}, {}, {}
+    if FP.Undermine and FP.Undermine.TrackerLines then umLines, umKeys, umMeta = FP.Undermine.TrackerLines() end
     local dgLines, dgKeys, dgMeta = {}, {}, {}
     if FP.Dungeons then dgLines, dgKeys, dgMeta = FP.Dungeons.TrackerLines() end
     local setLines, setKeys, setMeta = {}, {}, {}
@@ -3467,7 +3483,7 @@ local function updateTracker(lines)
     local zoneRows = buildZoneQuestRows(showQItems)
     local bagStarters, bagByQuest = scanBagQuestStarters()
 
-    if (#bagStarters == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
+    if (#bagStarters == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
         if tracker then tracker:Hide() end
         applyExternalTrackerHide()
         return
@@ -3483,7 +3499,7 @@ local function updateTracker(lines)
             row.section = true
             row.secKey = "cd:" .. tostring(key)
             row.remove = function() FP.Crafting.SetTrackedCooldown(key, false) end
-            row.removeTip = "Stop tracking this profession cooldown.\n|cff9d9d9dPin it again in Crafting (/ezgg craft).|r"
+            row.removeTip = "Stop tracking this profession cooldown.\n|cffc4c9d2Pin it again in Crafting (/ezgg craft).|r"
         end
         local m = cdMeta and cdMeta[i]
         if m then
@@ -3549,7 +3565,7 @@ local function updateTracker(lines)
             row.section = true
             row.secKey = "attune:" .. tostring(key)
             row.remove = function() FP.Attune.SetTracked(key, false) end
-            row.removeTip = "Stop tracking this attunement.\n|cff9d9d9dTurn it back on in Attunements (/ezgg attune).|r"
+            row.removeTip = "Stop tracking this attunement.\n|cffc4c9d2Turn it back on in Attunements (/ezgg attune).|r"
         end
         local m = attuneMeta and attuneMeta[i]
         if m then
@@ -3580,7 +3596,7 @@ local function updateTracker(lines)
             row.section = true
             row.secKey = "secret:" .. tostring(key)
             row.remove = function() if FP.Secrets then FP.Secrets.SetTracked(key, false) end end
-            row.removeTip = "Unpin this secret from the tracker.\n|cff9d9d9dPin it again anytime in Secrets (/ezgg secrets).|r"
+            row.removeTip = "Unpin this secret from the tracker.\n|cffc4c9d2Pin it again anytime in Secrets (/ezgg secrets).|r"
         end
         local m = secMeta and secMeta[i]
         if m then
@@ -3602,6 +3618,31 @@ local function updateTracker(lines)
         end
         raw[#raw + 1] = row
     end
+    -- Undermine Reals (daily boss Reals + level-60 weekly In Demand from Pix Xizzix)
+    for i, l in ipairs(umLines) do
+        local row = { text = l }
+        local key = umKeys and umKeys[i]
+        if key then
+            row.section = true
+            row.secKey = "undermine:" .. tostring(key)
+            row.remove = function() if FP.Undermine then FP.Undermine.SetTracked(false) end end
+            row.removeTip = "Hide Undermine Reals from the tracker.\n|cffc4c9d2Turn it back on in Pix's rewards (/ezgg reals).|r"
+        end
+        local m = umMeta and umMeta[i]
+        if m then
+            row.onClick = m.click
+            row.onRightClick = m.rightClick
+            row.tip = m.tip
+            row.tipBody = m.tipBody
+            row.sub = m.sub
+            row.indent = m.indent
+            row.progCur = m.progCur
+            row.progMax = m.progMax
+            row.rail = m.rail
+            row.questID = m.questID
+        end
+        raw[#raw + 1] = row
+    end
     for i, l in ipairs(dgLines) do
         local row = { text = l }
         local key = dgKeys and dgKeys[i]
@@ -3609,7 +3650,7 @@ local function updateTracker(lines)
             row.section = true
             row.secKey = "dg:" .. tostring(key)
             row.remove = function() FP.Dungeons.SetTracked(key, false) end
-            row.removeTip = "Stop tracking this dungeon.\n|cff9d9d9dTurn it back on in Dungeon quests (/ezgg dungeons).|r"
+            row.removeTip = "Stop tracking this dungeon.\n|cffc4c9d2Turn it back on in Dungeon quests (/ezgg dungeons).|r"
         end
         local m = dgMeta and dgMeta[i]
         if m then
@@ -3635,7 +3676,7 @@ local function updateTracker(lines)
             row.section = true
             row.secKey = "set:" .. tostring(key)
             row.remove = function() FP.Dungeons.SetTrackedSet(key, false) end
-            row.removeTip = "Stop tracking this dungeon set.\n|cff9d9d9dTurn it back on in Dungeon Sets (/ezgg sets).|r"
+            row.removeTip = "Stop tracking this dungeon set.\n|cffc4c9d2Turn it back on in Dungeon Sets (/ezgg sets).|r"
         end
         local m = setMeta and setMeta[i]
         if m then

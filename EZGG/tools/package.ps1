@@ -49,6 +49,8 @@ if ($luajit) {
             @("tools\test-travel.lua",     "addon\EZGG"),
             @("tools\test-collector.lua",  "addon\EZGG"),
             @("tools\test-secrets.lua",    "addon\EZGG"),
+            @("tools\test-undermine.lua",  "addon\EZGG"),
+            @("tools\test-tooltips.lua",   "addon\EZGG"),
             @("tools\test-waypoint.lua",   "addon\EZGG"),
             @("tools\test-market.lua",     "addon\EZGG"),
             @("tools\test-fishing.lua",    "addon\EZGG"),

@@ -676,6 +676,15 @@ function UI.UpdateScanBar()
     end
 end
 
+-- "In bags: 3 · In bank: 5" for an analysed item, or nil when you hold none. Bank counts come
+-- from your last bank visit, so they're labelled separately from what you can post right now.
+local function heldText(a)
+    local parts = {}
+    if (a.inBags or 0) > 0 then parts[#parts + 1] = string.format("|cff33f29eIn bags: %d|r", a.inBags) end
+    if (a.inBank or 0) > 0 then parts[#parts + 1] = string.format("|cff6bb0ffIn bank: %d|r", a.inBank) end
+    return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
 function UI.Update()
     if not (win and win:IsShown()) then return end
     local Mk = M()
@@ -761,8 +770,9 @@ function UI.Update()
         r.title:SetText(star .. qCol .. a.name .. "|r")
 
         local subStr = string.format("Vol %d · %dd hist", a.volNow, a.days)
-        if a.inBags > 0 then
-            subStr = string.format("|cff33f29eIn bags: %d|r · Vol %d", a.inBags, a.volNow)
+        local heldStr = heldText(a)
+        if heldStr then
+            subStr = heldStr .. " · Vol " .. a.volNow
         elseif a.craftMat then
             subStr = "|cff6bb0ffCraft Queue mat|r · Vol " .. a.volNow
         end
@@ -937,8 +947,9 @@ function UI.Update()
     local qCol = QUALITY_HEX[sel.quality] or "|cffffffff"
     win.hdr.icon:SetTexture(sel.icon or 134400)
     win.hdr.title:SetText(qCol .. sel.name .. "|r")
-    local bagTxt = sel.inBags > 0
-        and string.format("  ·  |cff33f29eIn bags: %d|r (%s)", sel.inBags, Mk.FormatGold(sel.bagValue, true))
+    local selHeld = heldText(sel)
+    local bagTxt = selHeld
+        and string.format("  ·  %s (%s)", selHeld, Mk.FormatGold(sel.bagValue, true))
         or ""
     win.hdr.meta:SetText(string.format("Updated %s  ·  %d day%s tracked%s",
         Mk.FormatAge(sel.last), sel.days, sel.days == 1 and "" or "s", bagTxt))

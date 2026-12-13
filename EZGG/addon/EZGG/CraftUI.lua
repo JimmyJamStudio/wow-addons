@@ -132,7 +132,7 @@ local function recipeTooltip(row)
         GameTooltip:AddLine(string.format("%s  %s, yellow %d, green %d, gray %d",
             colored(e), learnAt, d[2], d[3], d[4]), 1, 1, 1)
     else
-        GameTooltip:AddLine(colored(e) .. "  |cff9d9d9dnew on Forever: skill colours unknown|r", 1, 1, 1)
+        GameTooltip:AddLine(colored(e) .. "  |cffc4c9d2new on Forever: skill colours unknown|r", 1, 1, 1)
     end
     if e.spec then
         local sp = C.SpecInfo and C.SpecInfo(e.spec)
@@ -188,13 +188,13 @@ local function recipeTooltip(row)
             end
         end
         if e.borrowed then
-            GameTooltip:AddLine("Source data comes from Classic and may differ on Forever.", 0.6, 0.6, 0.6, true)
+            GameTooltip:AddLine("Source data comes from Classic and may differ on Forever.", 0.82, 0.86, 0.92, true)
         end
     elseif e.autoTaught then
-        GameTooltip:AddLine("You get this automatically with the profession.", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine("You get this automatically with the profession.", 0.82, 0.86, 0.92)
     end
     if row.kind == "goal" then
-        GameTooltip:AddLine("Click: change how many.  x: remove the goal.", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Click: change how many.  x: remove the goal."), 1, 1, 1, true)
     else
         local g = FP.Goals.Find(e.id)
         if g then GameTooltip:AddLine(string.format("Goal: craft %d", g.qty), 0.2, 1, 0.6) end
@@ -202,7 +202,7 @@ local function recipeTooltip(row)
         local _, _, _, areaID = bestSource(e)
         local clickTip = (not e.learned and areaID) and "  Click: set map arrow."
             or (canOpen and "  Click: open the profession." or "")
-        GameTooltip:AddLine("+: set a craft goal.  Shift-click: link the item." .. clickTip, 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("+: set a craft goal.  Shift-click: link the item." .. clickTip, 0.82, 0.86, 0.92, true)
     end
     GameTooltip:Show()
 end
@@ -223,7 +223,7 @@ local function matTooltip(row)
             GameTooltip:AddDoubleLine("Auction house (EZGG Market)", FP.Money(price) .. " each", 1, 0.82, 0, 1, 1, 1)
         end
         if l.source == "vendor" then
-            GameTooltip:AddLine("Sold by vendors: the vendor panel offers a Buy button when you talk to one.", 0.6, 0.6, 0.6, true)
+            GameTooltip:AddLine("Sold by vendors: the vendor panel offers a Buy button when you talk to one.", 0.82, 0.86, 0.92, true)
         end
     end
     GameTooltip:Show()
@@ -273,9 +273,7 @@ local function getRow(i)
     r.craft:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     r.craft:SetScript("OnEnter", function(self)
         if not self.tip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
-        GameTooltip:Show()
+        T.ShowTip(self, "ANCHOR_RIGHT", self.tip)
     end)
     r.craft:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.craft:SetMotionScriptsWhileDisabled(true)
@@ -284,12 +282,10 @@ local function getRow(i)
         elseif self.itemTip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.itemTip) else GameTooltip:SetHyperlink("item:" .. self.itemTip) end
-            if self.tip then GameTooltip:AddLine(self.tip, 0.6, 0.6, 0.6, true) end
+            if self.tip then T.AddTipBody(GameTooltip, self.tip) end
             GameTooltip:Show()
         elseif self.tip then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
-            GameTooltip:Show()
+            T.ShowTip(self, "ANCHOR_RIGHT", self.tip)
         end
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -707,7 +703,7 @@ local function buildProfession(plan)
                 mid = mid,
                 right = right,
                 itemTip = cd.outItem,
-                tip = "\n" .. C.CooldownTipBody(st) .. "\n\n|cff8a909e*: pin/unpin on HUD tracker  ·  Click: open " .. cd.profName .. ".|r",
+                tip = "\n" .. C.CooldownTipBody(st) .. "\n\n|cffbcc3cf*: pin/unpin on HUD tracker  ·  Click: open " .. cd.profName .. ".|r",
                 click = function()
                     if C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
                         pcall(C_TradeSkillUI.OpenTradeSkill, stRef.cd.profID)
@@ -807,10 +803,10 @@ local function craftButton(profID, recipeID, crafts, name)
     local can, _, inBank = G.CraftCount(profID, recipeID, crafts)
     local tip
     if can > 0 then
-        tip = string.format("Craft %d %s (%s).\n|cff9d9d9dOpens the profession first if it isn't open; then click again.|r",
+        tip = string.format("Craft %d %s (%s).\n|cffc4c9d2Opens the profession first if it isn't open; then click again.|r",
             can, name, can < crafts and string.format("all your bags allow, %d needed", crafts) or "all that's needed")
     else
-        tip = "Not enough materials in your bags." .. (inBank and "\n|cff9d9d9dSome are in your bank.|r" or "")
+        tip = "Not enough materials in your bags." .. (inBank and "\n|cffc4c9d2Some are in your bank.|r" or "")
     end
     return { text = can > 0 and ("Craft " .. can) or "Craft", enabled = can > 0, tip = tip, can = can, want = crafts,
              fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
@@ -1172,7 +1168,7 @@ local function smallButton(text, width, onClick, tip, opts)
     if tip then
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:AddLine(tip, 1, 1, 1, true)
+            T.AddTipBody(GameTooltip, tip, 1, 1, 1)
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1207,7 +1203,7 @@ local function build()
         if tip then
             b:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-                GameTooltip:AddLine(tip, 1, 1, 1, true)
+                T.AddTipBody(GameTooltip, tip, 1, 1, 1)
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)

@@ -881,7 +881,7 @@ function C.TrackerCooldownLines()
                     if FP.CraftUI and FP.CraftUI.ShowTab then FP.CraftUI.ShowTab(stRef.cd.profID) end
                 end,
                 tip = cd.name .. " (" .. cd.profName .. " " .. cd.cdLabel .. ")",
-                tipBody = C.CooldownTipBody(st) .. "\n|cff8a909eClick: open " .. cd.profName .. " planner.|r",
+                tipBody = C.CooldownTipBody(st) .. "\n|cffbcc3cfClick: open " .. cd.profName .. " planner.|r",
             }
         end
     end

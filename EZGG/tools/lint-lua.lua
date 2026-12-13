@@ -83,6 +83,7 @@ local ALLOWED_GGET = setOf({
     "UnitHealth", "UnitHealthMax", "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitXP", "UnitXPMax",
     "GetPetHappiness", "GetPetFoodTypes", "HasPetUI", "GetRealZoneText", "GetZoneText",
     "GetSubZoneText", "GetMinimapZoneText", "GetBindLocation", "GetInstanceInfo",
+    "GetQuestResetTime", "C_DateAndTime", "DressUpItemLink",
     "GetRealmName", "IsTradeskillTrainer", "time", "date",
     "C_AuctionHouse", "GetAuctionItemInfo", "GetNumAuctionItems", "QueryAuctionItems", "CanSendAuctionQuery",
     "EZGGMarketDB",

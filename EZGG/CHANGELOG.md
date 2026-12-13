@@ -4,6 +4,19 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-12
+
+### Added
+- **Undermine Reals Tracker & Pix Xizzix's Rewards (`Undermine.lua`, `/ezgg reals`):** A new tracker section from level 55 (or as soon as you hold Reals) shows the Reals you've earned today, your total against the carry cap, and when the daily reset comes. Inside a dungeon it lists the bosses that already paid you Reals today, so you know which ones still do; outside, it sums up today's dungeons. It warns you when you're at the cap. At level 60 it also reminds you to pick up the weekly *In Demand* quest from Pix Xizzix in Booty Bay, follows it while it's in your log, and shows it as done until the weekly reset. Click the section for Pix's full reward list (36 items, with icons, prices and what you can afford; hover for the item tooltip, Shift-click to link, Ctrl-click to try on), right-click for a map arrow to Pix. Built into EZGG: no other addon needed.
+
+### Changed
+- **Easier-to-Read Tooltips (`Theme.lua` and every window):** Tooltips had a lot of dim grey text, especially the "how to use" lines, which made them slow to read. All EZGG tooltips now share one style: lines that say what a click does (*Left-click: … · Right-click: … · Shift+Drag: …*) show the button in gold and what it does in near-white, and notes and explanations are a light blue-grey instead of dark grey.
+
+### Fixed
+- **"Create Auction" Stuck Greyed Out (`Market.lua`):** On WoW: Forever the game sometimes reports no deposit for an item, and Blizzard's Sell tab then errors every time the Auction House sends a request (`attempt to compare nil with number` in `CanPostItem`), so the Create Auction button never updates and stays greyed out. EZGG now treats an unknown deposit as 0 so the button check completes; the server still charges the real deposit when you post.
+- **"You're Doing That Too Fast" While Selling During an AH Scan (`Market.lua`):** An EZGG Scan AH still running in the background used the same request budget as your posts, so the next post could be refused. The scan now pauses while you're on the Sell tab (it tells you so in chat) and carries on when you leave it.
+- **Market "In Bags" Counting Bank Items and Already-Posted Items (`Market.lua`, `MarketUI.lua`):** The Market window's *In bags* count also included what EZGG last saw in your bank, and it didn't update when items left your bags. Bags and bank are now shown separately (*In bags: 3 · In bank: 5*), and the window refreshes as soon as you post, sell or bank something.
+
 ## [0.3.10] - 2026-12-12
 
 ### Fixed

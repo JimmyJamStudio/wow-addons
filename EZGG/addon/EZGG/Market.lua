@@ -230,8 +230,20 @@ local function bagCount(itemID)
     return 0
 end
 
--- Every item in your bags plus EZGG's bank snapshot, in one pass: { [itemID] = count }
--- (what bagCount() gives per item, without a client call per item).
+-- EZGG's bank snapshot from your last bank visit: { [itemID] = count }, or nil before the first visit.
+local function bankSnapshot()
+    local bank = type(FP.db) == "table" and type(FP.db.bank) == "table" and FP.db.bank.all
+    return type(bank) == "table" and bank or nil
+end
+
+local function bankCount(itemID)
+    local bank = bankSnapshot()
+    local n = bank and itemID and bank[itemID]
+    return type(n) == "number" and n or 0
+end
+
+-- Every item in your bags, and EZGG's bank snapshot, in one pass:
+-- bags { [itemID] = count }, bank { [itemID] = count } (without a client call per item).
 local function inventoryCounts()
     local counts = {}
     local GetNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
@@ -257,13 +269,7 @@ local function inventoryCounts()
             end
         end
     end
-    local bank = type(FP.db) == "table" and type(FP.db.bank) == "table" and FP.db.bank.all
-    if type(bank) == "table" then
-        for id, n in pairs(bank) do
-            if type(n) == "number" then counts[id] = (counts[id] or 0) + n end
-        end
-    end
-    return counts
+    return counts, bankSnapshot() or {}
 end
 
 -- Gather missing reagents from EZGG's active Crafting Queue so they appear in Watchlist!
@@ -1161,6 +1167,7 @@ local function analyzeCore(itemID)
         advice    = advice,
         stale     = stale,
         inBags    = 0,
+        inBank    = 0,
         bagValue  = 0,
         days      = n,
         hist      = hist,
@@ -1172,14 +1179,16 @@ local function analyzeCore(itemID)
     return a
 end
 
--- Full analysis of one item, with its current bags + bank count. The returned table is
--- shared with the cache: treat it as read-only apart from the per-update fields
--- (inBags, bagValue, watched, craftMat).
+-- Full analysis of one item, with how many you hold: inBags (bags only, live), inBank (EZGG's
+-- snapshot from your last bank visit) and bagValue (all of them at the current price).
+-- The returned table is shared with the cache: treat it as read-only apart from the
+-- per-update fields (inBags, inBank, bagValue, watched, craftMat).
 function M.Analyze(itemID)
     local a = analyzeCore(itemID)
     if not a then return nil end
-    a.inBags = bagCount(itemID)
-    a.bagValue = a.inBags * a.curMin
+    a.inBags = heldCounts(itemID)
+    a.inBank = bankCount(itemID)
+    a.bagValue = (a.inBags + a.inBank) * a.curMin
     return a
 end
 
@@ -1187,7 +1196,7 @@ end
 function M.Radar(query)
     local rdb, root = M.DB()
     local qLow = query and query ~= "" and query:lower() or nil
-    local held = inventoryCounts() -- one bag scan per update instead of a count per item
+    local held, banked = inventoryCounts() -- one bag scan per update instead of a count per item
     local craftMats = craftingMatIDs()
 
     local drops, rises, deals, sellBags, watchlist, all = {}, {}, {}, {}, {}, {}
@@ -1200,7 +1209,8 @@ function M.Radar(query)
                 a.watched = root.watch[id] and true or false
                 a.craftMat = craftMats[id] and true or false
                 a.inBags = held[id] or 0
-                a.bagValue = a.inBags * a.curMin
+                a.inBank = type(banked[id]) == "number" and banked[id] or 0
+                a.bagValue = (a.inBags + a.inBank) * a.curMin
                 all[#all + 1] = a
                 if a.watched or a.craftMat then
                     watchlist[#watchlist + 1] = a
@@ -1215,7 +1225,7 @@ function M.Radar(query)
                 if a.signal == "BUY" and a.curMin >= 500 then
                     deals[#deals + 1] = a
                 end
-                if a.inBags > 0 and (a.signal == "SELL" or (a.pctVsAvg >= 12 and not a.stale) or a.bagValue >= 5000) then
+                if (a.inBags + a.inBank) > 0 and (a.signal == "SELL" or (a.pctVsAvg >= 12 and not a.stale) or a.bagValue >= 5000) then
                     sellBags[#sellBags + 1] = a
                 end
             end
@@ -1454,13 +1464,38 @@ local function modernReady()
     return true
 end
 
+-- The player is on the AH Sell tab. Posting shares the AH request budget with the scan, so the
+-- scan waits there: a scan request between two posts gets the next post "You're doing that too fast".
+local function sellTabActive()
+    local ahf = _G.AuctionHouseFrame
+    if type(ahf) ~= "table" then return false end
+    for _, key in ipairs({ "CommoditiesSellFrame", "ItemSellFrame" }) do
+        local f = ahf[key]
+        if type(f) == "table" and f.IsVisible and f:IsVisible() then return true end
+    end
+    return false
+end
+
+-- May the scan send its next request now? (AH not throttled, and the player isn't selling.)
+local function scanMayRequest()
+    if not modernReady() then return false end
+    if sellTabActive() then
+        if not scanState.pausedNote then
+            scanState.pausedNote = true
+            FP:Print("|cff33f29eEZGG Market:|r scan paused while you're on the Sell tab — it carries on when you leave it.")
+        end
+        return false
+    end
+    return true
+end
+
 local function scheduleModernNudge(fn)
     if scanState.nudgeScheduled or not (C_Timer and C_Timer.After) then return end
     scanState.nudgeScheduled = true
     C_Timer.After(0.75, function()
         scanState.nudgeScheduled = false
-        if scanState.active and scanState.mode == "modern" and modernReady() then
-            fn()
+        if scanState.active and scanState.mode == "modern" then
+            fn() -- re-checks scanMayRequest() and nudges again if it still has to wait
         end
     end)
 end
@@ -1469,7 +1504,7 @@ local function sendModernBrowseStart()
     if not (scanState.active and scanState.mode == "modern" and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then
         return
     end
-    if not modernReady() then
+    if not scanMayRequest() then
         scanState.pendingStart = true
         scheduleModernNudge(sendModernBrowseStart)
         return
@@ -1491,7 +1526,7 @@ local function requestNextModernBatch()
         finishScan(true)
         return
     end
-    if not modernReady() then
+    if not scanMayRequest() then
         scanState.pendingMore = true
         scheduleModernNudge(requestNextModernBatch)
         return
@@ -1570,6 +1605,7 @@ function M.StartFullScan()
     scanState.pendingMore  = false
     scanState.agg          = {}
     scanState.seen         = {}
+    scanState.pausedNote   = false
     scanState.startedAt    = (GetTime and GetTime()) or 0
 
     if isModernAH() then
@@ -1659,8 +1695,32 @@ end)
 ---------------------------------------------------------------------------
 -- Auction House Events
 ---------------------------------------------------------------------------
+-- WoW: Forever bug: C_AuctionHouse.CalculateCommodityDeposit / CalculateItemDeposit can return
+-- nil, and Blizzard's Sell tab then errors on "GetMoney() >= deposit" every time the AH sends a
+-- request, so the Create Auction button never updates and stays greyed out. Treat an unknown
+-- deposit as 0 so the button check completes (the server still charges the real deposit).
+local function guardSellFrameDeposit(frame)
+    if type(frame) ~= "table" or frame.ezggDepositGuard then return end
+    local orig = frame.GetDepositAmount
+    if type(orig) ~= "function" then return end
+    frame.ezggDepositGuard = true
+    frame.GetDepositAmount = function(self, ...)
+        local ok, deposit = pcall(orig, self, ...)
+        if ok and type(deposit) == "number" then return deposit end
+        return 0
+    end
+end
+
+function M.GuardSellFrames()
+    local ahf = _G.AuctionHouseFrame
+    if type(ahf) ~= "table" then return end
+    guardSellFrameDeposit(ahf.CommoditiesSellFrame)
+    guardSellFrameDeposit(ahf.ItemSellFrame)
+end
+
 local function onAHShow()
     ahOpen = true
+    pcall(M.GuardSellFrames)
     invReady = true
     if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
 end
@@ -1787,6 +1847,8 @@ FP:On("BAG_UPDATE_DELAYED", function()
     if M.IsAHOpen() and FP.MarketUI and FP.MarketUI.UpdateShopping then
         FP.MarketUI.UpdateShopping()
     end
+    -- Posting, selling or banking an item: the Market window's bag counts must follow at once.
+    scheduleUIUpdate()
 end)
 
 -- Inbox contents: purchases taken from the mail (even if used straight away) are delivered.

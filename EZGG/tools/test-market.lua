@@ -122,6 +122,30 @@ do
     M.RecordItemSnapshot(13466, "Plaguebloom", 134218, 1, { 9600 }, 15, 2, nowT)
 end
 
+-- 5b2. Bank items are counted apart from bags: "In bags" is only what you can post right now.
+do
+    FP.db.bank = { all = { [13466] = 12, [13468] = 2 } } -- last bank visit: 12 Plaguebloom, 2 Lotus
+    local aP = M.Analyze(13466)
+    fails(aP.inBags == 0 and aP.inBank == 12, "Plaguebloom: 0 in bags, 12 in bank, got " .. aP.inBags .. "/" .. aP.inBank)
+    fails(aP.bagValue == 12 * aP.curMin, "held value counts the bank stock")
+    local aL = M.Analyze(13468)
+    fails(aL.inBags == 8 and aL.inBank == 2, "Black Lotus: 8 in bags + 2 in bank")
+    local r = M.Radar()
+    local pl
+    for _, a in ipairs(r.sellBags) do if a.id == 13466 then pl = a end end
+    fails(pl and pl.inBags == 0 and pl.inBank == 12, "Radar lists bank-only stock with its bank count, not as bag stock")
+    FP.db.bank = nil
+    fails(M.Analyze(13466).inBank == 0, "no bank visit yet: nothing in bank")
+
+    -- Posting an item takes it out of the bags: the open Market window redraws on BAG_UPDATE_DELAYED.
+    local origUI = FP.MarketUI
+    local redraws = 0
+    FP.MarketUI = { Update = function() redraws = redraws + 1 end }
+    fire("BAG_UPDATE_DELAYED")
+    fails(redraws == 1, "BAG_UPDATE_DELAYED redraws the Market window, got " .. redraws)
+    FP.MarketUI = origUI
+end
+
 -- 5c. Old prices: a dip seen 40 days ago is not a deal today, and M.Price flags/drops old data.
 do
     for d = 44, 41, -1 do
@@ -300,6 +324,47 @@ do
     FP.Schedule, FP.MarketUI.Update = origSchedule, origUpdate
 end
 fails(dock.scanBtn:GetText() == "Scan AH", "Docked Scan AH button resets to 'Scan AH' after scan finishes")
+
+-- 7b. Selling: the scan waits while the Sell tab is open (posts and scan requests share the AH
+--     request budget), and Blizzard's Sell tab survives a nil deposit from the Forever client.
+do
+    local sellShown = true
+    local sellFrame = {
+        IsVisible = function() return sellShown end,
+        GetDepositAmount = function() return nil end, -- CalculateCommodityDeposit returned nil
+    }
+    local itemFrame = {
+        IsVisible = function() return false end,
+        GetDepositAmount = function() return 1250 end,
+    }
+    _G.AuctionHouseFrame.CommoditiesSellFrame = sellFrame
+    _G.AuctionHouseFrame.ItemSellFrame = itemFrame
+    fire("AUCTION_HOUSE_SHOW")
+    fails(sellFrame:GetDepositAmount() == 0, "a nil deposit reads as 0, so GetMoney() >= deposit can't error")
+    fails(itemFrame:GetDepositAmount() == 1250, "a real deposit passes through unchanged")
+    fire("AUCTION_HOUSE_SHOW")
+    fails(sellFrame:GetDepositAmount() == 0, "guard is installed once (re-showing the AH doesn't wrap it again)")
+
+    hasFull = false
+    local sent0, more0 = browseSent, moreRequested
+    printed = {}
+    fails(M.StartFullScan() == true, "scan can start with the Sell tab open")
+    fails(browseSent == sent0 and M.ScanState().pendingStart, "scan sends nothing while you're on the Sell tab")
+    local note = false
+    for _, m in ipairs(printed) do if m:find("paused", 1, true) then note = true end end
+    fails(note, "the player is told the scan is paused while selling")
+    fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY") -- e.g. after your own post goes through
+    fails(browseSent == sent0, "the throttle clearing doesn't make the scan jump in between your posts")
+    sellShown = false
+    fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+    fails(browseSent == sent0 + 1, "leaving the Sell tab resumes the scan")
+    sellShown = true
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 14047 }, minPrice = 1300, totalQuantity = 20 } })
+    fails(moreRequested == more0 and M.ScanState().pendingMore, "back on the Sell tab: the next page waits too")
+    M.CancelScan()
+    _G.AuctionHouseFrame.CommoditiesSellFrame = nil
+    _G.AuctionHouseFrame.ItemSellFrame = nil
+end
 
 -- 8. Built-in AH Shopping List: Crafting Queue mats + Custom items + 1-click AH Search & Qty Prefill + Auto-Checkoff!
 FP.Goals = {

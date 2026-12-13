@@ -589,7 +589,7 @@ local function addLines(tt, id, doShow)
             end
         end
     else
-        tt:AddLine("|cff33f29eEZGG|r |cff8a909e— related quest|r", 0.7, 0.85, 0.9)
+        tt:AddLine("|cff33f29eEZGG|r |cffbcc3cf— related quest|r", 0.7, 0.85, 0.9)
     end
     if dbLines then
         for _, l in ipairs(dbLines) do tt:AddLine("  " .. l.text, l.r, l.g, l.b) end

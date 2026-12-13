@@ -972,7 +972,7 @@ local function stepTooltip(row)
     local e = row.step
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(e.title, 1, 1, 1)
-    GameTooltip:AddLine(string.format("Req. level %d  ·  Quest %s", e.level, table.concat(e.quests, " / ")), 0.65, 0.72, 0.80)
+    GameTooltip:AddLine(string.format("Req. level %d  ·  Quest %s", e.level, table.concat(e.quests, " / ")), 0.82, 0.86, 0.92)
     if e.where then
         GameTooltip:AddLine("Location: " .. formatWhereLine(e.where, true), 0.78, 0.84, 0.90, true)
     end
@@ -1000,7 +1000,7 @@ local function stepTooltip(row)
     local nav = (e.state == "active" and e.complete and e.turnin) or e.where
     if nav and nav[2] and nav[3] then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(TomTom and "Click: set TomTom arrow." or "Click: set map pin / print coords.", 0.55, 0.60, 0.68)
+        GameTooltip:AddLine(FP.Theme.FormatHint(TomTom and "Click: set TomTom arrow." or "Click: set map pin / print coords."), 1, 1, 1, true)
     end
     GameTooltip:Show()
 end
