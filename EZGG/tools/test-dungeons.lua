@@ -223,7 +223,7 @@ D.SetTracked("sunkentemple", true)
 local xpTrack = D.TrackerLines()
 local sawXPOnTrack = false
 for _, line in ipairs(xpTrack) do
-    if line:find("The Green Drake") and line:find("6.4k") then sawXPOnTrack = true end
+    if line:find("The Green Drake") and line:find("6.4k XP", 1, true) then sawXPOnTrack = true end
 end
 fails(sawXPOnTrack, "HUD tracker shows inline XP on quest rows")
 D.SetTracked("sunkentemple", false)

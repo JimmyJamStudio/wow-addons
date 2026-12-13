@@ -447,6 +447,15 @@ function FP.ShortXP(xp)
     return tostring(math.floor(xp + 0.5))
 end
 
+-- The XP a quest gives, as a badge after its name: " 6.4k XP" in the soft purple used for XP
+-- in tooltips. "" when there's no XP.
+FP.XP_COLOR = "|cffb48eff"
+function FP.XPBadge(xp)
+    local short = FP.ShortXP(xp)
+    if not short then return "" end
+    return " " .. FP.XP_COLOR .. short .. " XP|r"
+end
+
 -- Format a single quest objective line with crisp white current count + colored target count:
 --   0/15   -> white 0 / warm gold 15 + crisp light label
 --   4/15   -> white 4 / bright teal 15 + crisp white label (in progress!)

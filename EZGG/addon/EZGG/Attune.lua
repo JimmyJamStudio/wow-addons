@@ -692,7 +692,7 @@ function A.TrackerLines()
                 meta[hdrIdx].sub = "|cff33f29eAttunement complete|r"
             else
                 out[hdrIdx] = attIcon .. string.format("|cff33f29e%s|r", att.name)
-                local xpBit = (xpLeft and xpLeft > 0) and (" · |cff8892a8" .. ((FP.ShortXP and FP.ShortXP(xpLeft)) or formatNum(xpLeft)) .. " XP|r") or ""
+                local xpBit = (xpLeft and xpLeft > 0) and (" · |cffb48eff" .. ((FP.ShortXP and FP.ShortXP(xpLeft)) or formatNum(xpLeft)) .. " XP|r") or ""
                 meta[hdrIdx].sub = string.format("|cffc8d0dc%d/%d steps|r%s", done, total, xpBit)
                 -- Show every currently active or ready step (so all 3 parallel Test of Skulls
                 -- quests show at once), plus any active optional UBRS key step.
@@ -734,7 +734,7 @@ function A.TrackerLines()
                     local sfx = (e.xp and e.xp > 0) and ((FP.ShortXP and FP.ShortXP(e.xp))
                         or (e.xp >= 1000 and string.format("%.1fk", math.floor(e.xp / 100 + 0.5) / 10) or tostring(e.xp)))
                     if sfx then
-                        lineText = lineText .. " |cff8892a8" .. sfx .. "|r"
+                        lineText = lineText .. " |cffb48eff" .. sfx .. " XP|r"
                     end
                     local idx = #out + 1
                     out[idx] = lineText

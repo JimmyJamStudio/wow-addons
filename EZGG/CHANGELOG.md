@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-13
+
+### Changed
+- **Quest XP Says "XP" (`Theme.lua`, `Goals.lua`, `Attune.lua`, `Dungeons.lua`):** The number after a quest in the tracker, the Attunements list and the Dungeons quest list (*6.4k*) didn't say what it was. It now reads *6.4k XP*, in the soft purple tooltips already use for XP, instead of grey.
+
 ## [0.3.16] - 2026-12-13
 
 ### Fixed

@@ -2052,7 +2052,7 @@ function D.TrackerLines()
                         local sfx = (qxp and qxp > 0) and ((FP.ShortXP and FP.ShortXP(qxp))
                             or (qxp >= 1000 and string.format("%.1fk", math.floor(qxp / 100 + 0.5) / 10) or tostring(qxp)))
                         if sfx then
-                            lineText = lineText .. " |cff8892a8" .. sfx .. "|r"
+                            lineText = lineText .. " |cffb48eff" .. sfx .. " XP|r"
                         end
                         local idx = #out + 1
                         out[idx] = lineText

@@ -266,6 +266,8 @@ local G = FP.Goals
 fails(FP.ShortXP(6350) == "6.4k", "ShortXP rounds 6350 half-up to 6.4k, got " .. tostring(FP.ShortXP(6350)))
 fails(FP.ShortXP(10000) == "10k", "ShortXP formats 10000 as 10k, got " .. tostring(FP.ShortXP(10000)))
 fails(FP.ShortXP(510) == "510", "ShortXP formats 510 as 510")
+fails(FP.XPBadge(6350) == " |cffb48eff6.4k XP|r", "XP badge says XP: " .. tostring(FP.XPBadge(6350)))
+fails(FP.XPBadge(0) == "" and FP.XPBadge(nil) == "", "No XP, no badge")
 local f0 = FP.FormatObjective({ text = "0/15 Anvilrage Guardsman slain", finished = false })
 local f4 = FP.FormatObjective({ text = "Anvilrage Guardsman slain: 4/15", finished = false })
 local f15 = FP.FormatObjective({ text = "15/15 Anvilrage Guardsman slain", finished = true })

@@ -2787,8 +2787,7 @@ local function buildZoneQuestRows(showQItems)
                 or (q.dungeonOf and (" |cff6bb0ff[" .. q.dungeonOf .. "]|r"))
                 or (q.attuneOf and (" |cffb18ce0[" .. q.attuneOf .. "]|r"))
                 or ""
-            local xpShort = FP.ShortXP and FP.ShortXP(q.xp)
-            local xpBadge = xpShort and (" |cff8892a8" .. xpShort .. "|r") or ""
+            local xpBadge = FP.XPBadge and FP.XPBadge(q.xp) or ""
 
             local subParts = {}
             if q.isFailed then
