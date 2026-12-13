@@ -354,15 +354,52 @@ local function buildWindow()
     end)
     win.scanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    win.profitBtn = T.Button(win.header, 100, 22, "Craft profits", { small = true })
+    win.profitBtn:SetPoint("RIGHT", win.scanBtn, "LEFT", -6, 0)
+    win.profitBtn:SetScript("OnClick", function()
+        if FP.CraftUI and FP.CraftUI.ShowProfit then FP.CraftUI.ShowProfit() end
+    end)
+    win.profitBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Craft profits", 1, 1, 1)
+        T.AddTipBody(GameTooltip, "What each recipe you know earns at these prices: sale price after the AH cut, minus the materials.\nClick: open the Profit list for your professions")
+        GameTooltip:Show()
+    end)
+    win.profitBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     win.statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    win.statusText:SetPoint("RIGHT", win.scanBtn, "LEFT", -10, 0)
-    win.statusText:SetWidth(240)
+    win.statusText:SetPoint("RIGHT", win.profitBtn, "LEFT", -10, 0)
+    win.statusText:SetWidth(200)
     win.statusText:SetJustifyH("RIGHT")
     win.statusText:SetWordWrap(false)
 
     -- Left Sidebar: Search box + 4 Radar Tabs + Scrollable Item List
-    win.search = T.Input(win, SIDE_W, 22, { placeholder = "Search items..." })
+    win.search = T.Input(win, SIDE_W - 98, 22, { placeholder = "Search items..." })
     win.search:SetPoint("TOPLEFT", 12, -44)
+
+    -- Which Auction House to show: your faction's or the neutral one (Booty Bay,
+    -- Gadgetzan, Everlook). Locked to the open AH while you're at one.
+    win.houseBtn = T.Button(win, 94, 22, "Horde AH", { small = true })
+    win.houseBtn:SetPoint("LEFT", win.search, "RIGHT", 4, 0)
+    win.houseBtn:SetScript("OnClick", function()
+        local Mk = M()
+        if Mk.IsHouseLocked() then
+            FP:Print("You're at the " .. Mk.HouseName() .. ": EZGG shows its prices while it's open.")
+            return
+        end
+        Mk.SetViewNeutral(not Mk.IsNeutral())
+        UI.Update()
+        if FP.CraftUI and FP.CraftUI.Update then FP.CraftUI.Update() end
+    end)
+    win.houseBtn:SetScript("OnEnter", function(self)
+        local Mk = M()
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Showing the " .. Mk.HouseName(), 1, 1, 1)
+        T.AddTipBody(GameTooltip, "Booty Bay, Gadgetzan and Everlook share one neutral Auction House with its own prices and a 15% cut (5% at your faction's). EZGG keeps their prices apart and scans whichever one you're standing at.\n" ..
+            (Mk.IsHouseLocked() and "Locked to the AH you have open." or "Click: switch to the " .. Mk.HouseName(Mk.OtherHouse())))
+        GameTooltip:Show()
+    end)
+    win.houseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     win.search:SetScript("OnTextChanged", function(self)
         searchQuery = self:GetText() or ""
         dropsShown = 10
@@ -695,6 +732,10 @@ function UI.Update()
     win.tipBtn:SetActive(root.tooltips ~= false)
     win.statusText:SetText(string.format("%d items · Last scan: %s",
         Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
+    if win.houseBtn then
+        win.houseBtn:SetText(Mk.HouseName())
+        win.houseBtn:SetActive(Mk.IsNeutral())
+    end
 
     local radar = Mk.Radar(searchQuery)
     local dropsList = radar.drops or {}

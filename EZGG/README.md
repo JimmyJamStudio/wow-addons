@@ -29,6 +29,7 @@
 ### Built-In 3D Waypoint Arrow & AH Market Suite (Zero External Dependencies)
 - **Open Floating 64-Angle 3D Waypoint Arrow (`/way`):** Borderless 3D-perspective emerald directional arrow with smart 2-line **NPC / Quest** titles, live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and Blizzard map pin sync — no TomTom required.
 - **AH Market Analytics & Stock Charts (`/ezgg market`):** Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar, 45-day daily price & volume charts, **`Movers`** (Top 10 Price Drops & Top 10 Price Rises to farm/sell), **Sell High** bag alerts, and live item tooltip prices — no Auctionator required.
+- **Craft Profits (`/ezgg profit`, or *Craft profits* in the Market window):** Every recipe you know, priced from your last AH scan: what it sells for after the 5% AH cut, what the materials cost (the cheaper of the AH or a vendor), and the profit per craft, best earners first. Hover for the breakdown, how many you can make right now, and whether crafting beats selling the materials you farmed. Reads your recipes from your own profession window, so no other addon is needed.
 - **Direct 2-Click AH Shopping Drawer:** Auto-populates your active Craft Goals + missing mats + custom items, jumps Blizzard's AH straight to each item with quantity pre-filled, and lets you buy directly from the drawer (**`Buy xN` → `CONFIRM xN`**) with instant **`Bought (in mail)`** checkoff and **`Next Item ->`**.
 
 ### All 28 WoW: Forever Dungeons, Attunements, Secrets & Map Patrols
@@ -44,7 +45,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.11.zip` (or `EZGG-0.3.11-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.12.zip` (or `EZGG-0.3.12-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

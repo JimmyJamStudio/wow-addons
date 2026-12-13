@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-13
+
+### Added
+- **Craft Profits (`Profit.lua`, `/ezgg profit`):** A new **Profit** tab in the Crafting window (also opened by *Craft profits* in the Market window) lists every recipe you know with what it earns at the prices EZGG has seen on the AH: the sale price after the 5% Auction House cut, minus the materials at the cheaper of the AH or a vendor. Recipes are grouped into *Money makers*, *Break even or a loss* and *Missing prices*, best earners first. Each row shows the sale price, material cost, how many are listed (amber when only a few are, so it may sell slowly), whether the price is rising or falling, and how many you can make right now. Hover for each material's price and where it comes from, and whether crafting beats selling the materials if you farmed them yourself; click for the item's price history, Shift-click to link it. EZGG reads your recipes from your own profession window and remembers vendor prices from every vendor you open, so it works without any other addon.
+
+### Fixed
+- **Neutral Auction House Mixed Into Your Faction's Prices (`Market.lua`, `MarketUI.lua`):** Booty Bay, Gadgetzan and Everlook share one neutral Auction House between the factions, with its own prices and a 15% cut, but EZGG saved a scan there as your faction's prices and history. Each house now keeps its own prices. EZGG uses the house you're standing at while an AH is open; otherwise a new switch next to the Market window's search box picks your faction's house or the neutral one. That choice also sets which prices and cut the Profit tab uses. Item tooltips show the other house's price on a second line when EZGG has one. Neutral scans saved before this update stay mixed into your faction's history, and the next faction-AH scan replaces those current prices.
+
 ## [0.3.11] - 2026-12-12
 
 ### Added

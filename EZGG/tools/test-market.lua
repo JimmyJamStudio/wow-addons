@@ -457,4 +457,64 @@ do
     root.watch[2] = nil
 end
 
+-- 10. Neutral Auction House (Booty Bay, Gadgetzan, Everlook): its own prices and a 15% cut.
+do
+    fire("AUCTION_HOUSE_CLOSED")
+    local sub, zone = "", "Orgrimmar"
+    _G.GetSubZoneText = function() return sub end
+    _G.GetRealZoneText = function() return zone end
+    fails(M.DetectHouse() == "Horde", "Orgrimmar's AH is the Horde house")
+    sub = "Booty Bay"
+    fails(M.DetectHouse() == "Neutral", "Booty Bay's AH is neutral")
+    sub, zone = "", "Tanaris"
+    fails(M.DetectHouse() == "Neutral", "An AH in Tanaris (Gadgetzan) is neutral")
+    zone = "Somewhere"
+    local oldMap = _G.C_Map
+    _G.C_Map = {
+        GetBestMapForUnit = function() return 9001 end,
+        GetMapInfo = function(m) if m == 9001 then return { name = "Frostsaber Rock", parentMapID = 1452 } end end,
+    }
+    fails(M.DetectHouse() == "Neutral", "A map inside Winterspring (Everlook) is neutral")
+    _G.C_Map = oldMap
+
+    local hordeRune = M.Price(14047)
+    fails(hordeRune and M.House() == "Horde" and M.AHCut() == 0.05, "Horde house by default, 5% cut")
+
+    sub, zone = "Gadgetzan", "Tanaris"
+    printed = {}
+    fire("AUCTION_HOUSE_SHOW")
+    fails(M.House() == "Neutral" and M.IsHouseLocked() and M.AHCut() == 0.15, "At Gadgetzan: Neutral house, 15% cut")
+    fails(printed[1] and printed[1]:find("Neutral Auction House", 1, true), "Chat says the neutral AH is kept apart")
+    fails(M.Price(14047) == nil, "The neutral house starts without the Horde house's prices")
+    M.RecordItemSnapshot(14047, "Runecloth", 132903, 1, { 2500 }, 30, 3, nowT)
+    fails(M.Price(14047) == 2500, "Neutral scan saves a neutral price")
+    fails(M.Price(14047, "Horde") == hordeRune, "Neutral scan leaves the Horde price alone")
+    fails(M.SetViewNeutral(false) == false and M.House() == "Neutral", "Can't switch houses while one is open")
+    fire("AUCTION_HOUSE_CLOSED")
+    fails(M.House() == "Horde" and M.Price(14047) == hordeRune, "Closing the AH goes back to the Horde house")
+    fails(M.SetViewNeutral(true) and M.House() == "Neutral" and M.Price(14047) == 2500, "Pick the neutral house while no AH is open")
+    fails(M.HouseName() == "Neutral AH" and M.HouseName("Horde") == "Horde AH" and M.OtherHouse() == "Horde", "House names")
+
+    -- Item tooltips show the house you're looking at, plus the other one when EZGG has its price.
+    local cb
+    _G.Enum = _G.Enum or {}
+    _G.Enum.TooltipDataType = { Item = 0 }
+    _G.TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) cb = fn end }
+    fire("PLAYER_LOGIN")
+    local tt = { lines = {} }
+    function tt:AddDoubleLine(l) self.lines[#self.lines + 1] = l end
+    cb(tt, { id = 14047 })
+    fails(tt.lines[1] and tt.lines[1]:find("EZGG Neutral AH:", 1, true), "Tooltip names the neutral house")
+    fails(tt.lines[2] and tt.lines[2]:find("Horde AH:", 1, true), "Tooltip adds the Horde house's price")
+    M.SetViewNeutral(false)
+    tt.lines = {}
+    cb(tt, { id = 14047 })
+    fails(tt.lines[1]:find("EZGG AH:", 1, true) and tt.lines[2]:find("Neutral AH:", 1, true), "From the Horde house: neutral price second")
+    tt.lines = {}
+    cb(tt, { id = 13466 })
+    fails(#tt.lines == 1, "No second line when the other house has no price")
+    _G.TooltipDataProcessor = nil
+    sub, zone = "", "Orgrimmar"
+end
+
 print("OK market")

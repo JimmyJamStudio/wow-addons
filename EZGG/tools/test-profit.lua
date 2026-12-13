@@ -1,0 +1,217 @@
+-- Offline unit tests for EZGG Profit.lua (craft profits from your own recipes and AH prices).
+--   luajit tools/test-profit.lua addon/EZGG
+local dir = arg[1] or "addon/EZGG"
+
+local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
+
+local handlers = {}
+local FP = { db = {} }
+function FP:Print() end
+function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; handlers[ev][#handlers[ev] + 1] = fn end
+function FP:Schedule(_, _, fn) if fn then fn() end end
+local function fire(ev, ...) for _, fn in ipairs(handlers[ev] or {}) do fn(ev, ...) end end
+
+_G.time = function() return 1797000000 end
+
+-- Items
+local LEATHER, SALT, THREAD, KIT, BOOTS, DYE, ENCHANT_DUST = 4234, 4289, 2321, 4265, 5966, 2324, 10940
+local names = { [LEATHER] = "Heavy Leather", [SALT] = "Salt", [THREAD] = "Fine Thread", [KIT] = "Heavy Armor Kit",
+                [BOOTS] = "Guardian Gloves", [DYE] = "Bleach", [ENCHANT_DUST] = "Strange Dust" }
+local vendorSell = { [KIT] = 250, [BOOTS] = 1200 }
+_G.C_Item = { GetItemNameByID = function(id) return names[id] end }
+_G.GetItemInfo = function(id)
+    if not names[id] then return nil end
+    return names[id], "|Hitem:" .. id .. "|h", 2, nil, nil, nil, nil, nil, nil, nil, vendorSell[id]
+end
+
+-- Market (prices from the last AH scan)
+local ah = {}       -- id -> { price, stale, listed, trend }
+FP.Market = {
+    Price = function(id) local r = ah[id]; if r then return r.price, 1796990000, r.stale end end,
+    Summary = function(id) local r = ah[id]; if r then return { volNow = r.listed or 10, trend = r.trend or "FLAT", days = 3 } end end,
+    DB = function() return { items = next(ah) and { [1] = true } or {} } end,
+    FormatGold = function(c) return tostring(math.floor(c)) .. "c" end,
+    FormatAge = function() return "1h ago" end,
+}
+
+-- Crafting (bags and bank, recipe library)
+local bags, bank = {}, {}
+local lib = nil
+FP.Crafting = {
+    Inventory = function() return bags, bank end,
+    MaxCrafts = function(reagents, b, k)
+        local total, fromBags = math.huge, math.huge
+        for id, need in pairs(reagents) do
+            total = math.min(total, math.floor(((b[id] or 0) + (k[id] or 0)) / need))
+            fromBags = math.min(fromBags, math.floor((b[id] or 0) / need))
+        end
+        return total, fromBags
+    end,
+    Lib = function() return lib end,
+    IsLearned = function(_, id) return id == 3000 end,
+}
+
+-- Profession window
+local recipes = {
+    [1001] = { learned = true, name = "Heavy Armor Kit", out = KIT, qmin = 1, qmax = 1, slots = { { LEATHER, 5 }, { THREAD, 1 } } },
+    [1002] = { learned = true, name = "Guardian Gloves", out = BOOTS, qmin = 1, qmax = 1, slots = { { LEATHER, 4 }, { SALT, 2 } } },
+    [1003] = { learned = false, name = "Unknown Thing", out = 9999, slots = { { LEATHER, 1 } } },
+    [1004] = { learned = true, name = "Enchant Bracer", out = nil, slots = { { ENCHANT_DUST, 1 } } },
+    [1005] = { learned = true, name = "Bleach x2", out = DYE, qmin = 1, qmax = 3, slots = { { SALT, 1 } } },
+}
+_G.C_TradeSkillUI = {
+    GetRecipeInfo = function(id) local r = recipes[id]; return r and { learned = r.learned, name = r.name } end,
+    GetRecipeSchematic = function(id)
+        local r = recipes[id]
+        local slots = {}
+        for _, s in ipairs(r.slots) do slots[#slots + 1] = { reagents = { { itemID = s[1] } }, quantityRequired = s[2] } end
+        return { outputItemID = r.out, quantityMin = r.qmin, quantityMax = r.qmax, reagentSlotSchematics = slots }
+    end,
+}
+
+assert(loadfile(dir .. "/Profit.lua"))("EZGG", FP)
+local P = FP.Profit
+fails(P, "Profit.lua sets FP.Profit")
+
+-- 1. Reading recipes from the profession window
+fails(not P.HasBook(165), "No recipe book before the window opens")
+local _, anyBefore = P.Recipes(165)
+fails(not anyBefore, "No recipe data before the window opens")
+local n = P.CaptureRecipes(165, "Leatherworking", { 1001, 1002, 1003, 1004, 1005 })
+fails(n == 4, "Reads the 4 known recipes (skips the unlearned one), got " .. n)
+local book = FP.db.recipeBook[165]
+fails(book.name == "Leatherworking" and book.r[1001].i == KIT and book.r[1001].g[LEATHER] == 5, "Saves product and reagents")
+fails(book.r[1005].y == 2, "Average yield of a 1-3 craft is 2")
+fails(book.r[1003] == nil, "Unlearned recipe is not saved")
+local list, any = P.Recipes(165)
+fails(any and list[1001] and list[1002] and list[1005] and not list[1004], "Enchants (no item) are left out of profits")
+
+-- Later in the session only new recipes are read; the old ones stay.
+recipes[1003].learned = true
+n = P.CaptureRecipes(165, "Leatherworking", { 1001, 1002, 1003, 1004, 1005 })
+fails(n == 1 and FP.db.recipeBook[165].r[1003] and FP.db.recipeBook[165].r[1001], "Second open reads only the new recipe")
+
+-- A window that isn't ready (nothing learned yet) never wipes a saved book.
+local saved = FP.db.recipeBook[165]
+P.CaptureRecipes(999, "Other", {})
+fails(FP.db.recipeBook[165] == saved, "Empty read leaves other books alone")
+
+-- 2. Vendor prices
+local merchant = {
+    { id = THREAD, price = 500, stack = 5, avail = -1 },          -- 100 each, unlimited
+    { id = LEATHER, price = 50, stack = 1, avail = 1 },           -- limited stock: ignored
+    { id = SALT, price = 50, stack = 1, avail = -1, ext = true }, -- costs tokens: ignored
+}
+_G.GetMerchantNumItems = function() return #merchant end
+_G.GetMerchantItemInfo = function(i) local m = merchant[i]; return "x", nil, m.price, m.stack, m.avail, true, true, m.ext end
+_G.GetMerchantItemID = function(i) return merchant[i].id end
+fire("MERCHANT_SHOW")
+fails(P.VendorPrice(THREAD) == 100, "Vendor price is per unit (500 for 5 = 100), got " .. tostring(P.VendorPrice(THREAD)))
+fails(P.VendorPrice(LEATHER) == nil, "Limited-stock vendor items are not vendor prices")
+fails(P.VendorPrice(SALT) == nil, "Items bought with tokens are not vendor prices")
+merchant[1].price = 1000
+fire("MERCHANT_SHOW")
+fails(P.VendorPrice(THREAD) == 100, "The cheapest vendor price seen is kept")
+
+-- 3. Unit cost: the cheaper of vendor and AH
+ah[THREAD] = { price = 80 }
+local c, src = P.UnitCost(THREAD)
+fails(c == 80 and src == "ah", "AH cheaper than vendor -> AH")
+ah[THREAD] = { price = 300 }
+c, src = P.UnitCost(THREAD)
+fails(c == 100 and src == "vendor", "Vendor cheaper than AH -> vendor")
+fails(P.UnitCost(SALT) == nil, "No price anywhere -> nil")
+
+-- 4. Profit math
+ah[LEATHER] = { price = 200 }
+ah[KIT] = { price = 2000, listed = 12, trend = "UP" }
+bags[LEATHER], bags[THREAD] = 12, 3
+bank[LEATHER] = 5
+local e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
+-- mats 5*200 + 1*100 = 1100; revenue 2000 * 0.95 = 1900; profit 800
+fails(e.cost == 1100, "Material cost 1100, got " .. e.cost)
+fails(e.revenue == 1900, "Revenue after the 5% cut 1900, got " .. tostring(e.revenue))
+fails(e.profit == 800 and P.Group(e) == "profit", "Profit 800, got " .. tostring(e.profit))
+-- Farmed leather sells for 5*200*0.95 = 950; the thread is bought from a vendor anyway (100) -> 1900 - 950 - 100
+fails(e.vsRaw == 850, "Crafting beats selling the mats by 850, got " .. tostring(e.vsRaw))
+fails(e.crafts == 3 and e.fromBags == 2, "Can make 3 (17 leather), 2 from bags alone; got " .. tostring(e.crafts) .. "/" .. tostring(e.fromBags))
+fails(e.listed == 12 and e.trend == "UP", "Supply and trend come from the Market summary")
+local row = P.RowText(e)
+fails(row:find("sells 2000c", 1, true) and row:find("mats 1100c", 1, true) and row:find("12 listed", 1, true)
+    and row:find("rising", 1, true) and row:find("make 3", 1, true), "Row text: " .. row)
+local tip = P.TipBody(e)
+fails(tip:find("5x Heavy Leather: 200c each, AH", 1, true) and tip:find("1x Fine Thread: 100c each, vendor", 1, true),
+    "Tip lists each material with its price source:\n" .. tip)
+fails(tip:find("Profit per craft:", 1, true) and tip:find("crafting earns 850c more", 1, true), "Tip has profit and farm comparison")
+fails(tip:find("You can make 3 now (2 from your bags", 1, true), "Tip says how many you can make")
+fails(tip:find("Click:", 1, true) and tip:find("Shift-click:", 1, true), "Tip ends with the click hints")
+
+-- A loss, with few listed
+ah[BOOTS] = { price = 600, listed = 2 }
+ah[SALT] = { price = 50 }
+e = P.Evaluate(1002, P.Recipes(165)[1002], bags, bank)
+-- mats 4*200 + 2*50 = 900; revenue 570; profit -330
+fails(e.profit == -330 and P.Group(e) == "loss", "Loss of 330, got " .. tostring(e.profit))
+fails(P.RowText(e):find("|cffffb84d2 listed", 1, true), "Few listed is flagged in amber")
+fails(P.TipBody(e):find("Only 2 listed", 1, true), "Tip warns it may sell slowly")
+fails(P.TipBody(e):find("selling them as they are earns", 1, true), "Tip says when selling the mats is better")
+
+-- Yield: 2 Bleach per craft from 1 Salt
+ah[DYE] = { price = 100 }
+e = P.Evaluate(1005, P.Recipes(165)[1005], bags, bank)
+fails(e.revenue == 190 and e.profit == 140, "Yield 2: revenue 190, profit 140; got " .. tostring(e.revenue) .. "/" .. tostring(e.profit))
+
+-- Unpriced: product never seen on the AH
+ah[KIT] = nil
+e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
+fails(e.profit == nil and P.Group(e) == "unpriced", "No sale price -> unpriced")
+fails(P.RowText(e):find("a vendor pays", 1, true) and P.RowText(e):find("250c", 1, true), "Unpriced row shows what a vendor pays")
+-- Unpriced: a material has no price
+ah[KIT] = { price = 2000 }
+ah[LEATHER] = nil
+e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
+fails(e.profit == nil and P.RowText(e):find("no price: Heavy Leather", 1, true), "Missing material price is named")
+ah[LEATHER] = { price = 200 }
+
+-- Old prices are flagged
+ah[KIT] = { price = 2000, stale = true }
+e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
+fails(e.stale and P.TipBody(e):find("Some prices are old", 1, true), "Old prices are flagged")
+ah[KIT] = { price = 2000, listed = 12 }
+
+-- 5. Whole profession: best earners first, unpriced last
+local all, anyData = P.ForProfession(165)
+fails(anyData and #all == 4, "Four item recipes listed (1001, 1002, 1003, 1005), got " .. #all)
+fails(all[1].id == 1001 and all[2].id == 1005 and all[3].id == 1002, "Sorted by profit: kit, bleach, gloves")
+fails(all[4].profit == nil, "Unpriced recipe last")
+
+-- ProfessionDB, when installed, only adds recipes the window hasn't shown
+lib = {
+    GetRecipes = function() return {
+        [1001] = { name = "Kit (lib)", craftedItemId = KIT, reagents = { [LEATHER] = 99 } },
+        [3000] = { name = "Lib-only", craftedItemId = BOOTS, reagents = { [LEATHER] = 1 } },
+        [3001] = { name = "Not learned", craftedItemId = BOOTS, reagents = { [LEATHER] = 1 } },
+    } end,
+}
+local withLib = P.Recipes(165)
+fails(withLib[1001].reagents[LEATHER] == 5, "The profession window wins over ProfessionDB")
+fails(withLib[3000] and not withLib[3001], "ProfessionDB adds learned recipes the window hasn't shown")
+local fromLibOnly, anyLib = P.Recipes(171)
+fails(anyLib and fromLibOnly[3000], "Works from ProfessionDB alone for a profession not opened yet")
+lib = nil
+
+-- Prices from the neutral AH: its 15% cut
+FP.Market.AHCut = function() return 0.15 end
+FP.Market.HouseName = function() return "Neutral AH" end
+e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
+fails(e.revenue == 1700 and e.profit == 600, "Neutral 15% cut: revenue 1700, profit 600; got " .. tostring(e.revenue))
+fails(P.TipBody(e):find("at the Neutral AH", 1, true) and P.TipBody(e):find("15% cut", 1, true), "Tip names the neutral house and its cut")
+FP.Market.AHCut, FP.Market.HouseName = nil, nil
+
+-- 6. Words
+fails(P.FormatSigned(800) == "|cff40e080+|r800c", "Signed profit: " .. P.FormatSigned(800))
+fails(P.FormatSigned(-330) == "|cffff6060-|r330c", "Signed loss: " .. P.FormatSigned(-330))
+fails(P.FormatSigned(0):find("0", 1, true), "Zero profit")
+fails(P.HasPrices(), "HasPrices with AH data")
+
+print("OK test-profit")

@@ -213,6 +213,10 @@ local function scanOpenProfession()
         end
     end
     if not any then return end
+    if FP.Profit and FP.Profit.CaptureRecipes then
+        local okP, errP = pcall(FP.Profit.CaptureRecipes, profID, base.professionName, ids)
+        if not okP then geterrorhandler()(errP) end
+    end
     FP.db.learned = FP.db.learned or {}
     FP.db.learned[profID] = set
     if FP.db.learnedUnscanned then FP.db.learnedUnscanned[profID] = nil end

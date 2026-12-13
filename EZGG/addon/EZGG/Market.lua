@@ -46,20 +46,86 @@ local function currentDay(ts)
     return math.floor(((ts or (time and time()) or 0) / DAY_SEC))
 end
 
-local function realmKey()
-    local r = (GetRealmName and GetRealmName()) or "Forever"
-    local f = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
-    return r .. "-" .. f
+---------------------------------------------------------------------------
+-- Which Auction House. Booty Bay, Gadgetzan and Everlook share one neutral house between
+-- the factions, with its own prices and a 15% cut (5% at your faction's house). Each house
+-- keeps its own prices: "<realm>-Horde", "<realm>-Alliance", "<realm>-Neutral".
+-- While an AH is open everything uses that house; otherwise the one you picked in the
+-- Market window (your faction's by default).
+---------------------------------------------------------------------------
+local NEUTRAL = "Neutral"
+local NEUTRAL_TOWNS = { ["Booty Bay"] = true, ["Gadgetzan"] = true, ["Everlook"] = true }
+-- Those towns' zones have no faction Auction House, so the zone is enough.
+local NEUTRAL_MAPS = { [1434] = true, [1446] = true, [1452] = true, [210] = true }  -- Stranglethorn, Tanaris, Winterspring, Cape of Stranglethorn
+local NEUTRAL_ZONES = { ["Stranglethorn Vale"] = true, ["The Cape of Stranglethorn"] = true,
+                        ["Tanaris"] = true, ["Winterspring"] = true }
+local CUT = { faction = 0.05, neutral = 0.15 }
+local openHouse   -- the house of the AH that's open, nil when none is
+
+local function playerFaction()
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    return (f == "Alliance" or f == "Horde") and f or "Horde"
 end
 
-function M.DB()
+-- "Neutral" when you're at a neutral Auction House, otherwise your faction.
+function M.DetectHouse()
+    local sub = GetSubZoneText and GetSubZoneText()
+    if sub and NEUTRAL_TOWNS[sub] then return NEUTRAL end
+    local zone = GetRealZoneText and GetRealZoneText()
+    if zone and NEUTRAL_ZONES[zone] then return NEUTRAL end
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    for _ = 1, 4 do
+        if not map or map == 0 then break end
+        if NEUTRAL_MAPS[map] then return NEUTRAL end
+        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+        if not info then break end
+        if info.name and (NEUTRAL_TOWNS[info.name] or NEUTRAL_ZONES[info.name]) then return NEUTRAL end
+        map = info.parentMapID
+    end
+    return playerFaction()
+end
+
+-- The house EZGG shows prices for right now.
+function M.House()
+    if openHouse then return openHouse end
+    return (EZGGMarketDB and EZGGMarketDB.viewNeutral) and NEUTRAL or playerFaction()
+end
+
+function M.IsNeutral(house) return (house or M.House()) == NEUTRAL end
+function M.HouseName(house)
+    house = house or M.House()
+    return house == NEUTRAL and "Neutral AH" or (house .. " AH")
+end
+-- The other house to compare with: Neutral from a faction house and the other way round.
+function M.OtherHouse(house)
+    return M.IsNeutral(house) and playerFaction() or NEUTRAL
+end
+-- What the house keeps of a sale.
+function M.AHCut(house) return M.IsNeutral(house) and CUT.neutral or CUT.faction end
+function M.IsHouseLocked() return openHouse ~= nil end
+
+-- Pick the house to look at while no AH is open. Returns false while one is open.
+function M.SetViewNeutral(on)
+    if openHouse then return false end
+    EZGGMarketDB = EZGGMarketDB or {}
+    EZGGMarketDB.viewNeutral = on and true or nil
+    return true
+end
+
+local function realmKey(house)
+    local r = (GetRealmName and GetRealmName()) or "Forever"
+    return r .. "-" .. (house or M.House())
+end
+
+-- The house's price table (default: the house shown now) and the account-wide root.
+function M.DB(house)
     EZGGMarketDB = EZGGMarketDB or {}
     EZGGMarketDB.version = 1
     EZGGMarketDB.realms = EZGGMarketDB.realms or {}
     EZGGMarketDB.watch = EZGGMarketDB.watch or {}
     EZGGMarketDB.shop = EZGGMarketDB.shop or {}
     if EZGGMarketDB.tooltips == nil then EZGGMarketDB.tooltips = true end
-    local rk = realmKey()
+    local rk = realmKey(house)
     local rdb = EZGGMarketDB.realms[rk]
     if not rdb then
         rdb = { items = {}, lastFullScan = 0, scanCount = 0 }
@@ -176,9 +242,9 @@ function M.RecordItemSnapshot(itemID, name, icon, quality, prices, totalVol, lis
     return rec
 end
 
-function M.GetRecord(itemID)
+function M.GetRecord(itemID, house)
     if not itemID then return nil end
-    local rdb = M.DB()
+    local rdb = M.DB(house)
     return rdb.items[itemID]
 end
 
@@ -186,8 +252,8 @@ end
 -- Returns lowest unit buyout, when it was seen, and whether that is stale (older than
 -- STALE_DAYS). Prices older than the history window (watched items keep their record)
 -- are not returned at all.
-function M.Price(itemID)
-    local rec = M.GetRecord(itemID)
+function M.Price(itemID, house)
+    local rec = M.GetRecord(itemID, house)
     if rec and rec.min and rec.min > 0 then
         local last = rec.last or 0
         local nowT = (time and time()) or last
@@ -1192,6 +1258,12 @@ function M.Analyze(itemID)
     return a
 end
 
+-- Prices, trend and supply for one item without counting your bags (cheap: cached per day).
+-- Read-only; nil when the item has no price.
+function M.Summary(itemID)
+    return analyzeCore(itemID)
+end
+
 -- Build categorized Market Radar lists: drops (Price Drops), rises (Price Rises), deals, sellBags, watchlist, all
 function M.Radar(query)
     local rdb, root = M.DB()
@@ -1671,10 +1743,18 @@ local function addMarketTooltip(tt, itemID)
     else
         tag = "|cff7c8594vol " .. tostring(a.volNow) .. "|r"
     end
+    local label = M.IsNeutral() and "EZGG Neutral AH:" or "EZGG AH:"
     tt:AddDoubleLine(
-        "|cff33f29eEZGG AH:|r " .. M.FormatGold(a.curMin, true),
-        tag .. " |cff646c7a(" .. M.FormatAge(a.last) .. ")|r"
+        "|cff33f29e" .. label .. "|r " .. M.FormatGold(a.curMin, true),
+        tag .. " |cffaab3c1(" .. M.FormatAge(a.last) .. ")|r"
     )
+    -- The other house's price too, when EZGG has one (Neutral vs your faction's).
+    local other = M.OtherHouse()
+    local op, oseen = M.Price(itemID, other)
+    if op then
+        tt:AddDoubleLine("|cff8fd8ff" .. M.HouseName(other) .. ":|r " .. M.FormatGold(op, true),
+            "|cffaab3c1(" .. M.FormatAge(oseen) .. ")|r")
+    end
 end
 
 FP:On("PLAYER_LOGIN", function()
@@ -1720,6 +1800,11 @@ end
 
 local function onAHShow()
     ahOpen = true
+    openHouse = M.DetectHouse()
+    if openHouse == NEUTRAL and not M._neutralNoted then
+        M._neutralNoted = true
+        FP:Print("Neutral Auction House: EZGG keeps its prices separate from your faction's (15% cut here).")
+    end
     pcall(M.GuardSellFrames)
     invReady = true
     if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
@@ -1729,6 +1814,7 @@ local function onAHClosed()
     ahOpen = false
     M.CancelScan()
     M.CancelQuickBuy()
+    openHouse = nil
     if FP.MarketUI and FP.MarketUI.OnAHClosed then FP.MarketUI.OnAHClosed() end
 end
 

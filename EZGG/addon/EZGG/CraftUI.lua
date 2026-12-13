@@ -13,7 +13,7 @@ local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
 
-local win, scroll, content, search, planBtn, allBtn, specsBtn, groupSetBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
+local win, scroll, content, search, planBtn, allBtn, profitBtn, specsBtn, groupSetBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
 local tabs, rows = {}, {}
 local collapsedSections = {}
 
@@ -611,9 +611,78 @@ local function buildSpecs(prof, text)
     end
 end
 
+-- Profit view: every recipe you know, priced from your last AH scan (FP.Profit).
+local function qualityName(itemID, fallback)
+    local nameStr, _, q = GetItemInfo(itemID)
+    nameStr = nameStr or fallback or ("item " .. itemID)
+    local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if qc and qc.hex then return qc.hex .. nameStr .. "|r" end
+    return nameStr
+end
+
+local function buildProfit(prof, text)
+    local P = FP.Profit
+    local list, any = P.ForProfession(prof.id)
+    if not any then
+        addLine("note", "|cffffd200Open your " .. prof.name .. " window once so EZGG can read your recipes.|r")
+        addLine("note", "|cffc4c9d2EZGG saves them every time the window opens; no other addon is needed.|r")
+        return
+    end
+    if not P.HasPrices() then
+        addLine("note", "|cffffd200No Auction House prices yet: open the AH and press Scan AH in the Market window.|r")
+    end
+    addLine("note", string.format("|cffffd200Prices from the %s|r |cffc4c9d2(switch in the Market window). Profit = sale price after the %d%% cut,|r",
+        P.HouseName(), math.floor(P.Cut() * 100 + 0.5)))
+    addLine("note", "|cffc4c9d2minus materials at the cheaper of the AH or a vendor.|r")
+    addLine("note", "|cffc4c9d2Hover a row for the breakdown, including whether crafting beats selling the materials you farmed.|r")
+    addLine("gap")
+
+    local needle = (text or ""):lower()
+    local groups = { profit = {}, loss = {}, unpriced = {} }
+    for _, e in ipairs(list) do
+        local hay = (e.name or P.ItemName(e.itemID)):lower()
+        if needle == "" or hay:find(needle, 1, true) then
+            table.insert(groups[P.Group(e)], e)
+        end
+    end
+
+    local function row(e)
+        local left = qualityName(e.itemID, e.name)
+        if e.yield > 1 then left = left .. string.format(" |cffc4c9d2x%s|r", (e.yield % 1 == 0) and tostring(e.yield) or string.format("%.1f", e.yield)) end
+        lines[#lines + 1] = {
+            kind = "profit", left = left, mid = P.RowText(e),
+            right = e.profit and P.FormatSigned(e.profit) or "|cffc4c9d2?|r",
+            itemTip = e.itemID, tip = P.TipBody(e),
+            click = function()
+                if IsShiftKeyDown() then
+                    local link = select(2, GetItemInfo(e.itemID))
+                    if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+                elseif FP.MarketUI and FP.MarketUI.Show then
+                    FP.MarketUI.Show(e.itemID)
+                end
+            end,
+        }
+    end
+    local key = "profit:" .. prof.id .. ":"
+    addSection("Money makers", groups.profit, row,
+        needle ~= "" and "No profitable recipes match." or "Nothing you know makes a profit at the prices EZGG has seen.",
+        500, key .. "win", false)
+    addSection("Break even or a loss", groups.loss, row, "None.", 500, key .. "loss", true)
+    addSection("Missing prices", groups.unpriced, row,
+        "Every recipe has prices.", 500, key .. "unpriced", true)
+    if #groups.unpriced > 0 then
+        addLine("note", "|cffc4c9d2Missing prices fill in as you scan the AH and visit vendors that sell the materials.|r")
+    end
+end
+
 local function buildProfession(plan)
     lines = {}
     local prof = plan.prof
+    if (FP.db.craftView == "profit") and FP.Profit then
+        local text = search and search:GetText() or ""
+        buildProfit(prof, text:len() >= 2 and text or "")
+        return
+    end
     if not C.Lib() then
         addLine("note", "|cffff4040The recipe database isn't available.|r")
         addLine("note", "|cffffd200" .. C.LibProblem() .. "|r")
@@ -1218,9 +1287,13 @@ local function build()
         "Complete recipe catalog for this profession with exact NPC sources, locations, and specialization tags.")
     allBtn:SetPoint("LEFT", planBtn, "RIGHT", 4, 0)
 
+    profitBtn = viewTab("Profit", 70, "profit",
+        "What each recipe you know earns at current Auction House prices: sale price after the AH cut, minus the materials. Uses your last AH scan.")
+    profitBtn:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
+
     specsBtn = viewTab("Specializations", 118, "specs",
         "Specializations guide: unlock quests, trainers, required items, and every specialization-exclusive recipe.")
-    specsBtn:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
+    specsBtn:SetPoint("LEFT", profitBtn, "RIGHT", 4, 0)
 
     groupSetBtn = T.Button(win, 102, 22, "Group by Set", { small = true })
     groupSetBtn:SetPoint("TOPRIGHT", -14, -74)
@@ -1344,6 +1417,7 @@ function UI.Update()
     if view == "known" then view = "plan" end
     planBtn:SetShown(onProf)
     allBtn:SetShown(onProf)
+    profitBtn:SetShown(onProf)
     specsBtn:SetShown(hasSpecs)
     if groupSetBtn then
         local showGrp = onProf and (view == "plan" or view == "all")
@@ -1357,6 +1431,7 @@ function UI.Update()
     if onProf then
         planBtn:SetActive(view == "plan")
         allBtn:SetActive(view == "all")
+        profitBtn:SetActive(view == "profit")
         specsBtn:SetActive(view == "specs")
     end
     if UI.selected == WRITS_TAB then
@@ -1367,6 +1442,8 @@ function UI.Update()
         search.hint:SetText("Filter all / zone")
     elseif view == "specs" then
         search.hint:SetText("Filter spec recipes")
+    elseif view == "profit" then
+        search.hint:SetText("Filter profits")
     else
         search.hint:SetText("Search recipes")
     end
@@ -1429,6 +1506,18 @@ function UI.ShowTab(tab)
     FP.db.craftTab = tab
     win:Show()
     UI.Update()
+end
+
+-- The Profit list for the last profession you looked at (or your first one).
+function UI.ShowProfit()
+    if not win then build() end
+    FP.db.craftView = "profit"
+    local sel = UI.selected or FP.db.craftTab
+    if type(sel) ~= "number" then sel = nil end
+    UI.selected = sel
+    win:Show()
+    UI.Update()
+    scroll:SetVerticalScroll(0)
 end
 
 function UI.ShowGoals() UI.ShowTab(GOALS_TAB) end
