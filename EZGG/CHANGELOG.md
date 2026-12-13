@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-13
+
+### Added
+- **Gold Ledger (`Ledger.lua`, `/ezgg gold`, or *Gold* in the Market window):** EZGG now notes every change to your gold and files it under where it came from, judged by what was open at the time: AH sales, AH refunds, AH purchases and deposits, vendor sales and purchases, repairs, loot, quests, training, flights, trades, mail and postage, bank slots, or *Other* when it can't tell. AH sales are read from the sale mail itself, so each one records the item, its sale price and the cut the Auction House took. The Gold view in the Market window shows money in, money out and the net for today, yesterday, the last 7 or 30 days, for this character or all your characters; an Auction House summary (sold for, AH cut, bought, deposits paid and lost, net); your best sellers; and the gold each character has. Daily detail is kept for 62 days and monthly totals for two years. AH sales count when you take the gold from the mail. Built into EZGG: no other addon needed.
+
+### Fixed
+- **Minimap Button Logo Off-Centre (`UI.lua`):** The EZGG logo and its dark backing sat 1px right and 2px low inside the minimap button's ring. They're now centred on the ring, where standard minimap buttons put their icons.
+
 ## [0.3.12] - 2026-12-13
 
 ### Added

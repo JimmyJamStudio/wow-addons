@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.12"
+FP.version = "0.3.13"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -286,6 +286,7 @@ local HELP = {
     "/ezgg status - list every category and what you carry",
     "/ezgg craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/ezgg profit - what each recipe you know earns at current Auction House prices",
+    "/ezgg gold - gold ledger: money in and out by source (AH sales, vendors, loot, repairs...)",
     "/ezgg goals - craft goals: shopping list, vendor and auction house buying",
     "/ezgg tracker - show or hide the on-screen goal tracker",
     "/ezgg writs - your Craftsman's Writs (where to deliver) and every order",
@@ -323,6 +324,8 @@ SlashCmdList.EZGG = function(msg)
         FP.UI.ToggleOptions()
     elseif cmd == "craft" or cmd == "crafting" or cmd == "plan" then
         FP.CraftUI.Toggle()
+    elseif cmd == "gold" or cmd == "ledger" or cmd == "money" then
+        FP.MarketUI.ShowGold()
     elseif cmd == "profit" or cmd == "profits" then
         FP.CraftUI.ShowProfit()
     elseif cmd == "goals" or cmd == "goal" or cmd == "queue" or cmd == "shop" then

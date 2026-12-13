@@ -367,9 +367,25 @@ local function buildWindow()
     end)
     win.profitBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    win.goldBtn = T.Button(win.header, 60, 22, "Gold", { small = true })
+    win.goldBtn:SetPoint("RIGHT", win.profitBtn, "LEFT", -6, 0)
+    win.goldBtn:SetScript("OnClick", function()
+        local Lg = FP.Ledger
+        if not Lg then return end
+        if Lg.IsPanelShown() then Lg.HidePanel() else Lg.ShowPanel(win) end
+        UI.Update()
+    end)
+    win.goldBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Gold ledger", 1, 1, 1)
+        T.AddTipBody(GameTooltip, "Money in and out by where it came from (AH sales, vendors, loot, quests, repairs...), today, yesterday, 7 or 30 days, for this character or all of them.\nClick: show or hide the gold ledger")
+        GameTooltip:Show()
+    end)
+    win.goldBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     win.statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    win.statusText:SetPoint("RIGHT", win.profitBtn, "LEFT", -10, 0)
-    win.statusText:SetWidth(200)
+    win.statusText:SetPoint("RIGHT", win.goldBtn, "LEFT", -10, 0)
+    win.statusText:SetWidth(170)
     win.statusText:SetJustifyH("RIGHT")
     win.statusText:SetWordWrap(false)
 
@@ -732,6 +748,7 @@ function UI.Update()
     win.tipBtn:SetActive(root.tooltips ~= false)
     win.statusText:SetText(string.format("%d items · Last scan: %s",
         Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
+    if win.goldBtn then win.goldBtn:SetActive(FP.Ledger and FP.Ledger.IsPanelShown() or false) end
     if win.houseBtn then
         win.houseBtn:SetText(Mk.HouseName())
         win.houseBtn:SetActive(Mk.IsNeutral())
@@ -1033,7 +1050,17 @@ end
 function UI.Show(itemID)
     if itemID then selectedID = itemID end
     if not win then buildWindow() end
+    -- Asked for an item's prices: leave the gold ledger for the chart.
+    if itemID and FP.Ledger and FP.Ledger.IsPanelShown() then FP.Ledger.HidePanel() end
     win:Show()
+    UI.Update()
+end
+
+-- The Market window on its gold ledger (/ezgg gold).
+function UI.ShowGold()
+    if not win then buildWindow() end
+    win:Show()
+    if FP.Ledger then FP.Ledger.ShowPanel(win) end
     UI.Update()
 end
 

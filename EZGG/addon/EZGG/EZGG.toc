@@ -2,11 +2,11 @@
 ## Title: EZGG
 ## Notes: Tired of installing 10+ addons? EZGG is your All-in-One WoW: Forever HUD & Companion: 4 Skins (Emerald Forged & Warcraft Classic), 3D Waypoint Arrow, AH Market Charts & 1-Click Shopping List, All 28 Dungeons, Travel Gear Swap, Spell Rank Upgrader, Quick Potion/Trinket Bar, Crafting Planner & Secrets.
 ## Author: Jimmy Jam Studio
-## Version: 0.3.12
+## Version: 0.3.13
 ## Category: Quests & Leveling
 ## X-Curse-Project-ID: 1864776
 ## OptionalDeps: QuestieDB, ProfessionDB, Auctionator, TomTom
-## SavedVariables: EZGGCollectedDB, EZGGMarketDB
+## SavedVariables: EZGGCollectedDB, EZGGMarketDB, EZGGLedgerDB
 ## SavedVariablesPerCharacter: EZGGCharDB
 ## IconTexture: Interface\AddOns\EZGG\Media\logo
 ## AddonCompartmentFunc: EZGG_OnAddonCompartmentClick
@@ -39,5 +39,6 @@ Fishing.lua
 CraftUI.lua
 Market.lua
 Profit.lua
+Ledger.lua
 MarketUI.lua
 Collector.lua

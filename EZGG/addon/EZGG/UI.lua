@@ -394,15 +394,19 @@ local function buildMinimap()
 
     -- Classic Blizzard circular minimap button backing + EZGG emblem + sculpted ring
     -- matching standard addon minimap buttons, forged in EZGG's emerald metallic tint!
+    -- The ring (53x53 from the top-left corner) is centred at (15.5, -14.5) in this 31x31
+    -- button, 1px above the button's centre: backing and logo sit there, like standard
+    -- minimap buttons (LibDBIcon). They used to sit 1px right and 2px low.
+    local RING_X, RING_Y = 0, 1
     local bg = mini:CreateTexture(nil, "BACKGROUND")
     bg:SetSize(25, 25)
-    bg:SetPoint("CENTER", 1, -1)
+    bg:SetPoint("CENTER", RING_X, RING_Y)
     bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
     bg:SetVertexColor(0.03, 0.06, 0.07, 0.98)
 
     local icon = mini:CreateTexture(nil, "ARTWORK")
     icon:SetSize(18, 18)
-    icon:SetPoint("CENTER", 1, -1)
+    icon:SetPoint("CENTER", RING_X, RING_Y)
     icon:SetTexture(LOGO_TEX)
     -- Crop past logo.tga's thin rim and size to 18x18 inside the circular well so every letter breathes cleanly
     icon:SetTexCoord(0.14, 0.86, 0.14, 0.86)
@@ -414,8 +418,8 @@ local function buildMinimap()
     mini._border = border
     if UI.SyncMinimapSkin then UI.SyncMinimapSkin() end
 
-    mini:SetScript("OnMouseDown", function() icon:SetPoint("CENTER", 2, -2) end)
-    mini:SetScript("OnMouseUp",   function() icon:SetPoint("CENTER", 1, -1) end)
+    mini:SetScript("OnMouseDown", function() icon:SetPoint("CENTER", RING_X + 1, RING_Y - 1) end)
+    mini:SetScript("OnMouseUp",   function() icon:SetPoint("CENTER", RING_X, RING_Y) end)
     mini:SetScript("OnClick", function(self, btn)
         if btn == "RightButton" then
             UI.ShowMenu(self)
