@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.23"
+FP.version = "0.3.24"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -299,6 +299,7 @@ local HELP = {
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
+    "/ezgg queue - timer bars for battleground, arena and Dungeon Finder invites; click one to enter (/ezgg queue test)",
     "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
@@ -340,6 +341,24 @@ SlashCmdList.EZGG = function(msg)
         if on then FP:Print("Argent Dawn is on. Click the Dawn button (or /ezgg dawn toggle) to swap your trinket back.")
         elseif bag then FP:Print("Argent Dawn is off. Click the Dawn button (or /ezgg dawn toggle) to put it on.")
         else FP:Print("No Argent Dawn Commission in your bags. The Dawn button shows up once you carry one.") end
+    elseif cmd == "queue" or cmd == "pop" or cmd == "pvp" or cmd == "bg" then
+        local sub = (rest or ""):lower():match("^%s*(%S*)")
+        local c = FP.Queue.Config()
+        if sub == "test" then
+            c.shown = true
+            FP.Queue.Preview(true, 30)
+            FP:Print("Example queue pop bar for 30 seconds. Move it with /ezgg move.")
+            FP:Schedule("queuetest", 30, function() FP.Queue.Preview(false) end)
+        elseif sub == "on" or sub == "off" then
+            c.shown = (sub == "on")
+            FP.Queue.Refresh()
+            FP.Queue.Status()
+        elseif sub == "sound" then
+            c.sound = not c.sound
+            FP:Print("Queue pop warning sound (15 seconds left): " .. (c.sound and "on" or "off") .. ".")
+        else
+            FP.Queue.Status()
+        end
     elseif cmd == "gather" or cmd == "gathering" or cmd == "nodes" then
         local sub = (rest or ""):lower():match("^%s*(%S*)")
         if sub == "setup" or sub == "on" then

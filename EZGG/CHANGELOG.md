@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-14
+
+### Added
+- **Queue Pop Timers (`Queue.lua`, `/ezgg queue`):** When a battleground or arena queue pops, a bar counts down the time left to accept, one bar per invite, coloured by battleground (Alterac Valley blue, Warsong Gulch green, Arathi Basin gold, arenas red), and a Dungeon Finder bar if the game offers one. Click a bar to enter: it presses the Enter button on the game's own popup, as addons aren't allowed to accept an invite themselves. With two invites at once, only the one the game's popup is showing can be clicked from its bar. The time turns red with 15 seconds left, with one warning sound (`/ezgg queue sound` turns it off), and the game's taskbar icon flashes when a queue pops. During a fight, a bar that pops shows its timer but can't be clicked until the fight ends, as WoW won't let addons set up click buttons in combat; the game's popup works the whole time. Turn the bars off under HUD & Widgets in the EZGG menu; `/ezgg queue test` shows an example bar, and `/ezgg move` moves them.
+
 ## [0.3.23] - 2026-12-14
 
 ### Fixed

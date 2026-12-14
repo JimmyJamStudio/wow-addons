@@ -344,6 +344,13 @@ function UI.ShowMenu(anchor, opts)
               FP.Dawn.Update()
               reopen()
           end },
+        { text = dot(not (db.queuePop and db.queuePop.shown == false)) .. "Queue pop timers (BG / arena)", keepOpen = true,
+          value = function()
+              local c = FP.Queue.Config()
+              c.shown = not c.shown
+              FP.Queue.Refresh()
+              reopen()
+          end },
         { text = dot(db.potionBar and db.potionBar.shown ~= false) .. "Quick Potion Bar", keepOpen = true,
           value = function()
               db.potionBar = db.potionBar or { shown = true, count = 4, vertical = false }
