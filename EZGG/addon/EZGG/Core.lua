@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.18"
+FP.version = "0.3.19"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -156,6 +156,8 @@ local DEFAULTS = {
         markSound = true, markSoundCooldown = 15, lootReminder = true,
         maxRange = true, icon = 0,
     },
+    -- Pop-ups when an herb, ore vein or skinnable corpse is next to you (gathering professions only).
+    gather = { herbs = true, ore = true, skin = true, chat = false },
     craftView = "plan",   -- crafting planner: "plan" (skill-ups) or "known" (every known recipe)
     collector = { enabled = true }, -- passive account-wide Forever world data collector (EZGGCollectedDB)
     cats = {},
@@ -296,6 +298,7 @@ local HELP = {
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
+    "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
     "/ezgg minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
@@ -328,6 +331,13 @@ SlashCmdList.EZGG = function(msg)
         FP.MarketUI.ShowGold()
     elseif cmd == "profit" or cmd == "profits" then
         FP.CraftUI.ShowProfit()
+    elseif cmd == "gather" or cmd == "gathering" or cmd == "nodes" then
+        local sub = (rest or ""):lower():match("^%s*(%S*)")
+        if sub == "setup" or sub == "on" then
+            FP.Gather.Setup()
+        else
+            FP.Gather.Status()
+        end
     elseif cmd == "goals" or cmd == "goal" or cmd == "queue" or cmd == "shop" then
         FP.CraftUI.ShowGoals()
     elseif cmd == "tracker" then

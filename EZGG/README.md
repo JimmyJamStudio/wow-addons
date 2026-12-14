@@ -31,6 +31,7 @@
 - **AH Market Analytics & Stock Charts (`/ezgg market`):** Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar, 45-day daily price & volume charts, **`Movers`** (Top 10 Price Drops & Top 10 Price Rises to farm/sell), **Sell High** bag alerts, and live item tooltip prices — no Auctionator required.
 - **Craft Profits (`/ezgg profit`, or *Craft profits* in the Market window):** Every recipe you know, priced from your last AH scan: what it sells for after the 5% AH cut, what the materials cost (the cheaper of the AH or a vendor), and the profit per craft, best earners first. Hover for the breakdown, how many you can make right now, and whether crafting beats selling the materials you farmed. Reads your recipes from your own profession window, so no other addon is needed.
 - **Gold Ledger (`/ezgg gold`, or *Gold* in the Market window):** Money in and out by source (AH sales with item and AH cut, vendors, loot, quests, repairs, flights, training, deposits...) for today, yesterday, 7 or 30 days, per character or across all of them, plus net AH profit, best sellers and every character's gold.
+- **Gathering Alerts (`/ezgg gather`, Options > Alerts & Marks):** A pop-up and a ding when an herb, an ore vein or a skinnable corpse is right next to you, for the gathering professions you have and only when your skill is high enough, coloured by skill-up chance (orange, yellow, green, grey). Uses the game's Soft-Interact (about 10 yards; `/ezgg gather setup` turns it on, with the game's icon floating over the node).
 - **Direct 2-Click AH Shopping Drawer:** Auto-populates your active Craft Goals + missing mats + custom items, jumps Blizzard's AH straight to each item with quantity pre-filled, and lets you buy directly from the drawer (**`Buy xN` → `CONFIRM xN`**) with instant **`Bought (in mail)`** checkoff and **`Next Item ->`**.
 
 ### All 28 WoW: Forever Dungeons, Attunements, Secrets & Map Patrols
@@ -46,7 +47,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.18.zip` (or `EZGG-0.3.18-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.19.zip` (or `EZGG-0.3.19-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

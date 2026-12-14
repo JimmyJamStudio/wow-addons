@@ -4138,6 +4138,15 @@ local function buildOptions()
         { "Rexxar patrol route (Desolace/Feralas)", function() return db.rexxarRoute ~= false end, function(v) if FP.QuestMarks and FP.QuestMarks.ToggleRexxarRoute then FP.QuestMarks.ToggleRexxarRoute(v) else db.rexxarRoute = v end end },
     })
 
+    options.secGather = makeSectionHeader(body, "GATHERING ALERTS (YOUR PROFESSIONS ONLY)")
+    options.gGather = makeGroup({
+        { "Herbs nearby (Herbalism)",            function() return FP.Gather.Config().herbs end, function(v) FP.Gather.Config().herbs = v end },
+        { "Ore veins nearby (Mining)",           function() return FP.Gather.Config().ore end,   function(v) FP.Gather.Config().ore = v end },
+        { "Skinnable corpses (Skinning)",        function() return FP.Gather.Config().skin end,  function(v) FP.Gather.Config().skin = v end },
+        { "Also post them in chat",              function() return FP.Gather.Config().chat end,  function(v) FP.Gather.Config().chat = v end },
+        { "Soft-Interact on (needed for these)", function() return FP.Gather.SoftInteractOn() end, function(v) if v then FP.Gather.Setup() else FP.Gather.SoftInteractOff() end end },
+    })
+
     -- "Top up at vendors below [80]% of Restock to"
     local topUp = CreateFrame("Frame", nil, body)
     topUp:SetSize(616, 22)
@@ -4403,13 +4412,14 @@ local function updateOptions()
     hideList(options.gAutoBuyCats)
     hideList(options.gKeep)
     hideList(options.gMarks)
+    hideList(options.gGather)
     hideList(options.gUI)
     hideList(options.addonRows)
     for _, w in ipairs({
         options.hint, options.secRestock, options.topUp, options.secAutoBuy,
         options.secPresets, options.presetRow, options.secSkin, options.skinRow, options.secHUD, options.hudRow,
         options.secMount, options.mountRow, options.secPot, options.potRow, options.secUI,
-        options.secKeep, options.secMarks, options.questIcon, options.secAddons,
+        options.secKeep, options.secMarks, options.secGather, options.questIcon, options.secAddons,
         options.secCollector, options.collectorBox, options.secCredits, options.creditsText,
     }) do
         if w then w:Hide() end
@@ -4536,6 +4546,12 @@ local function updateOptions()
             options.questIcon.cdBox:SetText(tostring(FP.db.questMarks.markSoundCooldown or 15))
         end
         y = y - 36
+
+        options.secGather:ClearAllPoints()
+        options.secGather:SetPoint("TOPLEFT", 16, y)
+        options.secGather:Show()
+        y = y - 24
+        y = placeGrid(options.gGather, y) - 8
 
         options.secKeep:ClearAllPoints()
         options.secKeep:SetPoint("TOPLEFT", 16, y)

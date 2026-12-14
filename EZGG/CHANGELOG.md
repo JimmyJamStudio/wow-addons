@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-13
+
+### Added
+- **Gathering Alerts (`Gather.lua`, `/ezgg gather`):** A pop-up and a ding when an herb, an ore vein or a skinnable corpse is right next to you, coloured by skill-up chance. Only for the gathering professions you have, and only when your skill is high enough (herb and ore skill levels for every Classic node are built in; corpses that need Herbalism or Mining count too). Each node or corpse alerts once. Toggles for herbs, ore, skinning and a chat line are in Options > Alerts & Marks. The game only tells addons about a node when it becomes your Soft-Interact target (about 10 yards), so this is a close-range nudge; the minimap's Find Herbs / Find Minerals still reach further. `/ezgg gather setup` turns Soft-Interact on all round you, with the game's icon floating over nearby nodes; gatherers who have it off get a one-time tip at login.
+
 ## [0.3.18] - 2026-12-13
 
 ### Fixed
