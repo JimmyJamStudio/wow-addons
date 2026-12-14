@@ -927,7 +927,7 @@ if FP.Layout then
     FP.Layout.RegisterHUD({
         key = "counter",
         label = "EZGG: Restock Counter",
-        defaultPoint = { "TOP", "TOP", 0, -120 },
+        defaultPoint = { "TOP", "TOP", 0, 0 },
         legacyPoint = function() return FP.db and FP.db.counter and FP.db.counter.point end,
         getFrame = function()
             if not counter then buildCounter() end
@@ -1471,7 +1471,7 @@ if FP.Layout then
     FP.Layout.RegisterHUD({
         key = "mountBtn",
         label = "EZGG: Mount / Dismount",
-        defaultPoint = { "CENTER", "CENTER", 0, -210 },
+        defaultPoint = { "CENTER", "CENTER", 307, -116 },
         legacyPoint = function() return FP.db and FP.db.mountBtn and FP.db.mountBtn.point end,
         getFrame = function() return buildMountButton() end,
         onSave = function(pt) if FP.db and pt then mountDB().point = pt end end,
@@ -3277,7 +3277,7 @@ if FP.Layout then
     FP.Layout.RegisterHUD({
         key = "potionBar",
         label = "EZGG: Quick Potion Bar",
-        defaultPoint = { "CENTER", "CENTER", 0, -268 },
+        defaultPoint = { "BOTTOM", "BOTTOM", 412, 113 },
         legacyPoint = function() return FP.db and FP.db.potionBar and FP.db.potionBar.point end,
         getFrame = function() return buildPotionBar() end,
         onSave = function(pt) if FP.db and pt then potDB().point = pt end end,

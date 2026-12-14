@@ -206,6 +206,11 @@ local function recordPoints(f)
     function f:ClearAllPoints() self._pt = nil end
     return f
 end
+-- The real banner no longer stacks (the arrow's default is low on the screen now), so a
+-- test banner with the old setup exercises the stacking.
+fails(L.huds.alerts == nil or L.huds.alerts.stackBelow == nil, "the real alert banner doesn't stack under the arrow")
+L.RegisterHUD({ key = "alerts", label = "Alert Banner", defaultPoint = { "TOP", "TOP", 0, -145 },
+    frameName = "EZGGAlertBanner", stackBelow = { "waypoint" } })
 local banner = recordPoints(CreateFrame("Frame", "EZGGAlertBanner"))
 L.RegisterHUD({ key = "lootReminder", label = "Loot", defaultPoint = { "TOP", "TOP", 0, -205 },
     frameName = "EZGGTestLoot", stackBelow = { "alerts", "waypoint" } })

@@ -328,7 +328,7 @@ local function build()
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     btn = b
-    if FP.Layout then FP.Layout.ApplyHUD("dawnBtn", b) else b:SetPoint("CENTER", UIParent, "CENTER", 66, -210) end
+    if FP.Layout then FP.Layout.ApplyHUD("dawnBtn", b) else b:SetPoint("CENTER", UIParent, "CENTER", 373, -116) end
     return b
 end
 
@@ -430,7 +430,14 @@ if FP.Layout then
     FP.Layout.RegisterHUD({
         key = "dawnBtn",
         label = "EZGG: Argent Dawn switch",
-        defaultPoint = { "CENTER", "CENTER", 66, -210 },
+        defaultPoint = { "CENTER", "CENTER", 373, -116 },
+        -- Until you place it yourself, it sits just right of the mount button, wherever that is.
+        legacyPoint = function()
+            local m = FP.Layout.GetHUD and FP.Layout.GetHUD("mountBtn")
+            local p = (m and m.point) or (FP.db and FP.db.mountBtn and FP.db.mountBtn.point)
+            if not (p and p[1] and p[3] and p[4]) then return nil end
+            return { p[1], p[2], p[3] + 66, p[4] }
+        end,
         getFrame = function() return build() end,
         preview = function() previewing = true; D.Update() end,
         endPreview = function() previewing = false; D.Update() end,

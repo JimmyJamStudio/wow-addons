@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-14
+
+### Changed
+- **New Default HUD Layout (`Goals.lua`, `Theme.lua`, `UI.lua`, `Waypoint.lua`, `Dawn.lua`):** The default spots now follow a tried-and-tested layout that keeps the middle of the screen clear, instead of stacking the counter, alert banner and waypoint arrow at the top and the mount button and potion bar under your character. The restock counter sits on the top edge; the alert banner is upper middle; the waypoint arrow is low and centred, above the action bars; the goal tracker is on the right, about a third of the way down; the mount button is just right of your character with the Argent Dawn button beside it (it follows the mount button if you've moved that); and the Quick Potion Bar sits at the bottom, right of centre. Positions are measured from the nearest edge or the centre, so they land in the same place on any screen size. Anything you've already moved stays where you put it. The alert banner no longer slides under the waypoint arrow, as the two are now far apart.
+
 ## [0.3.20] - 2026-12-13
 
 ### Added

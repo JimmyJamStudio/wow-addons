@@ -1658,9 +1658,9 @@ end
 L.RegisterHUD({
     key = "alerts",
     label = "EZGG: Alert Banner",
-    defaultPoint = { "TOP", "TOP", 0, -145 },
+    -- Upper middle; the Waypoint Arrow sits low on the screen, so the two never meet.
+    defaultPoint = { "TOP", "TOP", 0, -209 },
     frameName = "EZGGAlertBanner",
-    stackBelow = { "waypoint" },
     getFrame = function() return ensureAlertBanner() end,
     preview = function()
         ensureAlertBanner()

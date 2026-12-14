@@ -3832,7 +3832,7 @@ if FP.Layout then
     FP.Layout.RegisterHUD({
         key = "tracker",
         label = "EZGG: Goal & Dungeon Tracker",
-        defaultPoint = { "TOPRIGHT", "TOPRIGHT", -220, -220 },
+        defaultPoint = { "TOPRIGHT", "TOPRIGHT", -100, -370 },
         legacyPoint = function() return FP.db and FP.db.tracker and FP.db.tracker.point end,
         getFrame = function()
             if not tracker then buildTracker() end

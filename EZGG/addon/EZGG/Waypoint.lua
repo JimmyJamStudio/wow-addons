@@ -924,7 +924,7 @@ if FP.Layout and FP.Layout.RegisterHUD then
     FP.Layout.RegisterHUD({
         key = "waypoint",
         label = "EZGG Waypoint Arrow",
-        defaultPoint = { "TOP", "TOP", 0, -155 },
+        defaultPoint = { "BOTTOM", "BOTTOM", 0, 200 },
         frameName = "EZGGWaypointArrow",
         getFrame = function() return ensureHUD() end,
         preview = function()
