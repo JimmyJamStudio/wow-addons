@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-14
+
+### Fixed
+- **Argent Dawn Button Couldn't Switch Off (`Dawn.lua`):** If the Commission was already on before EZGG was watching (put on by hand, or before the button existed), clicking the button only said it didn't know which trinket to swap back. It now puts on your best trinket from your bags instead (highest item level), and says so; with no other trinket in your bags it just takes the Commission off. EZGG now also watches both trinket slots, so it knows what a Dawn trinket replaced however it went on, including when the game puts it in the other slot than asked.
+
 ## [0.3.22] - 2026-12-14
 
 ### Fixed

@@ -31,11 +31,14 @@ local function cfg()
 end
 D.Config = cfg
 
+-- pcall that hands back every result (GetItemInfo's equip slot is the 9th).
+local function passOk(ok, ...)
+    if ok then return ... end
+    return nil
+end
 local function call(fn, ...)
     if not fn then return nil end
-    local ok, a, b, c, d, e, f, g, h = pcall(fn, ...)
-    if ok then return a, b, c, d, e, f, g, h end
-    return nil
+    return passOk(pcall(fn, ...))
 end
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
@@ -165,7 +168,7 @@ function D.On()
     if not id then return false end
     local slot = D.WorstSlot()
     local prev = equippedID(slot)
-    cfg().restore = { slot = slot, itemID = prev, dawnID = id }
+    cfg().restore = { slot = slot, itemID = prev, dawnID = id, empty = prev == nil or nil }
     if not equipToSlot(id, slot) then
         cfg().restore = nil
         FP:Print("Couldn't put " .. itemName(id) .. " on. Is the item locked or your bags busy?")
@@ -176,31 +179,65 @@ function D.On()
     return true
 end
 
--- Off: swap the remembered trinket back (or just take the Dawn trinket off).
+-- Is this a trinket (and not a Dawn one)?
+local function isTrinket(id)
+    if not id or IS_DAWN[id] then return false end
+    local loc = C_Item and C_Item.GetItemInventoryTypeByID and call(C_Item.GetItemInventoryTypeByID, id)
+    if loc == 12 then return true end   -- Enum.InventoryType.IndexTrinketType
+    local equipLoc = GetItemInfo and select(9, call(GetItemInfo, id))
+    return equipLoc == "INVTYPE_TRINKET"
+end
+
+-- The best trinket in your bags (highest item level, then quality), Dawn ones aside.
+function D.BestBagTrinket()
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    local best, bl, bq
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, (call(C_Container.GetContainerNumSlots, bag) or 0) do
+            local info = call(C_Container.GetContainerItemInfo, bag, slot)
+            local id = info and info.itemID
+            if id and isTrinket(id) then
+                local l, q = itemLevel(id), itemQuality(id)
+                if not best or l > bl or (l == bl and q > bq) then best, bl, bq = id, l, q end
+            end
+        end
+    end
+    return best
+end
+
+-- Off: swap back the trinket the Dawn one replaced. If EZGG never saw that (it went on
+-- before EZGG was watching), put on your best trinket from your bags instead.
 function D.Off()
     local id, slot = D.Equipped()
     if not id then return false end
     local r = cfg().restore
-    if r and r.slot == slot and r.itemID then
-        if findInBags(r.itemID) and equipToSlot(r.itemID, slot) then
+    local back = r and r.slot == slot and r.itemID or nil
+    if back and not findInBags(back) then
+        FP:Print(string.format("%s isn't in your bags any more, so here's your best trinket instead.", itemName(back)))
+        back = nil
+    end
+    local guessed = false
+    if not back and not (r and r.slot == slot and r.itemID == nil and r.empty) then
+        back = D.BestBagTrinket()
+        guessed = back ~= nil
+    end
+    if back then
+        if equipToSlot(back, slot) then
             cfg().restore = nil
-            FP:Print(string.format("|cffc4c9d2Argent Dawn off:|r %s is back on.", itemName(r.itemID)))
+            FP:Print(string.format("|cffc4c9d2Argent Dawn off:|r %s is %s.", itemName(back),
+                guessed and "on (your best trinket in your bags)" or "back on"))
             return true
         end
-        FP:Print(string.format("Couldn't find %s in your bags to swap back. Equip a trinket yourself.", itemName(r.itemID)))
+        FP:Print("Couldn't put " .. itemName(back) .. " on. Is the item locked or your bags busy?")
         return false
     end
-    -- Nothing remembered: the slot was empty, or you put the trinket on yourself.
-    if r and r.slot == slot and not r.itemID then
-        if unequip(slot) then
-            cfg().restore = nil
-            FP:Print("|cffc4c9d2Argent Dawn off:|r " .. itemName(id) .. " is back in your bags.")
-            return true
-        end
-        FP:Print("No room in your bags for " .. itemName(id) .. ".")
-        return false
+    -- The slot was empty before, or there's no other trinket in your bags: just take it off.
+    if unequip(slot) then
+        cfg().restore = nil
+        FP:Print("|cffc4c9d2Argent Dawn off:|r " .. itemName(id) .. " is back in your bags.")
+        return true
     end
-    FP:Print("You put " .. itemName(id) .. " on yourself, so EZGG doesn't know which trinket to swap back. Equip one from your bags.")
+    FP:Print("No room in your bags for " .. itemName(id) .. ".")
     return false
 end
 
@@ -228,12 +265,41 @@ FP:On("PLAYER_REGEN_ENABLED", function()
     D.Update()
 end)
 
--- Swapping the Dawn trinket off by hand forgets the old record.
+-- Watch the trinket slots, so EZGG knows what a Dawn trinket replaced however it went on
+-- (the button, by hand, or the game picking the other slot), and forgets once it's off.
+local function watchSlot(slot)
+    local c = cfg()
+    c.seen = c.seen or {}
+    local cur = equippedID(slot)
+    if cur and IS_DAWN[cur] then
+        local r = c.restore
+        if not (r and r.slot == slot) then
+            local prev = c.seen[slot]
+            c.restore = { slot = slot, itemID = prev or nil, dawnID = cur, empty = prev == false or nil }
+        end
+    else
+        c.seen[slot] = cur or false
+        local r = c.restore
+        if r and r.slot == slot then c.restore = nil end
+    end
+end
+D._WatchSlot = watchSlot
+
 FP:On("PLAYER_EQUIPMENT_CHANGED", function(_, slot)
     if slot ~= TRINKET1 and slot ~= TRINKET2 then return end
-    local r = FP.db and FP.db.dawn and FP.db.dawn.restore
-    if r and r.slot == slot and not IS_DAWN[equippedID(slot) or 0] then FP.db.dawn.restore = nil end
+    if FP.db then watchSlot(slot) end
     FP:Schedule("dawnbtn", 0.1, D.Update)
+end)
+
+-- At login: note the trinkets you're wearing (a Dawn one keeps any older record).
+FP:On("PLAYER_ENTERING_WORLD", function()
+    if not FP.db then return end
+    local c = cfg()
+    c.seen = c.seen or {}
+    for _, s in ipairs({ TRINKET1, TRINKET2 }) do
+        local cur = equippedID(s)
+        if cur and not IS_DAWN[cur] then c.seen[s] = cur end
+    end
 end)
 
 ---------------------------------------------------------------------------
@@ -339,10 +405,15 @@ function D.ShowTooltip(self)
         GameTooltip:AddLine("Argent Dawn: ON", 0.20, 0.95, 0.62)
         GameTooltip:AddLine(itemName(id) .. " is on: Scourgestones drop for you.", 0.85, 0.88, 0.94, true)
         local r = cfg().restore
-        if r and r.slot == slot and r.itemID then
+        local best = D.BestBagTrinket()
+        if r and r.slot == slot and r.itemID and findInBags(r.itemID) then
             GameTooltip:AddLine("Click: swap " .. itemName(r.itemID) .. " back on", 1, 1, 1, true)
-        elseif r and r.slot == slot then
+        elseif r and r.slot == slot and r.empty then
             GameTooltip:AddLine("Click: take it off (the slot was empty)", 1, 1, 1, true)
+        elseif best then
+            GameTooltip:AddLine("Click: put on " .. itemName(best) .. " (your best trinket in your bags)", 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Click: take it off", 1, 1, 1, true)
         end
     else
         local bagID = D.InBags()

@@ -46,9 +46,10 @@ local ITEMS = {
     [11815] = { "Hand of Justice", 58, 3 },
     [13965] = { "Blackhand's Breadth", 62, 3 },
     [1404]  = { "Tidal Charm", 30, 2 },
+    [2589]  = { "Linen Cloth", 5, 1, "" },
 }
 FP.Items = { Name = function(id) return ITEMS[id] and ITEMS[id][1] or ("item " .. id) end }
-function GetItemInfo(id) local i = ITEMS[id]; if i then return i[1], nil, i[3], i[2] end end
+function GetItemInfo(id) local i = ITEMS[id]; if i then return i[1], nil, i[3], i[2], nil, nil, nil, nil, i[4] or "INVTYPE_TRINKET" end end
 C_Item = {
     GetItemIconByID = function(id) return "icon" .. id end,
     EquipItemByName = function(id, slot)
@@ -139,16 +140,46 @@ EQUIP = { [13] = 11815, [14] = 1404 }
 BAGS = { [0] = { 12846, 13209 } }
 fails(D.InBags() == 13209, "Seal of the Dawn preferred over the Commission")
 
--- 7. Swapped off by hand: the record is forgotten
+-- 7. Swapped off by hand: the record is forgotten. Put on by hand: EZGG saw what it replaced.
 D.Toggle()
 fails(EQUIP[14] == 13209, "Seal on")
-EQUIP[14] = 1404; fire("PLAYER_EQUIPMENT_CHANGED", 14)
+EQUIP[14] = 1404; BAGS[0] = { 12846, 13209 }; fire("PLAYER_EQUIPMENT_CHANGED", 14)
 fails(FP.db.dawn.restore == nil, "manual swap clears the record")
--- Put on by hand: no record, so Off explains instead of guessing
-EQUIP[14] = 13209
+EQUIP[14] = 13209; BAGS[0] = { 12846, 1404 }; fire("PLAYER_EQUIPMENT_CHANGED", 14)
+fails(FP.db.dawn.restore and FP.db.dawn.restore.itemID == 1404, "a Dawn trinket put on by hand remembers what it replaced")
+D.Toggle()
+fails(EQUIP[14] == 1404, "and swaps that back")
+
+-- 7b. On before EZGG was watching (nothing remembered): your best bag trinket goes on
+FP.db.dawn.restore, FP.db.dawn.seen = nil, {}
+EQUIP = { [13] = 11815, [14] = 12846 }
+BAGS = { [0] = { 1404, 2589, 13965 } }
 printed = {}
 D.Toggle()
-fails(EQUIP[14] == 13209 and lastPrint():find("on yourself", 1, true), "manual equip: explains, no guess")
+fails(EQUIP[14] == 13965, "best trinket in the bags (Blackhand's Breadth, 62) goes on, got " .. tostring(EQUIP[14]) .. " / " .. table.concat(printed, " // "))
+fails(lastPrint():find("best trinket", 1, true), "says it picked your best trinket: " .. lastPrint())
+-- No trinket in the bags at all: just take it off
+EQUIP = { [13] = 11815, [14] = 12846 }
+BAGS = { [0] = { 2589 } }
+PickupInventoryItem = function(slot) CURSOR = EQUIP[slot]; EQUIP[slot] = nil end
+CursorHasItem = function() return CURSOR ~= nil end
+PutItemInBackpack = function() table.insert(BAGS[0], CURSOR); CURSOR = nil end
+D.Toggle()
+fails(EQUIP[14] == nil and BAGS[0][2] == 12846, "no other trinket: Commission goes back to the bags")
+
+-- 7c. The game put it in the other slot than asked: the record follows the real slot
+EQUIP = { [13] = 11815, [14] = 1404 }
+BAGS = { [0] = { 12846 } }
+fire("PLAYER_ENTERING_WORLD")
+FP.db.dawn.restore = nil
+local realEquip = C_Item.EquipItemByName
+C_Item.EquipItemByName = function(id) return realEquip(id, 13) end
+D.Toggle()
+C_Item.EquipItemByName = realEquip
+fails(EQUIP[13] == 12846, "game used the top slot")
+fails(FP.db.dawn.restore.slot == 13 and FP.db.dawn.restore.itemID == 11815, "record moved to the top slot and Hand of Justice")
+D.Toggle()
+fails(EQUIP[13] == 11815 and EQUIP[14] == 1404, "Hand of Justice back in the top slot")
 
 -- 8. Zones: gold OFF in the Plaguelands and a chat nudge on arrival
 EQUIP = { [13] = 11815, [14] = 1404 }
