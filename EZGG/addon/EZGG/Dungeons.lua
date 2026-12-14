@@ -2159,14 +2159,14 @@ end
 D.DefaultDungeonKey = defaultDungeonKey
 
 local STATE_BADGE = {
-    ready  = { "|cffffffffget now|r",  1.00 },
-    active = { "|cffffd200in log|r",   1.00 },
-    prereq = { "|cffb894ffprereq|r",   0.94 },
-    inside = { "|cff6bb0ffinside|r",   0.92 },
-    later  = { "|cff7a8290then|r",     0.72 },
-    level  = { "|cffff8040lvl %d|r",   0.78 },
-    other  = { "|cff7a8290other|r",    0.65 },
-    done   = { "|cff33f29edone|r",     0.42 },
+    ready  = { "|cffffffffGet now|r",  1.00 },
+    active = { "|cffffd200In log|r",   1.00 },
+    prereq = { "|cffb894ffPrereq|r",   0.94 },
+    inside = { "|cff6bb0ffInside|r",   0.92 },
+    later  = { "|cff7a8290Then|r",     0.72 },
+    level  = { "|cffff8040Lvl %d|r",   0.78 },
+    other  = { "|cff7a8290Other|r",    0.65 },
+    done   = { "|cff33f29eDone|r",     0.42 },
 }
 
 local FACTION_TAG = {
@@ -2792,7 +2792,7 @@ function D.Update()
         r.state:SetPoint("TOPLEFT", stateX, -7)
         local inDungeonTurnIn = e.turnin and e.turnin[2] == nil
         if e.state == "active" and e.complete and not (inDungeonTurnIn and not e.progress) then
-            r.state:SetText("|cff33f29eturn in|r")
+            r.state:SetText("|cff33f29eTurn in|r")
         else
             r.state:SetText(st[1]:format(e.level or 1))
         end
@@ -3599,13 +3599,13 @@ renderSets = function()
             r.state:SetPoint("TOPLEFT", 26, -7)
             local badge, alpha
             if e.owned then
-                badge, alpha = "|cff33f29eowned|r", 0.42
+                badge, alpha = "|cff33f29eOwned|r", 0.42
             elseif e.haveBase then
-                badge, alpha = "|cff4de6c8upgrade|r", 1.00
+                badge, alpha = "|cff4de6c8Upgrade|r", 1.00
             elseif e.reqItem then
-                badge, alpha = "|cffffd240need T0|r", 0.94
+                badge, alpha = "|cffffd240Need T0|r", 0.94
             else
-                badge, alpha = "|cffffffffneed|r", 1.00
+                badge, alpha = "|cffffffffNeed|r", 1.00
             end
             r.state:SetText(badge)
 
@@ -3711,11 +3711,11 @@ renderAttunements = function()
     skillBar:SetProgress(totalDone, math.max(totalSteps, 1))
 
     local ATT_STATE = {
-        done   = { "|cff33f29edone|r",    0.45 },
-        active = { "|cffffd200in log|r",  1.00 },
-        ready  = { "|cffffffffnext|r",    1.00 },
-        level  = { "|cffff8040lvl %d|r",  0.80 },
-        later  = { "|cff7a8290later|r",   0.65 },
+        done   = { "|cff33f29eDone|r",    0.45 },
+        active = { "|cffffd200In log|r",  1.00 },
+        ready  = { "|cffffffffNext|r",    1.00 },
+        level  = { "|cffff8040Lvl %d|r",  0.80 },
+        later  = { "|cff7a8290Later|r",   0.65 },
     }
     local y = 0
     for i, e in ipairs(display) do
@@ -3778,7 +3778,7 @@ renderAttunements = function()
             r.state:SetPoint("TOPLEFT", 18, -7)
             local inDungeonTurnIn = s.turnin and s.turnin[2] == nil
             if s.state == "active" and s.complete and not (inDungeonTurnIn and not s.progress) then
-                r.state:SetText("|cff33f29eturn in|r")
+                r.state:SetText("|cff33f29eTurn in|r")
             else
                 r.state:SetText(st[1]:format(s.level or 60))
             end

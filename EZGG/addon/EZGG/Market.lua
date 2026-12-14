@@ -1737,11 +1737,11 @@ local function addMarketTooltip(tt, itemID)
     elseif a.signal == "SELL" then
         tag = string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg)
     elseif a.stale then
-        tag = "|cff7c8594old price|r"
+        tag = "|cff7c8594Old price|r"
     elseif a.days >= 2 then
         tag = string.format("|cff9aa4b4%s%d%% avg|r", a.pctVsAvg >= 0 and "+" or "", a.pctVsAvg)
     else
-        tag = "|cff7c8594vol " .. tostring(a.volNow) .. "|r"
+        tag = "|cff7c8594Vol " .. tostring(a.volNow) .. "|r"
     end
     local label = M.IsNeutral() and "EZGG Neutral AH:" or "EZGG AH:"
     tt:AddDoubleLine(

@@ -281,26 +281,26 @@ local function name(id)
 end
 P.ItemName = name
 
-local TREND_WORD = { UP = "|cff40e080rising|r", DOWN = "|cffff8a5cfalling|r" }
+local TREND_WORD = { UP = "|cff40e080Rising|r", DOWN = "|cffff8a5cFalling|r" }
 function P.TrendWord(t) return TREND_WORD[t] end
 
 -- The short summary on a row.
 function P.RowText(e)
     if not e.sell then
         if e.vendorValue then
-            return "|cffc4c9d2not on the AH · a vendor pays|r " .. gold(e.vendorValue)
+            return "|cffc4c9d2Not on the AH · Vendor pays|r " .. gold(e.vendorValue)
         end
-        return "|cffc4c9d2not seen on the AH yet|r"
+        return "|cffc4c9d2Not seen on the AH yet|r"
     end
-    local parts = { "sells " .. gold(e.sell * e.yield) }
+    local parts = { "Sells " .. gold(e.sell * e.yield) }
     if e.priced then
-        parts[#parts + 1] = "mats " .. gold(e.cost)
+        parts[#parts + 1] = "Mats " .. gold(e.cost)
     else
         local missing = {}
         for _, rg in ipairs(e.reagents) do
             if not rg.unit then missing[#missing + 1] = name(rg.id) end
         end
-        parts[#parts + 1] = "|cffffb84dno price: " .. table.concat(missing, ", ") .. "|r"
+        parts[#parts + 1] = "|cffffb84dNo price: " .. table.concat(missing, ", ") .. "|r"
     end
     if e.listed then
         local few = e.listed <= P.FEW_LISTED
@@ -308,7 +308,7 @@ function P.RowText(e)
     end
     local tw = TREND_WORD[e.trend]
     if tw then parts[#parts + 1] = tw end
-    if (e.crafts or 0) > 0 then parts[#parts + 1] = "|cff8fd8ffmake " .. e.crafts .. "|r" end
+    if (e.crafts or 0) > 0 then parts[#parts + 1] = "|cff8fd8ffMake " .. e.crafts .. "|r" end
     return table.concat(parts, " · ")
 end
 

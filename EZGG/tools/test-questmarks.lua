@@ -213,6 +213,13 @@ fails(cvars.nameplateMaxDistance == "41", "ApplyMaxRange raises nameplateMaxDist
 -- 1. Name matching (no QuestieDB): unfinished kill mobs match, finished/completed don't, plurals match.
 fails(QM.MatchMob(448, "Hogger") ~= nil, "matches Hogger")
 fails(QM.MatchMob(6, "Kobold Vermin") ~= nil, "matches Kobold Vermin (leading count format)")
+do
+    local h = QM.MatchMob(448, "hogger")
+    fails(h ~= nil, "matching ignores case")
+    fails(h and h[1] and h[1].label == "Hogger", "label keeps the game's capitals, got " .. tostring(h and h[1] and h[1].label))
+    local v = QM.MatchMob(6, "Kobold Vermin")
+    fails(v and v[1] and v[1].label == "Kobold Vermin", "leading-count label keeps capitals, got " .. tostring(v and v[1] and v[1].label))
+end
 fails(QM.MatchMob(257, "Kobold Worker") == nil, "skips finished sub-objective Kobold Worker")
 fails(QM.MatchMob(7047, "Black Broodling") ~= nil, "matches singular mob against plural objective")
 fails(QM.MatchMob(126, "Murloc Coastrunner") == nil, "skips completed quest")
@@ -534,7 +541,7 @@ setTiaraDone(true)
 -- 12c. Ground pickup object (Zul'Farrak Tablet of Theka) via PLAYER_SOFT_INTERACT_CHANGED!
 local foundPickupInChecklist = false
 for i = printedBeforeInst + 1, #printed do
-    if printed[i]:find("first mosh'aru tablet") and printed[i]:find("%[pickup%]") then foundPickupInChecklist = true end
+    if printed[i]:find("First Mosh'aru Tablet") and printed[i]:find("%[pickup%]") then foundPickupInChecklist = true end
 end
 fails(foundPickupInChecklist, "dungeon-entry checklist includes ground pickup tablet")
 

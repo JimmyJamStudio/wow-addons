@@ -843,7 +843,7 @@ function UI.Update()
         r.price:SetText(Mk.FormatGold(a.curMin, true))
 
         if a.stale then
-            r.badge:SetText("|cff646c7aold price|r")
+            r.badge:SetText("|cff646c7aOld price|r")
         elseif a.days >= 2 and a.pctVsAvg <= -15 then
             r.badge:SetText(string.format("|cff33f29e%d%% DROP|r", a.pctVsAvg))
         elseif a.days >= 2 and a.pctVsAvg >= 15 then

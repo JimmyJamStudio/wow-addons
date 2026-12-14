@@ -22,10 +22,10 @@ local SOURCE_LABEL = {
 }
 local SOURCE_PRIORITY = { "trainer", "vendor", "quest", "drop", "container" }
 local REAGENT_TAG = {
-    vendor = "|cff4db8ffbuy|r",
-    drop   = "|cff52e088farm|r",
-    gather = "|cff8ce650gather|r",
-    craft  = "|cffffb84dcraft|r",
+    vendor = "|cff4db8ffBuy|r",
+    drop   = "|cff52e088Farm|r",
+    gather = "|cff8ce650Gather|r",
+    craft  = "|cffffb84dCraft|r",
 }
 
 local function itemName(id)
@@ -425,14 +425,14 @@ local function buildKnown(prof, text)
     addSection(title, list, function(e)
         local mid
         if e.crafts > 0 then
-            mid = string.format("can make %d", e.crafts)
+            mid = string.format("Can make %d", e.crafts)
         else
             local parts = {}
             for rid, need in pairs(e.reagents or {}) do
                 local have = (bags[rid] or 0) + (bank[rid] or 0)
                 if have < need then parts[#parts + 1] = string.format("%d %s", need - have, itemName(rid)) end
             end
-            mid = "|cff9d9d9dneed " .. table.concat(parts, ", ") .. "|r"
+            mid = "|cff9d9d9dNeed " .. table.concat(parts, ", ") .. "|r"
         end
         addLine("known", colored(e), mid, e.chance > 0 and pct(e.chance) or "", e, plus(e))
     end, "No known recipes found.", 400)
@@ -476,7 +476,7 @@ local function buildAllRecipes(prof, text)
             local secTitle = string.format("%s  |cff8a909e(%d/%d known)|r", g.name, g.known, #g.items)
             addSection(secTitle, g.items, function(e)
                 local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
-                local right = e.learned and "|cff33f29eknown|r" or ("|cff8a909e" .. e.req .. "|r")
+                local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
                 addLine("all", colored(e) .. sp, e._srcStr, right, e, plus(e))
             end, "", 700, "allset:" .. prof.id .. ":" .. g.name, false)
         end
@@ -484,7 +484,7 @@ local function buildAllRecipes(prof, text)
         local title = needle ~= "" and ("Recipes matching \"" .. text .. "\"") or ("All " .. prof.name .. " recipes")
         addSection(title, list, function(e)
             local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
-            local right = e.learned and "|cff33f29eknown|r" or ("|cff8a909e" .. e.req .. "|r")
+            local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
             addLine("all", colored(e) .. sp, e._srcStr, right, e, plus(e))
         end, "No recipes match your filter.", 700)
     end
@@ -603,7 +603,7 @@ local function buildSpecs(prof, text)
             addLine("note", "|cff8a909e  No specialization recipes match your filter.|r")
         else
             for _, e in ipairs(list) do
-                local right = e.learned and "|cff33f29eknown|r" or ("|cff8a909e" .. e.req .. "|r")
+                local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
                 addLine("spec", "  " .. colored(e), e._srcStr, right, e, plus(e))
             end
         end
@@ -707,7 +707,7 @@ local function buildProfession(plan)
         addSection("Recipes matching \"" .. text .. "\"", found, function(e)
             local sp = e.spec and C.SpecName(e.spec)
             local spTag = sp and (" |cffb894ff[" .. sp .. "]|r") or ""
-            local status = e.learned and "|cff33f29eknown|r" or sourceText(e, true)
+            local status = e.learned and "|cff33f29eKnown|r" or sourceText(e, true)
             addLine("search", colored(e) .. spTag, withStat(e, status), e.chance > 0 and pct(e.chance) or ("|cff8a909e" .. e.req .. "|r"), e, plus(e))
         end, "No recipe with that name or stat.", SEARCH_LIMIT)
         return
@@ -789,7 +789,7 @@ local function buildProfession(plan)
 
     addSection("Ready to craft", plan.ready, function(e)
         local bank = e.crafts > e.fromBags and string.format(" |cff9d9d9d(%d need bank mats)|r", e.crafts - e.fromBags) or ""
-        addLine("ready", colored(e), withStat(e, string.format("can make %d%s", e.crafts, bank)), pct(e.chance), e, plus(e))
+        addLine("ready", colored(e), withStat(e, string.format("Can make %d%s", e.crafts, bank)), pct(e.chance), e, plus(e))
     end, "Nothing that gives skill-ups can be made from your bags and bank.", nil, "ready:" .. prof.id)
 
     addSection("Skill-ups missing materials", plan.missing, function(e)
@@ -798,7 +798,7 @@ local function buildProfession(plan)
             local tag = m.source and (" " .. (REAGENT_TAG[m.source] or ("|cff8a909e" .. m.source .. "|r"))) or ""
             parts[#parts + 1] = string.format("%d %s%s", m.need - m.have, itemName(m.id), tag)
         end
-        addLine("missing", colored(e), withStat(e, "|cff8a909eneed|r " .. table.concat(parts, ", ")), pct(e.chance), e, plus(e))
+        addLine("missing", colored(e), withStat(e, "|cff8a909eNeed|r " .. table.concat(parts, ", ")), pct(e.chance), e, plus(e))
     end, "No orange or yellow recipes are waiting on materials.", nil, "missing:" .. prof.id)
 
     -- All other known recipes (green/gray or already known outside the skill-up lists above).
@@ -835,7 +835,7 @@ local function buildProfession(plan)
                     local have = (bags[rid] or 0) + (bank[rid] or 0)
                     if have < need then parts[#parts + 1] = string.format("%d %s", need - have, itemName(rid)) end
                 end
-                mid = "|cff8a909eneed|r " .. table.concat(parts, ", ")
+                mid = "|cff8a909eNeed|r " .. table.concat(parts, ", ")
             end
             addLine("known", colored(e), withStat(e, mid), e.chance > 0 and pct(e.chance) or "", e, plus(e))
         end
@@ -851,7 +851,7 @@ local function buildProfession(plan)
     end
 
     addSection("Learn next", plan.learn, function(e)
-        local right = e.soon and ("at " .. e.req) or pct(e.chance)
+        local right = e.soon and ("At " .. e.req) or pct(e.chance)
         addLine("learn", colored(e), withStat(e, sourceText(e, true)), right, e, plus(e))
     end, "No unlearned recipes give skill-ups at your level.", nil, "learn:" .. prof.id)
 end
@@ -899,7 +899,7 @@ local function buildGoals()
         local r = G.Recipe(g.prof, g.recipe)
         local e = r and entryFor(prof, g.recipe, r)
         if e then
-            local status = prof.name .. (e.learned and "" or "  |cffff8040not learned yet|r")
+            local status = prof.name .. (e.learned and "" or "  |cffff8040Not learned yet|r")
             if e.yield and e.yield > 1 then
                 status = status .. string.format("  |cff9d9d9d%d crafts (makes %d)|r", math.ceil(g.qty / e.yield), e.yield)
             end
@@ -908,7 +908,7 @@ local function buildGoals()
             local craft = craftButton(g.prof, g.recipe, G.GoalCrafts(g), e.name)
             lines[#lines].craft = craft
             if craft and craft.can > 0 and craft.can < craft.want then
-                lines[#lines].mid = status .. string.format("  |cffff8040bags: %d of %d|r", craft.can, craft.want)
+                lines[#lines].mid = status .. string.format("  |cffff8040Bags: %d of %d|r", craft.can, craft.want)
             end
         end
     end
@@ -922,23 +922,23 @@ local function buildGoals()
         local name = (icon and ("|T" .. icon .. ":14|t ") or "") .. itemName(l.id)
         local mid, right, craft
         if l.craft > 0 then
-            mid = string.format("|cff9d9d9dhave %d, make %d yourself|r", l.have, l.craft)
+            mid = string.format("|cff9d9d9dHave %d, make %d yourself|r", l.have, l.craft)
             right = ""
             local m = l.maker
             craft = m and craftButton(m.prof, m.recipe, math.ceil(l.craft / (m.yield or 1)), itemName(l.id))
-            if not craft then right = "|cff9d9d9dcraft|r" end
+            if not craft then right = "|cff9d9d9dCraft|r" end
             if craft and craft.can > 0 and craft.can < craft.want then
-                mid = mid .. string.format("  |cffff8040bags: %d of %d|r", craft.can, craft.want)
+                mid = mid .. string.format("  |cffff8040Bags: %d of %d|r", craft.can, craft.want)
             end
         elseif l.short == 0 then
-            mid = string.format("|cff33ff99have %d / %d|r", l.need, l.need)
-            right = "|cff33ff99done|r"
+            mid = string.format("|cff33ff99Have %d / %d|r", l.need, l.need)
+            right = "|cff33ff99Done|r"
         else
             local src = REAGENT_TAG[l.source] or REAGENT_TAG.drop
             local price = G.AHPrice(l.id)
             local ah = price and ("  |cff8a909eAH " .. FP.Money(price) .. "|r") or ""
-            mid = string.format("have %d / %d  %s%s", l.have, l.need, src, ah)
-            right = "|cffff8040need " .. l.short .. "|r"
+            mid = string.format("Have %d / %d  %s%s", l.have, l.need, src, ah)
+            right = "|cffff8040Need " .. l.short .. "|r"
         end
         if l.craft == 0 and l.fromBank > 0 then
             mid = string.format("|cff66bbff%d in bank|r  ", l.fromBank) .. mid
@@ -981,7 +981,7 @@ end
 -- "Kzixx, Duskwood 82, 20", plus the distance when sorting by nearest.
 local function customerText(w, here)
     local c = w.customers[1]
-    if not c then return "|cff808080customer not known yet|r" end
+    if not c then return "|cff808080Customer not known yet|r" end
     local text = string.format("%s, %s %.0f, %.0f", c[1], FP.Trade.ZoneName(c[2]), c[3], c[4])
     if here then text = text .. "  |cff9d9d9d" .. FP.Trade.DistanceText(FP.Trade.Distance(here, c[2], c[3], c[4])) .. "|r" end
     return text
@@ -1032,16 +1032,16 @@ local function buildWrits(text)
         local s = T.NeedStatus(w)
         local right, craft = "", nil
         if T.DoneToday(w) then
-            right = "|cffff6060done today|r"
+            right = "|cffff6060Done today|r"
         elseif s.have >= s.n then
-            right = "|cff33ff99ready|r"
+            right = "|cff33ff99Ready|r"
         elseif s.learned then
             craft = craftButton(w.prof, w.recipe, s.n - s.have, w.needName)
-            if not craft then right = "|cffffd100craft|r" end
+            if not craft then right = "|cffffd100Craft|r" end
         elseif s.bank >= s.n - s.have then
-            right = "|cff66bbffin bank|r"
+            right = "|cff66bbffIn bank|r"
         else
-            right = "|cffff8040buy|r"
+            right = "|cffff8040Buy|r"
         end
         lines[#lines + 1] = { kind = "writ",
             left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (h.count > 1 and (" x" .. h.count) or ""),
@@ -1083,7 +1083,7 @@ local function buildWrits(text)
             lines[#lines + 1] = { kind = "order",
                 left = T.TIER_COLOR[w.tier] .. w.name .. "|r" .. (w.n > 1 and (" |cffffffffx" .. w.n .. "|r") or ""),
                 mid = customerText(w, here),
-                right = done and "|cffff6060done|r" or
+                right = done and "|cffff6060Done|r" or
                     ((known and "|cff33ff99" or "|cff9d9d9d") .. (PROF_SHORT[w.prof] or "") .. "|r"),
                 itemTip = x.id,
                 tip = (known and "You know this recipe. " or "") .. "Click: map arrow.  Shift-click: search the AH for it.",
@@ -1137,17 +1137,17 @@ local function buildFavor(text)
         addSection(title, byProf[prof], function(r)
             local color, why
             if r.known then
-                color, why = "|cff808080", "known"
+                color, why = "|cff808080", "Known"
             elseif skill and r.skill and skill < r.skill then
-                color, why = "|cffff6060", string.format("needs skill %d", r.skill)
+                color, why = "|cffff6060", string.format("Needs skill %d", r.skill)
             elseif r.honored and not honored then
-                color, why = "|cffff8040", "needs Honored"
+                color, why = "|cffff8040", "Needs Honored"
             elseif skill then
                 color, why = "|cff33ff99", "you can learn it"
             else
                 color, why = "|cffffffff", nil
             end
-            local mid = string.format("skill %s%s", r.skill or "?", r.honored and "  |cffffd100Honored|r" or "")
+            local mid = string.format("Skill %s%s", r.skill or "?", r.honored and "  |cffffd100Honored|r" or "")
             if why and why ~= "you can learn it" then mid = mid .. "  |cff9d9d9d" .. why .. "|r" end
             local price = (r.known and "|cff808080" or (favor >= r.cost and "|cffffd100" or "|cffff6060")) .. r.cost .. "|r"
             lines[#lines + 1] = { kind = "favor", left = color .. r.name .. "|r", mid = mid, right = price,

@@ -100,7 +100,7 @@ fails(d and d < 50, "Kzixx is next to us: " .. tostring(d))
 fails(T.DistanceText(d):find("yd"), "distance text")
 FP.Merchant.MapForArea = function(area) return area == 10 and 1010 or 2000 + area end
 fails(T.Distance(here, 15, 50, 50) == nil, "other continent gives nil")
-fails(T.DistanceText(nil):find("other continent"), "other continent text")
+fails(T.DistanceText(nil):find("Other continent"), "other continent text")
 
 -- No other add-ons: no TomTom, no QuestieDB. Zones come from FP.ZONES, arrows from the game's pin.
 TomTom = nil

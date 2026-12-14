@@ -156,8 +156,8 @@ if type(_G.QUEST_MONSTERS_KILLED) == "string" then
     end
 end
 
--- "Kobold Vermin slain: 3/10" or "0/1 Hogger slain" -> "kobold vermin" / "hogger"
-local function parseMobName(text)
+-- "Kobold Vermin slain: 3/10" or "0/1 Hogger slain" -> "Kobold Vermin" / "Hogger" (case kept, for display)
+local function objectiveName(text)
     text = safeString(text)
     if not text or text == "" then return nil end
     local s = text
@@ -166,13 +166,22 @@ local function parseMobName(text)
     s = s:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
     s = s:gsub("%s*%(.-%)%s*$", "")
     s = s:gsub("%s*:%s*$", "")
-    local low = s:lower()
-    low = low:gsub("%s+slain$", ""):gsub("%s+killed$", ""):gsub("%s+defeated$", ""):gsub("%s+destroyed$", "")
-    if localizedKillSuffix and #low > #localizedKillSuffix and low:sub(-#localizedKillSuffix) == localizedKillSuffix then
-        low = low:sub(1, -#localizedKillSuffix - 1)
+    -- Kill words are matched without case; lower() keeps byte lengths, so the cut lines up.
+    for _, pat in ipairs({ "%s+slain$", "%s+killed$", "%s+defeated$", "%s+destroyed$" }) do
+        local at = s:lower():find(pat)
+        if at then s = s:sub(1, at - 1) end
     end
-    low = low:gsub("^%s+", ""):gsub("%s+$", "")
-    return low ~= "" and low or nil
+    if localizedKillSuffix and #s > #localizedKillSuffix and s:lower():sub(-#localizedKillSuffix) == localizedKillSuffix then
+        s = s:sub(1, -#localizedKillSuffix - 1)
+    end
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    return s ~= "" and s or nil
+end
+
+-- The same name in lower case, the key every lookup uses.
+local function parseMobName(text)
+    local s = objectiveName(text)
+    return s and s:lower() or nil
 end
 
 local function isIncomplete(o)
@@ -267,7 +276,7 @@ local function buildTargets()
                         if isIncomplete(o) then
                             local entry = {
                                 questID = qid, objIndex = idx, title = title, name = name, zone = currentZone,
-                                label = name or o.text or title,
+                                label = objectiveName(o.text) or o.text or title,
                                 progress = progressText(o),
                                 req = o.numRequired or 0,
                             }
@@ -286,7 +295,7 @@ local function buildTargets()
                         if isIncomplete(o) then
                             local entry = {
                                 questID = qid, objIndex = idx, title = title, name = name, zone = currentZone,
-                                label = name or o.text or title,
+                                label = objectiveName(o.text) or o.text or title,
                                 progress = progressText(o),
                                 req = o.numRequired or 0,
                                 object = true,
@@ -306,7 +315,7 @@ local function buildTargets()
                         if isIncomplete(o) then
                             local entry = {
                                 questID = qid, objIndex = idx, title = title, name = name, zone = currentZone,
-                                label = name or o.text or title,
+                                label = objectiveName(o.text) or o.text or title,
                                 progress = progressText(o),
                                 req = o.numRequired or 0,
                                 drop = true,

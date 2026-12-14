@@ -116,7 +116,7 @@ function T.Distance(here, area, x, y)
 end
 
 function T.DistanceText(yards)
-    if not yards then return "|cff808080other continent|r" end
+    if not yards then return "|cff808080Other continent|r" end
     if yards < 1000 then return string.format("%d yd", math.floor(yards / 10 + 0.5) * 10) end
     return string.format("%.1fk yd", yards / 1000)
 end

@@ -137,8 +137,8 @@ fails(e.vsRaw == 850, "Crafting beats selling the mats by 850, got " .. tostring
 fails(e.crafts == 3 and e.fromBags == 2, "Can make 3 (17 leather), 2 from bags alone; got " .. tostring(e.crafts) .. "/" .. tostring(e.fromBags))
 fails(e.listed == 12 and e.trend == "UP", "Supply and trend come from the Market summary")
 local row = P.RowText(e)
-fails(row:find("sells 2000c", 1, true) and row:find("mats 1100c", 1, true) and row:find("12 listed", 1, true)
-    and row:find("rising", 1, true) and row:find("make 3", 1, true), "Row text: " .. row)
+fails(row:find("Sells 2000c", 1, true) and row:find("Mats 1100c", 1, true) and row:find("12 listed", 1, true)
+    and row:find("Rising", 1, true) and row:find("Make 3", 1, true), "Row text: " .. row)
 local tip = P.TipBody(e)
 fails(tip:find("5x Heavy Leather: 200c each, AH", 1, true) and tip:find("1x Fine Thread: 100c each, vendor", 1, true),
     "Tip lists each material with its price source:\n" .. tip)
@@ -165,12 +165,12 @@ fails(e.revenue == 190 and e.profit == 140, "Yield 2: revenue 190, profit 140; g
 ah[KIT] = nil
 e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
 fails(e.profit == nil and P.Group(e) == "unpriced", "No sale price -> unpriced")
-fails(P.RowText(e):find("a vendor pays", 1, true) and P.RowText(e):find("250c", 1, true), "Unpriced row shows what a vendor pays")
+fails(P.RowText(e):find("Vendor pays", 1, true) and P.RowText(e):find("250c", 1, true), "Unpriced row shows what a vendor pays")
 -- Unpriced: a material has no price
 ah[KIT] = { price = 2000 }
 ah[LEATHER] = nil
 e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
-fails(e.profit == nil and P.RowText(e):find("no price: Heavy Leather", 1, true), "Missing material price is named")
+fails(e.profit == nil and P.RowText(e):find("No price: Heavy Leather", 1, true), "Missing material price is named")
 ah[LEATHER] = { price = 200 }
 
 -- Old prices are flagged

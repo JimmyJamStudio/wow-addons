@@ -4,6 +4,12 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-13
+
+### Fixed
+- **Quest Mob Names in Lower Case (`QuestMarks.lua`):** When a quest mob was highlighted, the on-screen alert, the chat line, the mob's tooltip and the dungeon checklist showed the objective in lower case (*ravasaur matriarch*), while the quest name beside it was capitalised. Names are still matched without regard to case, but now show as the game writes them (*Ravasaur Matriarch*).
+- **Lower-Case Labels (`CraftUI.lua`, `Dungeons.lua`, `Market.lua`, `MarketUI.lua`, `Profit.lua`, `Trade.lua`):** Short status labels now start with a capital letter: *Can make 3*, *Need 2 Thick Leather*, *Have 4 / 10*, *Buy*/*Farm*/*Craft*, *Known*, *Done*, *Ready*, *In bank* in the Crafting window; *Get now*, *In log*, *Turn in*, *Owned*, *Upgrade*, *Next* in the Dungeons and Attunements lists; *Old price* in the Market window and tooltips; and *Sells*, *Mats*, *Rising*, *Make 3* on Craft Profits rows.
+
 ## [0.3.17] - 2026-12-13
 
 ### Changed
