@@ -838,6 +838,16 @@ local function buildCounter()
     UI.PlaceCounter()
 end
 
+-- Battlegrounds and arenas put their score at the top of the screen, where the
+-- counter sits; there's no restocking mid-match anyway, so it steps aside.
+local function inPvPMatch()
+    if not IsInInstance then return false end
+    local ok, inside, itype = pcall(IsInInstance)
+    if not ok or (issecretvalue and (issecretvalue(inside) or issecretvalue(itype))) then return false end
+    return inside and (itype == "pvp" or itype == "arena") or false
+end
+UI.InPvPMatch = inPvPMatch
+
 local function updateCounter()
     local baseRows = FP.Restock.Rows()
     local rows = {}
@@ -849,7 +859,8 @@ local function updateCounter()
             count = realsQty, icon = realsIcon, currency = true,
         }
     end
-    if not FP.db.counter.shown or #rows == 0 then
+    local pvpHidden = FP.db.counter.showInPvP ~= true and inPvPMatch()
+    if not FP.db.counter.shown or #rows == 0 or pvpHidden then
         if counter then counter:Hide() end
         return
     end
@@ -926,6 +937,10 @@ end
 FP:On("CURRENCY_DISPLAY_UPDATE", function()
     if counter and counter:IsShown() then updateCounter() end
 end)
+-- In and out of battlegrounds and arenas.
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+    FP:On(ev, function() FP:Schedule("counterpvp", 0.5, updateCounter) end)
+end
 
 function UI.ApplyStyle()
     updateCounter()
@@ -3747,6 +3762,7 @@ local function buildOptions()
     options.gRestock = makeGroup({
         { "Show the counter",                 function() return db.counter.shown end,    function(v) db.counter.shown = v end },
         { "Show Undermine Reals on counter",  function() return db.counter.showReals ~= false end, function(v) db.counter.showReals = v end },
+        { "Show the counter in battlegrounds & arenas", function() return db.counter.showInPvP == true end, function(v) db.counter.showInPvP = v; FP:Refresh() end },
         { "Lock the counter",                 function() return db.counter.locked end,   function(v) db.counter.locked = v end },
         { "Remind me in cities and inns",     function() return db.triggers.city end,    function(v) db.triggers.city = v end },
         { "Restock panel at vendors",         function() return db.triggers.vendor end,  function(v) db.triggers.vendor = v end },

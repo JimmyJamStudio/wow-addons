@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-12-14
+
+### Changed
+- **Restock Counter Steps Aside in Battlegrounds and Arenas (`UI.lua`):** The counter sits at the top of the screen, right where battlegrounds show their score (flag captures, bases, reinforcements). It now hides while you're in a battleground or arena and comes back when you leave. To keep it, tick "Show the counter in battlegrounds & arenas" in Options under Restock & Alerts.
+
 ## [0.3.24] - 2026-12-14
 
 ### Added
