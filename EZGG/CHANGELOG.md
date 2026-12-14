@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-13
+
+### Added
+- **Argent Dawn On/Off Button (`Dawn.lua`, `/ezgg dawn`):** A button beside the mount button that shows while you carry the Argent Dawn Commission (the Seal or Rune of the Dawn are used first if you have them). Click it to put the trinket on in place of your weakest trinket (the lower item level, an empty slot first; right-click to always use the top or bottom slot), and click again to swap that trinket back. Gear can't change in combat, so a click during a fight waits for it to end (click again to cancel). It's grey when off, and glows gold when off in the Plaguelands, Scholomance or Stratholme, with a chat nudge on arrival, plus one when you leave with it still on. Shift+drag to move, Ctrl+wheel to resize; hide it from its right-click menu or under HUD & Widgets in the EZGG menu, and `/ezgg dawn` brings it back.
+
 ## [0.3.19] - 2026-12-13
 
 ### Added

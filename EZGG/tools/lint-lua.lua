@@ -84,7 +84,7 @@ local ALLOWED_GGET = setOf({
     "GetPetHappiness", "GetPetFoodTypes", "HasPetUI", "GetRealZoneText", "GetZoneText",
     "GetSubZoneText", "GetMinimapZoneText", "GetBindLocation", "GetInstanceInfo",
     "GetQuestResetTime", "C_DateAndTime", "DressUpItemLink",
-    "InRepairMode", "GetInboxHeaderInfo", "GetInboxInvoiceInfo",
+    "InRepairMode", "PutItemInBackpack", "PutItemInBag", "ContainerIDToInventoryID", "GetInboxHeaderInfo", "GetInboxInvoiceInfo",
     "GetRealmName", "IsTradeskillTrainer", "time", "date",
     "C_AuctionHouse", "GetAuctionItemInfo", "GetNumAuctionItems", "QueryAuctionItems", "CanSendAuctionQuery",
     "EZGGMarketDB", "EZGGLedgerDB",

@@ -1,0 +1,175 @@
+-- Offline test of Dawn.lua (Argent Dawn On/Off button) with stubbed WoW APIs.
+--   luajit tools/test-dawn.lua addon/EZGG
+local dir = (arg[1] or "addon/EZGG") .. "/"
+local handlers, printed = {}, {}
+local FP = { db = {} }
+function FP:On(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn) end
+function FP:Print(m) printed[#printed + 1] = m end
+function FP:Schedule(_, _, fn) fn() end
+local function fire(ev, ...) for _, fn in ipairs(handlers[ev] or {}) do fn(ev, ...) end end
+local function fails(c, m) if not c then print("FAIL: " .. m); os.exit(1) end end
+local function lastPrint() return printed[#printed] or "" end
+
+-- A do-anything frame
+local function mock()
+    local f = { shown = false, text = "" }
+    return setmetatable(f, { __index = function(t, k)
+        if k == "Show" then return function(s) s.shown = true end end
+        if k == "Hide" then return function(s) s.shown = false end end
+        if k == "IsShown" then return function(s) return s.shown end end
+        if k == "SetText" then return function(s, x) s.text = x end end
+        if k == "GetStringWidth" then return function() return 40 end end
+        if k == "GetWidth" then return function() return 58 end end
+        if k == "GetFont" then return function() return "Fonts\\ARIALN.TTF" end end
+        if k == "GetScale" then return function() return 1 end end
+        if k == "CreateTexture" or k == "CreateFontString" then return function() return mock() end end
+        if k == "SetDesaturated" then return function(s, v) s.desat = v end end
+        return function() end
+    end })
+end
+function CreateFrame() return mock() end
+UIParent = mock()
+GameTooltip = mock()
+GameTooltip.IsOwned = function() return false end
+local borders = {}
+FP.Theme = {
+    C = { HUD_BG = {}, ACCENT_BORDER = "accentBorder", ACCENT = "accent", GOLD = "gold" },
+    Backdrop = function() end,
+    SetBorderColor = function(f, c) borders[f] = c end,
+    FormatHint = function(s) return s end,
+}
+
+-- Items: [id] = { name, ilvl, quality }
+local ITEMS = {
+    [12846] = { "Argent Dawn Commission", 1, 2 },
+    [13209] = { "Seal of the Dawn", 1, 2 },
+    [11815] = { "Hand of Justice", 58, 3 },
+    [13965] = { "Blackhand's Breadth", 62, 3 },
+    [1404]  = { "Tidal Charm", 30, 2 },
+}
+FP.Items = { Name = function(id) return ITEMS[id] and ITEMS[id][1] or ("item " .. id) end }
+function GetItemInfo(id) local i = ITEMS[id]; if i then return i[1], nil, i[3], i[2] end end
+C_Item = {
+    GetItemIconByID = function(id) return "icon" .. id end,
+    EquipItemByName = function(id, slot)
+        -- find in bags, swap with the slot
+        for b, list in pairs(BAGS) do
+            for s, bid in pairs(list) do
+                if bid == id then
+                    list[s] = EQUIP[slot]
+                    EQUIP[slot] = id
+                    fire("PLAYER_EQUIPMENT_CHANGED", slot)
+                    return
+                end
+            end
+        end
+    end,
+}
+EQUIP = { [13] = 11815, [14] = 1404 }
+BAGS = { [0] = { 12846 } }
+function GetInventoryItemID(_, slot) return EQUIP[slot] end
+C_Container = {
+    GetContainerNumSlots = function(bag) return BAGS[bag] and 16 or 0 end,
+    GetContainerItemInfo = function(bag, slot)
+        local id = BAGS[bag] and BAGS[bag][slot]
+        return id and { itemID = id } or nil
+    end,
+}
+local combat = false
+function InCombatLockdown() return combat end
+local zone = "Durotar"
+function GetRealZoneText() return zone end
+function GetTime() return 100 end
+
+assert(loadfile(dir .. "Dawn.lua"))("EZGG", FP)
+local D = FP.Dawn
+
+-- 1. Carrying the Commission: the button shows, OFF
+fire("PLAYER_ENTERING_WORLD")
+fails(D.State() == "off", "button shows OFF while the Commission is in your bags")
+fails(D.WorstSlot() == 14, "Tidal Charm (ilvl 30) is the weakest trinket")
+
+-- 2. Click: on, in place of Tidal Charm
+D.Toggle()
+fails(EQUIP[14] == 12846 and EQUIP[13] == 11815, "Commission went into the bottom slot")
+fails(BAGS[0][1] == 1404, "Tidal Charm went to the bag")
+fails(D.State() == "on", "button shows ON")
+fails(lastPrint():find("in place of Tidal Charm", 1, true), "says what it replaced: " .. lastPrint())
+
+-- 3. Click again: Tidal Charm back
+D.Toggle()
+fails(EQUIP[14] == 1404 and BAGS[0][1] == 12846, "Tidal Charm swapped back")
+fails(FP.db.dawn.restore == nil, "record cleared")
+fails(D.State() == "off", "OFF again")
+
+-- 4. In combat: waits for the fight to end
+combat = true
+D.Toggle()
+fails(EQUIP[14] == 1404, "no swap in combat")
+fails(lastPrint():find("when combat ends", 1, true), "says it'll wait")
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(EQUIP[14] == 12846, "swapped on after combat")
+D.Toggle()
+fails(EQUIP[14] == 1404, "and back off")
+-- A second click in combat cancels
+combat = true
+D.Toggle(); D.Toggle()
+fails(lastPrint():find("cancelled", 1, true), "second click cancels: " .. lastPrint())
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+fails(EQUIP[14] == 1404, "cancelled switch does nothing")
+
+-- 5. Choosing the slot
+D.Config().replace = 13
+fails(D.WorstSlot() == 13, "right-click choice: top slot")
+D.Config().replace = "auto"
+EQUIP[14] = 13965   -- Blackhand's Breadth (62) beats Hand of Justice (58)
+fails(D.WorstSlot() == 13, "Hand of Justice is now weakest")
+EQUIP[14] = 1404
+EQUIP[13] = nil
+fails(D.WorstSlot() == 13, "an empty slot is used first")
+D.Toggle()
+fails(EQUIP[13] == 12846, "Commission into the empty slot")
+EQUIP[13] = 11815; BAGS[0][2] = nil   -- reset by hand below
+FP.db.dawn.restore = nil
+
+-- 6. The upgrade wins: Seal of the Dawn in bags is preferred
+EQUIP = { [13] = 11815, [14] = 1404 }
+BAGS = { [0] = { 12846, 13209 } }
+fails(D.InBags() == 13209, "Seal of the Dawn preferred over the Commission")
+
+-- 7. Swapped off by hand: the record is forgotten
+D.Toggle()
+fails(EQUIP[14] == 13209, "Seal on")
+EQUIP[14] = 1404; fire("PLAYER_EQUIPMENT_CHANGED", 14)
+fails(FP.db.dawn.restore == nil, "manual swap clears the record")
+-- Put on by hand: no record, so Off explains instead of guessing
+EQUIP[14] = 13209
+printed = {}
+D.Toggle()
+fails(EQUIP[14] == 13209 and lastPrint():find("on yourself", 1, true), "manual equip: explains, no guess")
+
+-- 8. Zones: gold OFF in the Plaguelands and a chat nudge on arrival
+EQUIP = { [13] = 11815, [14] = 1404 }
+BAGS = { [0] = { 12846 } }
+zone = "Eastern Plaguelands"
+printed = {}
+fire("ZONE_CHANGED_NEW_AREA")
+fails(D.InDawnZone(), "Eastern Plaguelands is a Dawn zone")
+fails(lastPrint():find("Scourgestones drop here", 1, true), "nudge on arrival: " .. lastPrint())
+D.Toggle()
+zone = "Orgrimmar"
+printed = {}
+fire("ZONE_CHANGED_NEW_AREA")
+fails(lastPrint():find("Left the Plaguelands", 1, true), "nudge on leaving with it on")
+D.Toggle()
+
+-- 9. Not carried: hidden. Hidden by choice: hidden.
+BAGS = { [0] = {} }
+fails(D.State() == nil, "no Commission, no button")
+BAGS = { [0] = { 12846 } }
+D.Config().shown = false
+fails(D.State() == nil, "hidden when turned off")
+
+print("OK test-dawn")

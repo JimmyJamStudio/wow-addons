@@ -337,6 +337,13 @@ function UI.ShowMenu(anchor, opts)
               FP:Refresh()
               reopen()
           end },
+        { text = dot(not (db.dawn and db.dawn.shown == false)) .. "Argent Dawn On/Off button", keepOpen = true,
+          value = function()
+              local c = FP.Dawn.Config()
+              c.shown = not c.shown
+              FP.Dawn.Update()
+              reopen()
+          end },
         { text = dot(db.potionBar and db.potionBar.shown ~= false) .. "Quick Potion Bar", keepOpen = true,
           value = function()
               db.potionBar = db.potionBar or { shown = true, count = 4, vertical = false }

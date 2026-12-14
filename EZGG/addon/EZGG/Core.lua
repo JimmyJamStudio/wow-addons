@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.19"
+FP.version = "0.3.20"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -298,6 +298,7 @@ local HELP = {
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
+    "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
     "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
@@ -331,6 +332,14 @@ SlashCmdList.EZGG = function(msg)
         FP.MarketUI.ShowGold()
     elseif cmd == "profit" or cmd == "profits" then
         FP.CraftUI.ShowProfit()
+    elseif cmd == "dawn" or cmd == "ad" or cmd == "argent" then
+        FP.Dawn.Config().shown = true
+        if (rest or ""):lower():match("^%s*toggle") then FP.Dawn.Toggle() end
+        FP.Dawn.Update()
+        local on, bag = FP.Dawn.Equipped(), FP.Dawn.InBags()
+        if on then FP:Print("Argent Dawn is on. Click the Dawn button (or /ezgg dawn toggle) to swap your trinket back.")
+        elseif bag then FP:Print("Argent Dawn is off. Click the Dawn button (or /ezgg dawn toggle) to put it on.")
+        else FP:Print("No Argent Dawn Commission in your bags. The Dawn button shows up once you carry one.") end
     elseif cmd == "gather" or cmd == "gathering" or cmd == "nodes" then
         local sub = (rest or ""):lower():match("^%s*(%S*)")
         if sub == "setup" or sub == "on" then
