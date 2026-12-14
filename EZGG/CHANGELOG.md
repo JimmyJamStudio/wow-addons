@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-14
+
+### Changed
+- The World Map's patrol route button ("Rexxar route", "Devilsaur routes") now sits in the empty right end of the map's top bar instead of on the map, so it no longer covers map pins.
+
 ## [0.3.27] - 2026-12-14
 
 ### Added

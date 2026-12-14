@@ -2495,14 +2495,23 @@ local function ensureDevilsaurOverlay()
     ov:SetScript("OnHide", hideDevilsaurLines)
     dsOverlay = ov
 
+    -- The toggle sits in the empty right end of the map's top bar (the
+    -- World > Kalimdor > zone breadcrumbs), so it never covers map pins.
+    -- Without a nav bar it falls back to the map's bottom-right corner.
     local T = FP.Theme
-    local btnParent = WorldMapFrame.ScrollContainer or WorldMapFrame
+    local nav = WorldMapFrame.NavBar
+    local btnParent = nav or WorldMapFrame.ScrollContainer or WorldMapFrame
     local btn = T and T.Button(btnParent, 134, 22, "Patrol routes", { small = true })
         or CreateFrame("Button", nil, btnParent, "UIPanelButtonTemplate")
     if not T then btn:SetSize(134, 22) end
-    btn:SetPoint("BOTTOMRIGHT", btnParent, "BOTTOMRIGHT", -12, 12)
-    btn:SetFrameStrata("HIGH")
-    btn:SetFrameLevel(2100)
+    if nav then
+        btn:SetPoint("RIGHT", nav, "RIGHT", -8, 0)
+        btn:SetFrameLevel((nav:GetFrameLevel() or 1) + 10)
+    else
+        btn:SetPoint("BOTTOMRIGHT", btnParent, "BOTTOMRIGHT", -12, 12)
+        btn:SetFrameStrata("HIGH")
+        btn:SetFrameLevel(2100)
+    end
     btn:SetScript("OnClick", function(self)
         local spec = self._spec
         if spec and spec.kind == "rexxar" then
