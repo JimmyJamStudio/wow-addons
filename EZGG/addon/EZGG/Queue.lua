@@ -447,3 +447,118 @@ if FP.Layout then
         endPreview = function() Q.Preview(false) end,
     })
 end
+
+---------------------------------------------------------------------------
+-- Battleground rep bar: entering a battleground switches the reputation bar
+-- to that battleground's faction. While you're inside (and after you leave),
+-- EZGG puts back the faction you were watching before, or none. If you were
+-- already watching a battleground faction when you went in, it's left alone.
+---------------------------------------------------------------------------
+local BG_FACTIONS = {
+    [729] = true, [730] = true,   -- Frostwolf Clan, Stormpike Guard
+    [889] = true, [890] = true,   -- Warsong Outriders, Silverwing Sentinels
+    [509] = true, [510] = true,   -- The League of Arathor, The Defilers
+}
+local BG_FACTION_NAMES = {
+    ["Frostwolf Clan"] = true, ["Stormpike Guard"] = true,
+    ["Warsong Outriders"] = true, ["Silverwing Sentinels"] = true,
+    ["The League of Arathor"] = true, ["League of Arathor"] = true, ["The Defilers"] = true,
+}
+Q.BG_FACTIONS = BG_FACTIONS
+
+local function pvpCfg()
+    FP.db.pvp = FP.db.pvp or {}
+    if FP.db.pvp.hideRep == nil then FP.db.pvp.hideRep = true end
+    return FP.db.pvp
+end
+Q.PvPConfig = pvpCfg
+
+-- The watched faction: id, name (either may be nil); nothing watched gives nil, nil.
+function Q.Watched()
+    if C_Reputation and C_Reputation.GetWatchedFactionData then
+        local ok, d = pcall(C_Reputation.GetWatchedFactionData)
+        if ok then
+            if type(d) == "table" and d.factionID and d.factionID ~= 0 and not secret(d.factionID) then
+                return d.factionID, d.name
+            end
+            return nil, nil
+        end
+    end
+    if GetWatchedFactionInfo then
+        local ok, name, _, _, _, _, id = pcall(GetWatchedFactionInfo)
+        if ok and name and not secret(name) then return (id ~= 0) and id or nil, name end
+    end
+    return nil, nil
+end
+
+local function isBGFaction(id, name)
+    return (id and BG_FACTIONS[id]) or (name and BG_FACTION_NAMES[name]) or false
+end
+Q.IsBGFaction = isBGFaction
+
+local function watchID(id)
+    if C_Reputation and C_Reputation.SetWatchedFactionByID then
+        if pcall(C_Reputation.SetWatchedFactionByID, id) then return true end
+    end
+    -- Older clients: find its row in the reputation list.
+    local num = (C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetNumFactions()) or (GetNumFactions and GetNumFactions()) or 0
+    for i = 1, num do
+        local fid
+        if C_Reputation and C_Reputation.GetFactionDataByIndex then
+            local d = C_Reputation.GetFactionDataByIndex(i)
+            fid = d and d.factionID
+        elseif GetFactionInfo then
+            fid = select(14, GetFactionInfo(i))
+        end
+        if fid == id then
+            local set = (C_Reputation and C_Reputation.SetWatchedFactionByIndex) or SetWatchedFactionIndex
+            return set and pcall(set, i) or false
+        end
+    end
+    return false
+end
+
+local function unwatch()
+    if C_Reputation and C_Reputation.SetWatchedFactionByIndex and pcall(C_Reputation.SetWatchedFactionByIndex, 0) then return true end
+    if SetWatchedFactionIndex and pcall(SetWatchedFactionIndex, 0) then return true end
+    return false
+end
+
+local wasInBG = false
+local fixingRep = false
+
+local function inBG() return FP.UI and FP.UI.InPvPMatch and FP.UI.InPvPMatch() or false end
+
+-- Put the rep bar back on the faction watched outside battlegrounds (or none).
+local function restoreRep(c)
+    fixingRep = true
+    if c.lastWatched then watchID(c.lastWatched) else unwatch() end
+    fixingRep = false
+end
+
+function Q.FixRepBar()
+    if not FP.db or fixingRep then return end
+    local c = pvpCfg()
+    local id, name = Q.Watched()
+    -- Watching a battleground faction before you went in: you picked it, leave it.
+    local chosen = c.lastWatched and isBGFaction(c.lastWatched, nil)
+    if inBG() then
+        wasInBG = true
+        if c.hideRep and not chosen and isBGFaction(id, name) then restoreRep(c) end
+        return
+    end
+    if wasInBG then
+        wasInBG = false
+        if c.hideRep and not chosen and isBGFaction(id, name) then
+            restoreRep(c)
+            id = Q.Watched()
+        end
+    end
+    -- Outside: remember what you watch, for next time.
+    c.lastWatched = id or false
+end
+
+FP:On("UPDATE_FACTION", function() FP:Schedule("bgrep", 0.3, Q.FixRepBar) end)
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+    FP:On(ev, function() FP:Schedule("bgrepzone", 1, Q.FixRepBar) end)
+end

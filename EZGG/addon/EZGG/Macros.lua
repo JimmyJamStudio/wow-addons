@@ -779,6 +779,16 @@ function Travel.LockedReason(id)
     return nil
 end
 
+-- Battlegrounds and arenas: no auto-swap onto Travel Gear unless asked for. You get
+-- knocked off your mount straight into fights there (gear can't swap back until the
+-- fight ends), and a trinket you equip starts a 30-second cooldown, which would keep
+-- your PvP trinket unusable after every ride. Taking Travel Gear off still happens.
+function Travel.BlockedHere()
+    local db = travelDB()
+    if db.pvpSwap == true then return false end
+    return FP.UI and FP.UI.InPvPMatch and FP.UI.InPvPMatch() or false
+end
+
 function Travel.SyncMounted()
     local db = travelDB()
     if db.autoSwap == false or not Travel.HasSlots() then return end
@@ -786,6 +796,7 @@ function Travel.SyncMounted()
     if mounted == lastAutoMounted and not pendingEquip and not pendingRestore then return end
     lastAutoMounted = mounted
     if mounted then
+        if Travel.BlockedHere() then pendingEquip = false; return end
         if not db.wearing then Travel.EquipTravel(true) end
     else
         if db.wearing then Travel.RestoreNormal(true) end
@@ -797,6 +808,14 @@ local function scheduleTravelSync()
 end
 FP:On("PLAYER_ENTERING_WORLD", function()
     lastAutoMounted = isMountedNow()
+    -- Ported into a battleground still in Travel Gear (mounted when you clicked
+    -- Enter): put your normal gear back on.
+    FP:Schedule("travelpvp", 1, function()
+        local db = travelDB()
+        if db.wearing and db.autoSwap ~= false and not isMountedNow() and Travel.BlockedHere() then
+            Travel.RestoreNormal(false, true)
+        end
+    end)
 end)
 for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_SHAPESHIFT_FORM" }) do
     FP:On(ev, scheduleTravelSync)
@@ -806,7 +825,7 @@ FP:On("PLAYER_REGEN_ENABLED", function()
     local db = travelDB()
     if pendingRestore or (db.wearing and db.autoSwap ~= false and not isMountedNow()) then
         Travel.RestoreNormal(false, true)
-    elseif pendingEquip and isMountedNow() then
+    elseif pendingEquip and isMountedNow() and not Travel.BlockedHere() then
         Travel.EquipTravel(true)
     end
 end)
@@ -1258,7 +1277,7 @@ local travelPane, macrosPane, ranksPane
 local pickers = {}
 local libRows = {}
 local travelSlotBtns = {}
-local travelStatusText, autoSwapCB, toggleTravelBtn
+local travelStatusText, autoSwapCB, pvpSwapCB, toggleTravelBtn
 local lockRows = {}
 local lockScroll, lockContent
 local rankRows = {}
@@ -1453,6 +1472,20 @@ local function build()
     end)
     autoSwapCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    pvpSwapCB = T.Checkbox(travelPane, "Also in battlegrounds & arenas",
+        function() return travelDB().pvpSwap == true end,
+        function(v) travelDB().pvpSwap = v end, { small = true })
+    pvpSwapCB:SetPoint("TOPLEFT", 16, -54)
+    pvpSwapCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Auto-swap in battlegrounds & arenas", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Off by default. In PvP you're often knocked off your mount into a fight, and gear can't swap back until it ends, so you'd fight in Travel Gear.", 0.85, 0.88, 0.94, true)
+        GameTooltip:AddLine("A trinket you equip also starts a 30-second cooldown, so swapping trinkets on every ride keeps your PvP trinket unusable.", 0.85, 0.88, 0.94, true)
+        GameTooltip:AddLine("Travel Gear still comes off when you dismount, and when you enter a battleground wearing it.", 0.82, 0.86, 0.92, true)
+        GameTooltip:Show()
+    end)
+    pvpSwapCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     local detectBtn = T.Button(travelPane, 152, 22, "Auto-detect mount gear", { small = true, primary = true })
     detectBtn:SetPoint("TOPLEFT", 248, -31)
     detectBtn:SetScript("OnClick", function() Travel.AutoDetect(true) end)
@@ -1477,8 +1510,9 @@ local function build()
     toggleTravelBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     travelStatusText = travelPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    travelStatusText:SetPoint("TOPLEFT", 16, -58)
-    travelStatusText:SetWidth(588)
+    travelStatusText:SetPoint("TOPLEFT", 240, -58)
+    travelStatusText:SetWidth(364)
+    travelStatusText:SetWordWrap(false)
     travelStatusText:SetJustifyH("LEFT")
 
     local th1 = travelPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1900,6 +1934,7 @@ function Macros.Update()
     if activeTab == "travel" then
         local db = travelDB()
         if autoSwapCB then autoSwapCB.refresh() end
+        if pvpSwapCB then pvpSwapCB.refresh() end
         if toggleTravelBtn then
             toggleTravelBtn:SetText(db.wearing and "Restore Normal Gear" or "Equip Travel Gear")
             toggleTravelBtn:SetActive(db.wearing and true or false)
@@ -1924,16 +1959,16 @@ function Macros.Update()
         end
         if travelStatusText then
             if db.wearing then
-                travelStatusText:SetText("|cff33f29eStatus: Wearing Travel Gear|r  |cff8a909e(normal combat gear is saved & auto-locked until you dismount)|r")
+                travelStatusText:SetText("|cff33f29eWearing Travel Gear|r  |cff8a909e(normal gear saved & locked)|r")
             elseif count > 0 and wornCount == count and next(db.savedNormal) == nil and next(db.normalSlots) == nil then
-                travelStatusText:SetText("|cffffd240Note:|r You're already wearing your Travel Gear — equip your normal combat gear once so EZGG learns it!")
+                travelStatusText:SetText("|cffffd240Equip your normal gear once so EZGG learns it.|r")
             elseif count > 0 and missingCount == count then
-                travelStatusText:SetText("|cffff6060Note:|r Configured Travel Gear not found in bags (check your bank).")
+                travelStatusText:SetText("|cffff6060Travel Gear not in your bags (bank?)|r")
             elseif count > 0 then
-                travelStatusText:SetText(string.format("|cffc8d0dcStatus: Normal gear|r  |cff8a909e(%d travel %s ready — mount up or click Equip Travel Gear)|r",
+                travelStatusText:SetText(string.format("|cffc8d0dcNormal gear|r  |cff8a909e(%d travel %s ready)|r",
                     count, count == 1 and "slot" or "slots"))
             else
-                travelStatusText:SetText("|cffffd240Tip:|r Click |cff33f29eAuto-detect mount gear|r to find Carrot on a Stick, Mithril Spurs boots, or +mount speed gloves!")
+                travelStatusText:SetText("|cffffd240Tip:|r click |cff33f29eAuto-detect mount gear|r")
             end
         end
         updateLocksList()

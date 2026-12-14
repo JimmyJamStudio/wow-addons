@@ -128,6 +128,28 @@ fails(FP.db.travel.wearing == true and equipped[10] == LINK[20001], "UNIT_AURA w
 Travel.Toggle()
 fails(FP.db.travel.wearing == false and equipped[10] == LINK[20002], "Second manual toggle restored normal gear")
 
+-- 5b. Battlegrounds: no auto-swap onto Travel Gear unless "Also in battlegrounds & arenas" is on
+local inPvP = true
+FP.UI = FP.UI or {}
+FP.UI.InPvPMatch = function() return inPvP end
+fails(Travel.BlockedHere(), "blocked in a battleground by default")
+mounted = true
+Travel.SyncMounted()
+fails(FP.db.travel.wearing == false and equipped[14] == LINK[20005], "mounting in a BG keeps your trinket on")
+mounted = false; Travel.SyncMounted()
+FP.db.travel.pvpSwap = true
+fails(not Travel.BlockedHere(), "setting turns it back on")
+mounted = true; Travel.SyncMounted()
+fails(FP.db.travel.wearing == true, "swaps in a BG when allowed")
+-- Entering a BG while wearing Travel Gear (setting off): normal gear goes back on
+FP.db.travel.pvpSwap = nil
+mounted = false
+fire("PLAYER_ENTERING_WORLD")
+fails(FP.db.travel.wearing == false and equipped[10] == LINK[20002], "ported into a BG in Travel Gear: normal gear restored")
+inPvP = false
+fails(not Travel.BlockedHere(), "outside battlegrounds as normal")
+mounted = false; Travel.SyncMounted()
+
 -- 6. Fallback to PickupInventoryItem works when EquipCursorItem is nil (Midnight 12.0 resilience)
 local savedEquipCursor = EquipCursorItem
 EquipCursorItem = nil

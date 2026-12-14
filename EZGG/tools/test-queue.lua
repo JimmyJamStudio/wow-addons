@@ -195,4 +195,41 @@ fails(Q.Format(65) == "1:05" and Q.Format(0) == "0:00", "time format")
 Q.Status()
 fails(lastPrint():find("Queue pop timers are on", 1, true), "status: " .. lastPrint())
 
+-- 13. Battleground rep bar
+local watched = 70          -- Thorium Brotherhood
+local inBG = false
+FP.UI = { InPvPMatch = function() return inBG end }
+local NAMES = { [70] = "Thorium Brotherhood", [729] = "Frostwolf Clan", [889] = "Warsong Outriders" }
+C_Reputation = {
+    GetWatchedFactionData = function() if watched then return { factionID = watched, name = NAMES[watched] } end end,
+    SetWatchedFactionByID = function(id) watched = id end,
+    SetWatchedFactionByIndex = function(i) if i == 0 then watched = nil end end,
+}
+fire("PLAYER_ENTERING_WORLD")
+fails(FP.db.pvp.lastWatched == 70, "remembers the faction watched outside")
+inBG = true; watched = 729      -- the game switches to Frostwolf in Alterac Valley
+fire("UPDATE_FACTION")
+fails(watched == 70, "Thorium Brotherhood back on the rep bar in the battleground")
+watched = 729; fire("UPDATE_FACTION")
+fails(watched == 70, "and again if the game switches it back")
+inBG = false; fire("ZONE_CHANGED_NEW_AREA")
+fails(watched == 70 and FP.db.pvp.lastWatched == 70, "outside again, still Thorium")
+-- Nothing watched before: the bar stays empty
+watched = nil; fire("UPDATE_FACTION")
+fails(FP.db.pvp.lastWatched == false, "remembers nothing watched")
+inBG = true; watched = 889; fire("UPDATE_FACTION")
+fails(watched == nil, "no rep bar in the battleground")
+inBG = false; fire("ZONE_CHANGED_NEW_AREA")
+-- Watching a battleground faction on purpose before going in: left alone
+watched = 729; fire("UPDATE_FACTION")
+inBG = true; fire("UPDATE_FACTION")
+fails(watched == 729, "chosen battleground faction left alone")
+inBG = false; fire("ZONE_CHANGED_NEW_AREA")
+-- Turned off
+watched = 70; fire("UPDATE_FACTION")
+Q.PvPConfig().hideRep = false
+inBG = true; watched = 729; fire("UPDATE_FACTION")
+fails(watched == 729, "setting off: the game's switch stays")
+inBG = false
+
 print("test-queue: OK")

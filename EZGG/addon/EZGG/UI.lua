@@ -351,6 +351,13 @@ function UI.ShowMenu(anchor, opts)
               FP.Queue.Refresh()
               reopen()
           end },
+        { text = dot(not (db.pvp and db.pvp.hideRep == false)) .. "Keep battleground rep off the rep bar", keepOpen = true,
+          value = function()
+              local c = FP.Queue.PvPConfig()
+              c.hideRep = not c.hideRep
+              FP.Queue.FixRepBar()
+              reopen()
+          end },
         { text = dot(db.potionBar and db.potionBar.shown ~= false) .. "Quick Potion Bar", keepOpen = true,
           value = function()
               db.potionBar = db.potionBar or { shown = true, count = 4, vertical = false }

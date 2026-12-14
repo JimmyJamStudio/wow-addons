@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-14
+
+### Changed
+- **No Travel Gear Swaps in Battlegrounds and Arenas (`Macros.lua`):** Auto Travel Mode no longer puts your mount-speed gear on when you mount in a battleground or arena. There you're often knocked off your mount straight into a fight, and gear can't swap back until it ends, so you'd fight in Travel Gear; and a trinket you equip starts a 30-second cooldown, so swapping trinkets on every ride kept your PvP trinket unusable. Travel Gear still comes off when you dismount, and if you enter a battleground wearing it, your normal gear goes back on. To swap there anyway, tick "Also in battlegrounds & arenas" in Gear & Macros > Travel.
+
+### Added
+- **Battleground Rep Off the Rep Bar (`Queue.lua`):** Entering a battleground switches your reputation bar to its faction (Frostwolf Clan, Warsong Outriders, League of Arathor and the rest). EZGG now puts back the faction you were watching before, or no rep bar if you weren't watching one, and keeps it that way when you leave. If you were already watching a battleground faction when you went in, it's left alone. Turn it off with "Keep battleground rep off the rep bar" under HUD & Widgets in the EZGG menu.
+
 ## [0.3.25] - 2026-12-14
 
 ### Changed

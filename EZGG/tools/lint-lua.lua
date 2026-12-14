@@ -84,7 +84,7 @@ local ALLOWED_GGET = setOf({
     "GetPetHappiness", "GetPetFoodTypes", "HasPetUI", "GetRealZoneText", "GetZoneText",
     "GetSubZoneText", "GetMinimapZoneText", "GetBindLocation", "GetInstanceInfo",
     "GetQuestResetTime", "C_DateAndTime", "DressUpItemLink",
-    "InRepairMode", "PutItemInBackpack", "PutItemInBag", "ContainerIDToInventoryID", "GetMaxBattlefieldID", "MAX_BATTLEFIELD_QUEUES", "GetBattlefieldPortExpiration", "GetBattlefieldStatus", "GetLFGProposal", "FlashClientIcon", "LFGDungeonReadyDialog", "STATICPOPUP_NUMDIALOGS", "PVPReadyDialog", "GetInboxHeaderInfo", "GetInboxInvoiceInfo",
+    "InRepairMode", "PutItemInBackpack", "PutItemInBag", "ContainerIDToInventoryID", "GetMaxBattlefieldID", "MAX_BATTLEFIELD_QUEUES", "GetBattlefieldPortExpiration", "GetBattlefieldStatus", "GetLFGProposal", "FlashClientIcon", "LFGDungeonReadyDialog", "STATICPOPUP_NUMDIALOGS", "PVPReadyDialog", "GetWatchedFactionInfo", "SetWatchedFactionIndex", "GetInboxHeaderInfo", "GetInboxInvoiceInfo",
     "GetRealmName", "IsTradeskillTrainer", "time", "date",
     "C_AuctionHouse", "GetAuctionItemInfo", "GetNumAuctionItems", "QueryAuctionItems", "CanSendAuctionQuery",
     "EZGGMarketDB", "EZGGLedgerDB",
