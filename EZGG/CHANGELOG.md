@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.22] - 2026-12-14
+
+### Fixed
+- **Grey Smudge on the Minimap Logo (`UI.lua`, `Media/logo-mini.tga`):** The logo's "EZ" fades from pale cream to gold, which at the minimap button's small size looked like a grey shadow across the E. The minimap button now uses a copy of the logo with the EZ in solid gold. (New image files load on a full game restart, not `/reload`.)
+
 ## [0.3.21] - 2026-12-14
 
 ### Changed

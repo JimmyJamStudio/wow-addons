@@ -415,7 +415,9 @@ local function buildMinimap()
     local icon = mini:CreateTexture(nil, "ARTWORK")
     icon:SetSize(18, 18)
     icon:SetPoint("CENTER", RING_X, RING_Y)
-    icon:SetTexture(LOGO_TEX)
+    -- logo-mini is the logo with "EZ" in solid gold: the full logo's pale-to-gold shine
+    -- reads as a grey smudge across the E at this size.
+    icon:SetTexture(LOGO_TEX .. "-mini")
     -- Crop past logo.tga's thin rim and size to 18x18 inside the circular well so every letter breathes cleanly
     icon:SetTexCoord(0.14, 0.86, 0.14, 0.86)
 
