@@ -358,6 +358,8 @@ function UI.ShowMenu(anchor, opts)
               FP.Queue.FixRepBar()
               reopen()
           end },
+        { text = dot(FP.XPBar.Config().mode ~= "never") .. FP.XPBar.MODE_LABEL[FP.XPBar.Config().mode], keepOpen = true,
+          value = function() FP.XPBar.CycleMode(); reopen() end },
         { text = dot(db.potionBar and db.potionBar.shown ~= false) .. "Quick Potion Bar", keepOpen = true,
           value = function()
               db.potionBar = db.potionBar or { shown = true, count = 4, vertical = false }

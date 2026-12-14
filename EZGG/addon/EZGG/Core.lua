@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.26"
+FP.version = "0.3.27"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -299,6 +299,7 @@ local HELP = {
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
+    "/ezgg xpbar - the XP / rep bar above your action bars: hide when empty, always hide, or game default",
     "/ezgg queue - timer bars for battleground, arena and Dungeon Finder invites; click one to enter (/ezgg queue test)",
     "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
@@ -341,6 +342,9 @@ SlashCmdList.EZGG = function(msg)
         if on then FP:Print("Argent Dawn is on. Click the Dawn button (or /ezgg dawn toggle) to swap your trinket back.")
         elseif bag then FP:Print("Argent Dawn is off. Click the Dawn button (or /ezgg dawn toggle) to put it on.")
         else FP:Print("No Argent Dawn Commission in your bags. The Dawn button shows up once you carry one.") end
+    elseif cmd == "xpbar" or cmd == "repbar" or cmd == "xp" then
+        local m = FP.XPBar.CycleMode()
+        FP:Print(FP.XPBar.MODE_LABEL[m] .. ". (/ezgg xpbar again to change)")
     elseif cmd == "queue" or cmd == "pop" or cmd == "pvp" or cmd == "bg" then
         local sub = (rest or ""):lower():match("^%s*(%S*)")
         local c = FP.Queue.Config()

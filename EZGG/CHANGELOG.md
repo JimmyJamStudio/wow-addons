@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-14
+
+### Added
+- **Empty XP / Rep Bar Hidden (`Bars.lua`, `/ezgg xpbar`):** At the level cap with no faction watched, the game still draws the experience / reputation bar above your action bars as an empty strip. EZGG now hides it then, and it comes back when you watch a faction (or, below the cap, it stays as your XP bar). The setting under HUD & Widgets in the EZGG menu, or `/ezgg xpbar`, switches between hiding it when empty, always hiding it, and the game's default. The bar is made see-through rather than removed, so the action bars don't shift and the game never blocks your actions over it.
+
 ## [0.3.26] - 2026-12-14
 
 ### Changed
