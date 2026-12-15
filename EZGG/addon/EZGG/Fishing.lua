@@ -324,7 +324,7 @@ function F.SyncCastButton()
 end
 
 -- Two kinds of fish keys:
---   * EZGG's own key (FP.db.fishing.fishKey, per character): a priority OVERRIDE binding that only
+--   * EZGG's own key (EZGGAccountDB.fishKey, every character): a priority OVERRIDE binding that only
 --     exists while a Fishing Pole is equipped and you're out of combat, so the key's normal
 --     action (camera zoom, action button...) is untouched the rest of the time.
 --   * A normal binding the player made in Blizzard's Key Bindings UI (Bindings.xml entry):
@@ -339,10 +339,19 @@ local function permanentKeys()
     return k1, k2
 end
 
+-- The fish key is account-wide (EZGGAccountDB.fishKey): set it once and every character fishes
+-- with it. A character's own older key (FP.db.fishing.fishKey) is used until one is set.
+local function validKey(k) return (type(k) == "string" and k ~= "") and k or nil end
+local function accountDB()
+    if type(EZGGAccountDB) ~= "table" then EZGGAccountDB = {} end
+    return EZGGAccountDB
+end
 local function ezKey()
+    local acct
+    if type(EZGGAccountDB) == "table" then acct = EZGGAccountDB.fishKey end
+    if acct == false then return nil end -- cleared for every character
     local cfg = FP.db and FP.db.fishing
-    local k = cfg and cfg.fishKey
-    return (type(k) == "string" and k ~= "") and k or nil
+    return validKey(acct) or validKey(cfg and cfg.fishKey)
 end
 
 -- EZGG's key first, then any Blizzard Key Bindings key(s) for the cast command, deduped.
@@ -410,11 +419,12 @@ function F.SetKeybind(key)
     if key == "" then key = nil end
     local cfg = fishDB()
     cfg.fishKey = key
+    accountDB().fishKey = key or false
     syncState()
 
     local short = key and ((FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(key)) or key)
     if key then
-        FP:Print(string.format("|cff33f29eOne-Button Fishing bound to [%s]!|r Press |cffffd240[%s]|r to cast (auto-lure) and press |cffffd240[%s]|r again on splash to reel in! |cff9aa4b4(Only while a Fishing Pole is equipped and out of combat — otherwise [%s] keeps its normal action.)|r",
+        FP:Print(string.format("|cff33f29eOne-Button Fishing bound to [%s] on all your characters!|r Press |cffffd240[%s]|r to cast (auto-lure) and press |cffffd240[%s]|r again on splash to reel in! |cff9aa4b4(Only while a Fishing Pole is equipped and out of combat — otherwise [%s] keeps its normal action.)|r",
             short, short, short, short))
     else
         local p1 = permanentKeys()
@@ -711,6 +721,9 @@ end
 
 FP:On("PLAYER_LOGIN", function()
     hadFishingDB = (FP.db and FP.db.fishing) ~= nil
+    -- Share a key set before it was account-wide with every character.
+    local own = validKey(FP.db and FP.db.fishing and FP.db.fishing.fishKey)
+    if own and accountDB().fishKey == nil then accountDB().fishKey = own end
     ensureFrames()
     hookWorldFrame()
     migrateLegacyBinding()

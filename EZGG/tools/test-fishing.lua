@@ -428,7 +428,8 @@ capBtn.scripts.OnHide(capBtn)
 fails(capBtn.wheel == false and capBtn.kbd == false, "hiding mid-capture releases wheel & keyboard")
 
 -- 10. Migration of a 0.3.8 permanent binding (SetBinding + SaveBindings, never recorded in FP.db)
-local function migrateWith(db, binds)
+local function migrateWith(db, binds, keepAccount)
+    if not keepAccount then EZGGAccountDB = nil end
     for k in pairs(bindings) do bindings[k] = nil end
     for k, v in pairs(binds) do bindings[k] = v end
     savedBindingsCount = 0
@@ -463,5 +464,29 @@ fails(bindings.BUTTON3 == CMD, "no SetBinding in combat")
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 fails(bindings.BUTTON3 == nil and F.GetFishKey() == "BUTTON3", "migration completes after combat")
+
+-- 11. The fish key is account-wide: set on one character, an alt fishes with it too
+inCombat = false
+migrateWith({ fishing = { bindMigrated = true } }, {})
+F.SetKeybind("F")
+fails(EZGGAccountDB and EZGGAccountDB.fishKey == "F", "setting the key stores it account-wide")
+migrateWith({}, { F = "INTERACTTARGET" }, true) -- a fresh alt, same account
+fails(F.GetFishKey() == "F", "an alt with no key of its own uses the account key")
+fails(isCastOverride("F"), "the alt's F casts while a pole is equipped")
+equipped[16] = nil
+fire("UNIT_INVENTORY_CHANGED", "player"); fire("PLAYER_EQUIPMENT_CHANGED", 16); flushTimers()
+fails(not isCastOverride("F"), "without a pole, F keeps its normal binding (Interact)")
+equipped[16] = 19022
+-- a key set before it went account-wide is shared at the next login
+migrateWith({ fishing = { bindMigrated = true, fishKey = "BUTTON4" } }, {})
+fails(EZGGAccountDB.fishKey == "BUTTON4", "a character's older key becomes the account key")
+migrateWith({}, {}, true)
+fails(F.GetFishKey() == "BUTTON4", "and other characters pick it up")
+-- clearing it clears it everywhere
+F.SetKeybind("")
+migrateWith({ fishing = { bindMigrated = true } }, {}, true)
+fails(F.GetFishKey() == nil, "clearing the key clears it for every character")
+migrateWith({ fishing = { bindMigrated = true, fishKey = "BUTTON4" } }, {}, true)
+fails(F.GetFishKey() == nil and EZGGAccountDB.fishKey == false, "a character's old key doesn't come back after clearing")
 
 print("PASS: Fishing.lua (1-button cast & reel, override keys + migration, CVar restore, auto-lure, double right-click, drag guard, pole swap)")

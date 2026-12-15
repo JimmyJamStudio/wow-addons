@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-12-14
+
+### Changed
+- The One-Button Fishing key is now shared by all your characters. Set it once (`/ezgg fish` or the Tweaks tab) and every character casts and reels with it while a Fishing Pole is equipped; without a pole the key keeps its normal job, such as Interact on F. A key a character already had is shared at its next login. Clearing the key clears it everywhere. Restart the client once so the game can save the shared key.
+
 ## [0.3.29] - 2026-12-14
 
 ### Added
