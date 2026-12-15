@@ -4812,7 +4812,7 @@ local function registerBlizzOptions()
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetWidth(580)
     sub:SetJustifyH("LEFT")
-    sub:SetText("|cffb6bfceQuest & Dungeon Tracker, Restock Counter & Auto-Buy, Crafting Planner, Specializations, Mount Button, and QoL tools.|r")
+    sub:SetText("|cffb6bfceQuest tracker, dungeons, raids & attunements, crafting, Auction House market, waypoint arrow, gear swaps, and HUD buttons in one addon.|r")
 
     local function secHeader(text, y)
         local hdr = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -4850,16 +4850,21 @@ local function registerBlizzOptions()
     end
 
     local y = secHeader("WINDOWS & TOOLS", -64)
+    -- Same windows as the Hub's tabs, opened through the Hub so its tab bar comes along.
+    local function hub(key) return function() openAndCloseBlizz(function() if T.OpenHub then T.OpenHub(key) end end) end end
     local winButtons = {
-        { "Full Options (/ezgg)",  true,  function() openAndCloseBlizz(function() UI.ToggleOptions() end) end },
-        { "Crafting Planner",    false, function() openAndCloseBlizz(function() if FP.CraftUI then FP.CraftUI.Toggle() end end) end },
-        { "Dungeon Quests",      false, function() openAndCloseBlizz(function() if FP.Dungeons then FP.Dungeons.Toggle() end end) end },
-        { "Dungeon Sets",        false, function() openAndCloseBlizz(function() if FP.Dungeons then FP.Dungeons.Show("sets") end end) end },
-        { "Attunements",         false, function() openAndCloseBlizz(function() if FP.Attune then FP.Attune.Toggle() end end) end },
-        { "Secrets & Hidden Pets", false, function() openAndCloseBlizz(function() if FP.Secrets then FP.Secrets.Toggle() end end) end },
-        { "Visual & QoL Tweaks", false, function() openAndCloseBlizz(function() if FP.Tweaks then FP.Tweaks.Toggle() end end) end },
-        { "Class Macros",        false, function() openAndCloseBlizz(function() if FP.Macros then FP.Macros.Toggle() end end) end },
-        { "Move / Scale HUD",    false, function() openAndCloseBlizz(function() if FP.Layout then FP.Layout.ToggleMove() end end) end },
+        { "Settings (/ezgg)",  true,  hub("options") },
+        { "Dungeons",          false, hub("dungeons") },
+        { "Raid Prep",         false, hub("raids") },
+        { "Attunements",       false, hub("attune") },
+        { "Dungeon Sets",      false, function() openAndCloseBlizz(function() if FP.Dungeons then FP.Dungeons.Show("sets") end end) end },
+        { "Secrets & Pets",    false, hub("secrets") },
+        { "Crafting",          false, hub("craft") },
+        { "Market",            false, hub("market") },
+        { "Gear & Macros",     false, hub("macros") },
+        { "Tweaks",            false, hub("tweaks") },
+        { "Gold Ledger",       false, function() openAndCloseBlizz(function() if FP.MarketUI and FP.MarketUI.ShowGold then FP.MarketUI.ShowGold() end end) end },
+        { "Move / Scale HUD",  false, function() openAndCloseBlizz(function() if FP.Layout then FP.Layout.ToggleMove() end end) end },
     }
     for i, b in ipairs(winButtons) do
         local col = (i - 1) % 4
@@ -4868,7 +4873,7 @@ local function registerBlizzOptions()
         btn:SetPoint("TOPLEFT", 16 + col * 142, y - row * 30)
         btn:SetScript("OnClick", b[3])
     end
-    y = y - 72
+    y = y - math.ceil(#winButtons / 4) * 30 - 12
 
     y = secHeader("TRACKER & HUD QUICK TOGGLES", y)
     local function trDB() FP.db.tracker = FP.db.tracker or {}; return FP.db.tracker end
@@ -4896,6 +4901,14 @@ local function registerBlizzOptions()
         { "Show Mount / Dismount button",
           function() return mbDB().shown ~= false end,
           function(v) mbDB().shown = v; UI.UpdateMountButton() end },
+        { "Show Quick Potion Bar",
+          function() return not (FP.db.potionBar and FP.db.potionBar.shown == false) end,
+          function(v)
+              FP.db.potionBar = FP.db.potionBar or {}
+              FP.db.potionBar.shown = v
+              if UI.UpdatePotionBar then UI.UpdatePotionBar() end
+              FP:Refresh()
+          end },
         { "Show Profession CD pop-up",
           function() return profCDDB().shown ~= false end,
           function(v) profCDDB().shown = v; UI.UpdateProfCDButton() end },
@@ -5021,7 +5034,9 @@ local function registerBlizzOptions()
     cmds:SetPoint("TOPLEFT", 16, y)
     cmds:SetWidth(560)
     cmds:SetJustifyH("LEFT")
-    cmds:SetText("Slash commands:  |cffb6bfce/ezgg  ·  /ezgg craft  ·  /ezgg goals  ·  /ezgg dungeons  ·  /ezgg sets  ·  /ezgg attune  ·  /ezgg tracker  ·  /ezgg mount  ·  /ezgg move  ·  /ezgg tweaks|r")
+    -- One command group per line, so the game never wraps in the middle of a command.
+    cmds:SetText("Slash commands:\n|cffb6bfce/ezgg   ·   /ezgg dungeons   ·   /ezgg raid   ·   /ezgg attune   ·   /ezgg craft   ·   /ezgg market\n"
+        .. "/ezgg tracker   ·   /ezgg move   ·   /ezgg fish   ·   /ezgg button   ·   /ezgg tweaks   ·   /way|r")
 
     p:SetScript("OnShow", function()
         if not FP.db then return end

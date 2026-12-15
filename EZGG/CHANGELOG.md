@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-15
+
+### Fixed
+- EZGG's page in Blizzard's Options (Esc > Options > AddOns > EZGG): the Move / Scale HUD button no longer covers the toggles heading, and the slash-command list no longer breaks a command across lines.
+
+### Changed
+- That page's tool buttons now match the Hub: Settings, Dungeons, Raid Prep, Attunements, Dungeon Sets, Secrets & Pets, Crafting, Market, Gear & Macros, Tweaks, Gold Ledger and Move / Scale HUD. They open in the Hub with its tab bar. Added a Quick Potion Bar toggle and refreshed the description and command list.
+
 ## [0.3.30] - 2026-12-14
 
 ### Changed
