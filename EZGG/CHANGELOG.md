@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.33] - 2026-12-15
+
+### Added
+- Quick Potion Bar: drag a slot onto another slot to swap them, onto an empty slot to move it, or onto **+** to move it to the first free slot. Auto slots (Best Water, Best Healing and the rest) move too. Shift+drag still moves the whole bar, and slots don't move during combat.
+
 ## [0.3.32] - 2026-12-15
 
 ### Added

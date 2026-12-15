@@ -2569,6 +2569,48 @@ end
 
 local potionBar
 local potBtns = {}
+
+-- Drag a slot onto another to swap them, or onto + to move it to the first free slot.
+-- EZGG draws its own drag icon instead of putting the item on the game cursor, so Auto
+-- slots (Best Water, Best Healing...) move too, even when nothing for them is in your bags.
+local slotDrag
+local potGhost
+local function showPotionGhost(icon)
+    if not potGhost then
+        potGhost = CreateFrame("Frame", nil, UIParent)
+        potGhost:SetSize(34, 34)
+        potGhost:SetFrameStrata("TOOLTIP")
+        potGhost:SetAlpha(0.85)
+        potGhost.tex = potGhost:CreateTexture(nil, "OVERLAY")
+        potGhost.tex:SetAllPoints()
+        potGhost.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        potGhost:SetScript("OnUpdate", function(self)
+            if not GetCursorPosition then return end
+            local x, y = GetCursorPosition()
+            local sc = UIParent:GetEffectiveScale()
+            self:ClearAllPoints()
+            self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / sc, y / sc)
+        end)
+    end
+    potGhost.tex:SetTexture(icon or POT_EMPTY_ICON)
+    potGhost:Show()
+end
+
+function UI.MovePotionSlot(from, to)
+    if InCombatLockdown and InCombatLockdown() then return false end
+    local cfg = potDB()
+    if not (from and cfg.slots[from]) then return false end
+    if to == "add" then
+        to = nil
+        for s = 1, potCap(cfg) do
+            if not cfg.slots[s] then to = s; break end
+        end
+    end
+    if not to or to == from or to > potCap(cfg) then return false end
+    cfg.slots[from], cfg.slots[to] = cfg.slots[to], cfg.slots[from]
+    UI.UpdatePotionBar()
+    return true
+end
 local potCDTimer, potCDTimerAt
 local pendingPotVis = false
 
@@ -2912,6 +2954,7 @@ local function buildPotionBar()
             GameTooltip:AddDoubleLine("|cffffd240Left-Click|r", "Pick item, Auto-Best, slots or layout", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         end
         GameTooltip:AddDoubleLine("|cffffd240Drop item on slot|r", "Put it on the bar", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
+        GameTooltip:AddDoubleLine("|cffffd240Drag a slot|r", "Swap it with another slot", 1, 0.82, 0.25, 0.85, 0.89, 0.94)
         GameTooltip:AddDoubleLine("|cffffd240Shift + Drag|r", "Move bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:AddDoubleLine("|cffffd240Ctrl + Wheel|r", "Resize bar", 1, 0.82, 0.25, 0.72, 0.78, 0.86)
         GameTooltip:Show()
@@ -2953,14 +2996,35 @@ local function buildPotionBar()
         hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
         local slotIdx = i
-        b:SetScript("OnDragStart", function()
+        b:SetScript("OnDragStart", function(self)
             if InCombatLockdown and InCombatLockdown() then return end
-            if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
-                bar._dragging = true
-                bar:StartMoving()
+            if IsShiftKeyDown and IsShiftKeyDown() then
+                if not (FP.db.counter and FP.db.counter.locked) then
+                    bar._dragging = true
+                    bar:StartMoving()
+                end
+                return
+            end
+            if potDB().slots[slotIdx] then
+                slotDrag = slotIdx
+                showPotionGhost(self.icon:GetTexture())
+                GameTooltip:Hide()
             end
         end)
         b:SetScript("OnDragStop", function()
+            if slotDrag then
+                local from = slotDrag
+                slotDrag = nil
+                if potGhost then potGhost:Hide() end
+                local target
+                for j, other in ipairs(potBtns) do
+                    if other:IsShown() and other:IsMouseOver() then target = j end
+                end
+                local add = bar.addBtn
+                if not target and add and add:IsShown() and add:IsMouseOver() then target = "add" end
+                if target then UI.MovePotionSlot(from, target) end
+                return
+            end
             FP.Layout.FinishUtilityDrag("potionBar", bar)
         end)
         b:SetScript("OnMouseWheel", onWheel)
@@ -3085,20 +3149,20 @@ local function buildPotionBar()
                 end
                 GameTooltip:AddLine(useHint, 0.90, 0.93, 0.96)
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             elseif spec and spec.kind == "auto" and POT_AUTO_META[spec.auto] then
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx, 0.2, 0.95, 0.62)
                 GameTooltip:AddLine(POT_AUTO_META[spec.auto].label, 1, 0.82, 0.25)
                 GameTooltip:AddLine("None found in your bags right now — it will auto-fill as soon as you loot or buy one.", 0.85, 0.55, 0.45, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             else
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx .. " (Empty)", 0.2, 0.95, 0.62)
                 GameTooltip:AddLine("Click to pick any potion, elixir, bandage, or buff food from your bags (or set Auto-Best), or drag one from your bags onto this slot.", 0.85, 0.88, 0.94, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(useHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             end
             GameTooltip:Show()
         end)

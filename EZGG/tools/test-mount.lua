@@ -926,6 +926,52 @@ InCombatLockdown = function() return false end
 cursor = nil
 _G.GetTime = origGetTime
 
+-- 13b. Drag a slot onto another to swap them; drop on + to move it to the first free slot.
+do
+    local cfg = FP.db.potionBar
+    cfg.count = 8
+    cfg.slots[1] = { kind = "auto", auto = "heal" }
+    cfg.slots[2] = { kind = "item", id = 3928, name = "Superior Healing Potion" }
+    cfg.slots[3] = nil
+    UI.UpdatePotionBar()
+    local over
+    for i = 1, 10 do
+        local b = _G["EZGGPotionBtn" .. i]
+        if b then function b:IsMouseOver() return over == self end end
+    end
+    function _G.EZGGPotionAddBtn:IsMouseOver() return over == self end
+    local s1, s2, s3 = _G.EZGGPotionBtn1, _G.EZGGPotionBtn2, _G.EZGGPotionBtn3
+    local function drag(from, to)
+        from._scripts.OnDragStart(from)
+        over = to
+        from._scripts.OnDragStop(from)
+        over = nil
+    end
+    drag(s1, s2)
+    fails(cfg.slots[1].kind == "item" and cfg.slots[1].id == 3928 and cfg.slots[2].kind == "auto" and cfg.slots[2].auto == "heal",
+        "dragging slot 1 onto slot 2 swaps them, Auto slot included")
+    drag(s2, s3)
+    fails(cfg.slots[2] == nil and cfg.slots[3] and cfg.slots[3].auto == "heal", "dragging onto an empty slot moves it there")
+    drag(s3, nil)
+    fails(cfg.slots[3] and cfg.slots[3].auto == "heal", "dropping off the bar changes nothing")
+    drag(s1, _G.EZGGPotionAddBtn)
+    fails(cfg.slots[1] == nil and cfg.slots[2] and cfg.slots[2].id == 3928, "dropping on + moves it to the first free slot")
+    local before = cfg.slots[2]
+    InCombatLockdown = function() return true end
+    drag(s2, s3)
+    InCombatLockdown = function() return false end
+    fails(cfg.slots[2] == before, "no slot swaps in combat")
+    local pbar, moved = _G.EZGGPotionBar, false
+    pbar.StartMoving = function() moved = true end
+    pbar.StopMovingOrSizing = function() end
+    IsShiftKeyDown = function() return true end
+    drag(s2, s3)
+    IsShiftKeyDown = nil
+    pbar._dragging = nil
+    fails(moved, "Shift+drag starts moving the bar")
+    fails(cfg.slots[2] == before, "Shift+drag still moves the bar instead of swapping")
+end
+
 -- 14. Dock the actual three widgets, exercise relative anchors and independent scaling.
 do
     function GameTooltip:IsOwned() return false end
