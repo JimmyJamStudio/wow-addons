@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.32] - 2026-12-15
+
+### Added
+- **Fishing button.** It joins the button dock beside Mount and Argent Dawn while you carry a Fishing Pole. One click puts on your best pole and every item in your bags that raises Fishing (any that beat what you're wearing), and remembers and locks the gear it took off so it can't be sold. Click again, or mount up, and your gear goes back on. If you mount with Travel Gear set up, slots Travel Gear covers are handed to it with your real gear, so dismounting brings back your normal gloves, not the fishing ones. Right-click for fishing options or to hide it (`/ezgg fish button` brings it back). `/ezgg fish`, the minimap menu and the Tweaks tab now swap the whole fishing set too.
+
+### Changed
+- The button dock row now fits a third button. Shift-drag any button onto the top of the dock to stack it there instead.
+
 ## [0.3.31] - 2026-12-15
 
 ### Fixed

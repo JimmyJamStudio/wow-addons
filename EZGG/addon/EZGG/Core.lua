@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.31"
+FP.version = "0.3.32"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -550,11 +550,13 @@ SlashCmdList.EZGG = function(msg)
             local low = arg:lower()
             if low == "clear" or low == "unbind" then
                 if FP.Fishing and FP.Fishing.SetKeybind then FP.Fishing.SetKeybind(nil) end
+            elseif low == "button" or low == "btn" then
+                if FP.Fishing and FP.Fishing.ShowButtonAgain then FP.Fishing.ShowButtonAgain() end
             else
                 if FP.Fishing and FP.Fishing.SetKeybind then FP.Fishing.SetKeybind(arg:upper()) end
             end
         else
-            if FP.Fishing and FP.Fishing.TogglePole then FP.Fishing.TogglePole() end
+            if FP.Fishing and FP.Fishing.ToggleGear then FP.Fishing.ToggleGear() end
         end
     elseif cmd == "lock" then
         FP.db.counter.locked = not FP.db.counter.locked

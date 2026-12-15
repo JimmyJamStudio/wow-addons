@@ -450,6 +450,9 @@ local function travelSlotState(invSlot, travelItem)
     return "missing"
 end
 
+-- Fishing gear (Fishing.lua) reuses the exact-item bag lookup and equip.
+Travel._FindInBags = findInBags
+
 -- Auto-detect mount-speed gear in bags & equipped slots (Carrot, Mithril Spurs, Riding Skill, +Forever custom items!).
 function Travel.AutoDetect(announce)
     local db = travelDB()
@@ -558,6 +561,7 @@ local function equipBagSlotToInv(bag, slot, invSlot, entry)
     end
     return false
 end
+Travel._EquipFromBag = function(bag, slot, invSlot, entry) return equipBagSlotToInv(bag, slot, invSlot, entry) end
 
 function Travel.HasSlots()
     local db = travelDB()
@@ -599,7 +603,14 @@ function Travel.EquipTravel(quiet)
             alreadyOn = alreadyOn + 1
         elseif st == "bag" and bag and slot then
             local curLink = GetInventoryItemLink and GetInventoryItemLink("player", invSlot)
-            if curLink then
+            -- Mounting in fishing gear: Fishing hands over what you wore before it, so your
+            -- real gear (not the fishing hat) comes back when you dismount.
+            local handed = FP.Fishing and FP.Fishing.ClaimHandoff and FP.Fishing.ClaimHandoff(invSlot)
+            if handed then
+                local norm = { id = handed.id, link = handed.link, name = handed.name }
+                if not db.savedNormal[invSlot] then db.savedNormal[invSlot] = norm end
+                db.normalSlots[invSlot] = norm
+            elseif handed == nil and curLink then
                 local norm = makeItemEntry(curLink)
                 if not db.savedNormal[invSlot] then db.savedNormal[invSlot] = norm end
                 db.normalSlots[invSlot] = norm
@@ -759,6 +770,11 @@ function Travel.LockedItems()
             out[item.id] = "Saved Combat Gear (" .. (SLOT_NAME[invSlot] or "Slot") .. ")"
         end
     end
+    if FP.Fishing and FP.Fishing.LockedItems then
+        for id, why in pairs(FP.Fishing.LockedItems()) do
+            if not out[id] then out[id] = why end
+        end
+    end
     return out
 end
 
@@ -776,6 +792,7 @@ function Travel.LockedReason(id)
             return "Saved Combat Gear (" .. (SLOT_NAME[invSlot] or "Slot") .. ")"
         end
     end
+    if FP.Fishing and FP.Fishing.LockedItems then return FP.Fishing.LockedItems()[id] end
     return nil
 end
 
@@ -789,10 +806,22 @@ function Travel.BlockedHere()
     return FP.UI and FP.UI.InPvPMatch and FP.UI.InPvPMatch() or false
 end
 
+local fishMountSeen = false
 function Travel.SyncMounted()
     local db = travelDB()
-    if db.autoSwap == false or not Travel.HasSlots() then return end
     local mounted = isMountedNow()
+    -- Mounting up in fishing gear takes it off. Slots Travel Gear is about to fill are handed
+    -- to Travel (it puts your real gear back at dismount); the rest go straight back on.
+    if mounted and not fishMountSeen and FP.Fishing and FP.Fishing.GearOn and FP.Fishing.GearOn()
+        and not (InCombatLockdown and InCombatLockdown()) then
+        local travelWill = db.autoSwap ~= false and Travel.HasSlots() and not db.wearing and not Travel.BlockedHere()
+        FP.Fishing.TakeOffGear(true, travelWill and function(invSlot)
+            local item = db.slots[invSlot]
+            return item ~= nil and travelSlotState(invSlot, item) == "bag"
+        end or nil)
+    end
+    fishMountSeen = mounted
+    if db.autoSwap == false or not Travel.HasSlots() then return end
     if mounted == lastAutoMounted and not pendingEquip and not pendingRestore then return end
     lastAutoMounted = mounted
     if mounted then

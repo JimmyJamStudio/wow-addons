@@ -371,8 +371,8 @@ function UI.ShowMenu(anchor, opts)
               FP:Refresh()
               reopen()
           end },
-        { text = ic("Interface\\Icons\\Trade_Fishing") .. (FP.Fishing and FP.Fishing.IsFishingPoleEquipped and FP.Fishing.IsFishingPoleEquipped() and "|cff33f29eExit Fishing Mode (Swap Weapons)|r" or "Fishing Mode (Equip Pole)"),
-          value = function() if FP.Fishing and FP.Fishing.TogglePole then FP.Fishing.TogglePole() end end },
+        { text = ic("Interface\\Icons\\Trade_Fishing") .. (FP.Fishing and FP.Fishing.GearOn and FP.Fishing.GearOn() and "|cff33f29eFishing Gear Off (your gear back on)|r" or "Fishing Gear On (pole + fishing items)"),
+          value = function() if FP.Fishing and FP.Fishing.ToggleGear then FP.Fishing.ToggleGear() end end },
         { text = dot(db.minimap.shown) .. "Minimap button", keepOpen = true,
           value = function() UI.SetMinimapShown(not db.minimap.shown); reopen() end },
         { text = (FP.Layout and FP.Layout.active and "|cff33f29eDone moving HUD|r" or "Move HUD (Edit Mode)"),

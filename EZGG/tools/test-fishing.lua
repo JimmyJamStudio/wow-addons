@@ -489,4 +489,86 @@ fails(F.GetFishKey() == nil, "clearing the key clears it for every character")
 migrateWith({ fishing = { bindMigrated = true, fishKey = "BUTTON4" } }, {}, true)
 fails(F.GetFishKey() == nil and EZGGAccountDB.fishKey == false, "a character's old key doesn't come back after clearing")
 
+-- 12. Fishing gear: pole + every fishing item in the bags, and back again
+fails(F.FishingBonusFromText("Equip: Increased Fishing +5.") == 5, "parses 'Increased Fishing +5'")
+fails(F.FishingBonusFromText("|cff00ff00+2 Fishing|r") == 2, "parses '+2 Fishing'")
+fails(F.FishingBonusFromText("Equip: Increases fishing by 10.") == 10, "parses 'Increases fishing by 10'")
+fails(F.FishingBonusFromText("Shiny Fishing Lure") == nil, "no number, no bonus")
+
+local LOC = { [19972] = "INVTYPE_HEAD", [1001] = "INVTYPE_HEAD", [2001] = "INVTYPE_HAND", [1002] = "INVTYPE_HAND",
+              [2002] = "INVTYPE_FEET", [3001] = "INVTYPE_HAND" }
+local TIP = { [2001] = "Equip: Increased Fishing +3.", [2002] = "+2 Fishing", [3001] = "+1 Fishing" }
+local baseInstant = C_Item.GetItemInfoInstant
+C_Item.GetItemInfoInstant = function(id)
+    if LOC[id] then return id, nil, nil, LOC[id], nil, 4, 0 end
+    return baseInstant(id)
+end
+local function tipFor(id) return id and { lines = { { leftText = "Item" }, { leftText = TIP[id] or "Durability" } } } or nil end
+C_TooltipInfo = {
+    GetBagItem = function(b, sl) return tipFor(bags[b] and bags[b][sl]) end,
+    GetInventoryItem = function(_, slot) return tipFor(equipped[slot]) end,
+}
+C_Container.GetContainerItemInfo = function(b, sl)
+    local id = bags[b] and bags[b][sl]
+    return id and { itemID = id } or nil
+end
+C_Container.GetContainerNumFreeSlots = function() return 5, 0 end
+local cursor
+function PickupInventoryItem(slot) cursor = equipped[slot]; equipped[slot] = nil end
+function PutItemInBackpack() table.insert(bags[0], cursor); cursor = nil end
+function CursorHasItem() return cursor ~= nil end
+function ClearCursor() cursor = nil end
+
+local function resetGear()
+    for k in pairs(equipped) do equipped[k] = nil end
+    equipped[16], equipped[17], equipped[1], equipped[10] = 19019, 17182, 1001, 1002
+    bags[0] = { 19022, 19972, 2001, 2002, 3001 }
+    bags[1] = {}
+    migrateWith({ fishing = { bindMigrated = true } }, {})
+end
+local function bagHas(id)
+    for b = 0, NUM_BAG_SLOTS do for _, v in ipairs(bags[b]) do if v == id then return true end end end
+    return false
+end
+
+resetGear()
+fails(not F.GearOn(), "starts in normal gear")
+local plan = F.PlanGear()
+fails(plan[1] and plan[1].id == 19972 and plan[10] and plan[10].id == 2001 and plan[8] and plan[8].id == 2002,
+    "plan: Lucky Fishing Hat, the best fishing gloves, and boots for the empty feet slot")
+fails(F.PutOnGear(true), "puts the fishing gear on")
+fails(equipped[16] == 19022 and equipped[1] == 19972 and equipped[10] == 2001 and equipped[8] == 2002, "pole, hat, gloves & boots on")
+fails(F.GearOn(), "gear counts as on")
+local locks = F.LockedItems()
+fails(locks[1001] and locks[1002] and locks[19019] and locks[17182], "your own helm, gloves and weapons are locked")
+fails(F.TakeOffGear(true), "takes the fishing gear off")
+fails(equipped[16] == 19019 and equipped[17] == 17182 and equipped[1] == 1001 and equipped[10] == 1002, "your gear is back")
+fails(equipped[8] == nil and bagHas(2002), "the feet slot was empty, so the boots go back in the bags")
+fails(not F.GearOn() and next(F.LockedItems()) == nil, "nothing left remembered or locked")
+
+-- Mounting with Travel Gear: Travel takes the gloves slot and is handed your real gloves
+resetGear()
+F.PutOnGear(true)
+F.TakeOffGear(true, function(slot) return slot == 10 or slot == 8 end)
+fails(equipped[1] == 1001 and equipped[16] == 19019, "other slots go straight back on when mounting")
+fails(equipped[10] == 2001, "the slot Travel Gear is about to fill is left for it")
+local handed = F.ClaimHandoff(10)
+fails(handed and handed.id == 1002, "Travel is told your real gloves, not the fishing gloves")
+fails(F.ClaimHandoff(10) == nil, "the handoff is claimed once")
+fails(F.ClaimHandoff(8) == false, "an empty-before slot hands over 'empty'")
+
+-- A slot you changed yourself while fishing is left alone
+resetGear()
+F.PutOnGear(true)
+equipped[1] = 5555
+F.TakeOffGear(true)
+fails(equipped[1] == 5555 and equipped[10] == 1002, "your own change is kept; the rest comes back")
+fails(not F.GearOn(), "and nothing is left to swap back")
+
+-- No swaps in combat
+resetGear()
+inCombat = true
+fails(not F.PutOnGear(true) and equipped[1] == 1001, "no gear swap in combat")
+inCombat = false
+
 print("PASS: Fishing.lua (1-button cast & reel, override keys + migration, CVar restore, auto-lure, double right-click, drag guard, pole swap)")

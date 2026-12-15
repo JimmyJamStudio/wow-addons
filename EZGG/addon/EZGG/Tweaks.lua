@@ -258,7 +258,8 @@ local function refreshFishCard()
         fishCard.bindBtn:SetText("Set Fish Key")
     end
     if fishCard.poleBtn then
-        fishCard.poleBtn:SetText(poleOn and "Swap Back" or "Equip Pole")
+        local on = FP.Fishing.GearOn and FP.Fishing.GearOn() or poleOn
+        fishCard.poleBtn:SetText(on and "Gear Back On" or "Fishing Gear")
     end
     if fishCard.dblCB and fishCard.dblCB.refresh then fishCard.dblCB.refresh() end
     if fishCard.lureCB and fishCard.lureCB.refresh then fishCard.lureCB.refresh() end
@@ -350,10 +351,10 @@ local function buildWindow()
     if FP.Fishing and FP.Fishing.AttachKeyCapture then
         FP.Fishing.AttachKeyCapture(fc.bindBtn, refreshFishCard)
     end
-    fc.poleBtn = T.Button(fc, 118, 20, "Equip Pole", { small = true })
+    fc.poleBtn = T.Button(fc, 118, 20, "Fishing Gear", { small = true })
     fc.poleBtn:SetPoint("TOPRIGHT", -10, -42)
     fc.poleBtn:SetScript("OnClick", function()
-        if FP.Fishing and FP.Fishing.TogglePole then FP.Fishing.TogglePole() end
+        if FP.Fishing and FP.Fishing.ToggleGear then FP.Fishing.ToggleGear() end
         refreshFishCard()
     end)
     fishCard = fc

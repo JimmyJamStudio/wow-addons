@@ -1219,7 +1219,8 @@ end
 
 -- The bar owns the dock position. The action buttons stay parented to
 -- UIParent, retaining their own scale, visibility and saved free positions.
-local utilityKeys = { "dawnBtn", "mountBtn" }
+local utilityKeys = { "dawnBtn", "mountBtn", "fishBtn" }
+local isUtility = { dawnBtn = true, mountBtn = true, fishBtn = true }
 local function utilityDB()
     local db = layoutDB()
     db.utility = db.utility or {}
@@ -1238,8 +1239,10 @@ end
 
 local function dockSide(bar)
     local db = utilityDB()
-    local needed = (not db.dawnBtn and dockWidth("dawnBtn") or 0)
-                 + (not db.mountBtn and dockWidth("mountBtn") or 0)
+    local needed = 0
+    for _, key in ipairs(utilityKeys) do
+        if not db[key] then needed = needed + dockWidth(key) end
+    end
     local left = bar.GetLeft and bar:GetLeft()
     return left and left * bar:GetScale() < needed and 1 or -1
 end
@@ -1247,7 +1250,7 @@ end
 -- Manual links are separate from the automatic Mount/Dawn row. Coordinates
 -- are compared in UIParent units, even when two buttons use different scales.
 local function floating(key)
-    return key=="mountBtn" or key=="dawnBtn" or (L.huds[key] and L.huds[key].floating)
+    return isUtility[key] or (L.huds[key] and L.huds[key].floating)
 end
 
 local edges = {
@@ -1406,7 +1409,7 @@ function L.SetUtilityDock(on)
     local db = utilityDB()
     db.enabled = on
     if on then
-        db.mountBtn, db.dawnBtn = nil, nil
+        for _, key in ipairs(utilityKeys) do db[key] = nil end
         for _,key in ipairs(utilityKeys) do
             local saved=L.GetHUD(key)
             if saved and saved.snap then
@@ -1426,7 +1429,7 @@ end
 -- Shift-drag or Edit Mode: snap near the bar or the adjacent docked button.
 -- A free drop is saved against UIParent in the usual way.
 local function saveUtilityDrop(key, frame)
-    if key ~= "mountBtn" and key ~= "dawnBtn" then return false end
+    if not isUtility[key] then return false end
     frame._dockX = nil
     local db, bar = utilityDB(), peekHUDFrame("potionBar")
     if db.enabled == false or not bar or not bar:IsShown() or (IsAltKeyDown and IsAltKeyDown()) then
@@ -1442,10 +1445,12 @@ local function saveUtilityDrop(key, frame)
         local edge = side < 0 and bx * bs or (bx + bar:GetWidth()) * bs
         local x = (left + (side < 0 and frame:GetWidth() or 0)) * scale
         local gap = (x - edge) * side
-        local other = key == "mountBtn" and "dawnBtn" or "mountBtn"
-        local extra = not db[other] and dockWidth(other) or 0
-        near = math.abs(bottom * scale - by * bs) <= 16
-            and (math.abs(gap - 4) <= 16 or math.abs(gap - extra - 4) <= 16)
+        -- Anywhere along the row: right at the bar, or after the other docked buttons.
+        local extra = 0
+        for _, other in ipairs(utilityKeys) do
+            if other ~= key and not db[other] then extra = extra + dockWidth(other) end
+        end
+        near = math.abs(bottom * scale - by * bs) <= 16 and gap >= -12 and gap <= extra + 20
     end
     db[key] = not near -- true means this button was pulled out of the dock
     return near
@@ -1518,7 +1523,7 @@ function L.ResetHUD(key)
     if not spec then return end
     local hdb = layoutDB().hud
     hdb[key] = nil
-    if key == "mountBtn" or key == "dawnBtn" then utilityDB()[key] = nil end
+    if isUtility[key] then utilityDB()[key] = nil end
     if spec.onReset then spec.onReset() end
     local f = spec.getFrame and spec.getFrame()
     if f then L.ApplyHUD(key, f) end

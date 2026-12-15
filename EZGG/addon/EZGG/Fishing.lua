@@ -575,9 +575,9 @@ function F.HandleWorldMouseUp(button)
     return true
 end
 
-function F.TogglePole()
+function F.TogglePole(quiet)
     if InCombatLockdown and InCombatLockdown() then
-        FP:Print("Can't swap Fishing Pole during combat.")
+        if not quiet then FP:Print("Can't swap Fishing Pole during combat.") end
         return false
     end
     local cfg = fishDB()
@@ -604,13 +604,13 @@ function F.TogglePole()
         if #missing > 0 then
             msg = msg .. " |cffffd240Not in bags:|r " .. table.concat(missing, ", ") .. " (EZGG still remembers it for next time)."
         end
-        FP:Print(msg)
+        if not quiet then FP:Print(msg) end
         if FP.Tweaks and FP.Tweaks.Refresh then FP.Tweaks.Refresh() end
         return true
     else
         local poleID, poleName = F.FindBestPoleInBags()
         if not poleID then
-            FP:Print("No Fishing Pole found in your bags!")
+            if not quiet then FP:Print("No Fishing Pole found in your bags!") end
             return false
         end
         local function invID(slot)
@@ -629,8 +629,10 @@ function F.TogglePole()
         local k1 = F.GetBoundKeys()
         local kHint = k1 and ("Press |cffffd240[" .. ((FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(k1)) or k1) .. "]|r")
             or "Double Right-Click the water"
-        FP:Print(string.format("|cff33f29eFishing Mode ON|r — equipped |cffffffff%s|r! %s to cast & reel (run |cff33f29e/ezgg fish|r to swap weapons back).",
-            poleName or "Fishing Pole", kHint))
+        if not quiet then
+            FP:Print(string.format("|cff33f29eFishing Mode ON|r — equipped |cffffffff%s|r! %s to cast & reel (run |cff33f29e/ezgg fish|r to swap weapons back).",
+                poleName or "Fishing Pole", kHint))
+        end
         if FP.Tweaks and FP.Tweaks.Refresh then FP.Tweaks.Refresh() end
         return true
     end
@@ -751,4 +753,471 @@ for _, ev in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "UNIT_IN
         if (ev == "UNIT_INVENTORY_CHANGED" or ev == "UNIT_SPELLCAST_SUCCEEDED") and unit ~= "player" then return end
         FP:Schedule("fishsync", 0.2, syncState)
     end)
+end
+
+---------------------------------------------------------------------------
+-- Fishing Gear: one click puts on your best pole and every item in your bags that raises
+-- Fishing (hat, gloves, boots, ...), remembering and locking what it took off. Click again,
+-- or mount up, to put that back. When you mount, slots your Travel Gear is about to fill are
+-- handed to Travel instead (Macros.lua), so Travel remembers your real gear, not the fishing hat.
+---------------------------------------------------------------------------
+local INV_FOR_LOC = {
+    INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
+    INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 },
+    INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 },
+    INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 },
+}
+local KNOWN_FISHING_GEAR = { [19972] = 5 } -- Lucky Fishing Hat
+
+local function gearDB()
+    local cfg = fishDB()
+    cfg.gear = cfg.gear or {}
+    cfg.gear.saved = cfg.gear.saved or {} -- [invSlot] = { id, link, name } or { empty = true }
+    cfg.gear.put = cfg.gear.put or {}     -- [invSlot] = item ID EZGG put there
+    return cfg.gear
+end
+
+local function itemName(id)
+    return (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("item " .. tostring(id))
+end
+
+local function equipLoc(id)
+    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not (fn and id) then return nil end
+    local ok, _, _, _, loc = pcall(fn, id)
+    return ok and loc or nil
+end
+
+-- "+5 Fishing", "Fishing +5", "Increased Fishing +5", "Increases fishing by 5" -> 5
+function F.FishingBonusFromText(txt)
+    if type(txt) ~= "string" then return nil end
+    local low = txt:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
+    if not low:find("fishing", 1, true) then return nil end
+    local n = low:match("fishing%s*%+%s*(%d+)") or low:match("%+%s*(%d+)%s*fishing")
+        or low:match("fishing by (%d+)") or low:match("fishing skill by (%d+)")
+    return tonumber(n)
+end
+
+local bonusCache = {}
+local function tooltipLines(bag, slot, invSlot)
+    if not C_TooltipInfo then return nil end
+    local ok, info
+    if bag and C_TooltipInfo.GetBagItem then ok, info = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    elseif invSlot and C_TooltipInfo.GetInventoryItem then ok, info = pcall(C_TooltipInfo.GetInventoryItem, "player", invSlot) end
+    return ok and type(info) == "table" and info.lines or nil
+end
+
+-- How much Fishing an item adds (0 when none). Read from its tooltip, cached per item link.
+local function fishingBonus(id, link, bag, slot, invSlot)
+    if not id then return 0 end
+    if KNOWN_FISHING_GEAR[id] then return KNOWN_FISHING_GEAR[id] end
+    local key = link or id
+    if bonusCache[key] then return bonusCache[key] end
+    local lines = tooltipLines(bag, slot, invSlot)
+    if not lines or #lines == 0 then return 0 end -- not loaded yet: ask again next time
+    local best = 0
+    for _, l in ipairs(lines) do
+        for _, t in ipairs({ l.leftText, l.rightText }) do
+            local n = F.FishingBonusFromText(t)
+            if n and n > best then best = n end
+        end
+    end
+    bonusCache[key] = best
+    return best
+end
+
+local function wornID(invSlot)
+    if not GetInventoryItemID then return nil end
+    local ok, id = pcall(GetInventoryItemID, "player", invSlot)
+    return ok and type(id) == "number" and id or nil
+end
+local function wornLink(invSlot)
+    if not GetInventoryItemLink then return nil end
+    local ok, link = pcall(GetInventoryItemLink, "player", invSlot)
+    return ok and type(link) == "string" and link or nil
+end
+
+-- The fishing items in your bags that beat what you're wearing: [invSlot] = { bag, slot, id, link, bonus }.
+function F.PlanGear()
+    local plan, cands = {}, {}
+    if not (C_Container and C_Container.GetContainerNumSlots) then return plan end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+            local id, link
+            if C_Container.GetContainerItemInfo then
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info then id, link = info.itemID, info.hyperlink end
+            elseif C_Container.GetContainerItemID then
+                id = C_Container.GetContainerItemID(bag, slot)
+            end
+            local loc = id and equipLoc(id)
+            if loc and INV_FOR_LOC[loc] then
+                local bonus = fishingBonus(id, link, bag, slot)
+                if bonus > 0 then
+                    cands[loc] = cands[loc] or {}
+                    table.insert(cands[loc], { bag = bag, slot = slot, id = id, link = link, bonus = bonus })
+                end
+            end
+        end
+    end
+    for loc, list in pairs(cands) do
+        table.sort(list, function(a, b) return a.bonus > b.bonus end)
+        local targets = {}
+        for _, s in ipairs(INV_FOR_LOC[loc]) do
+            targets[#targets + 1] = { slot = s, worn = fishingBonus(wornID(s), wornLink(s), nil, nil, s) }
+        end
+        table.sort(targets, function(a, b) return a.worn < b.worn end)
+        local i = 1
+        for _, t in ipairs(targets) do
+            local c = list[i]
+            if c and c.bonus > t.worn then plan[t.slot] = c; i = i + 1 end
+        end
+    end
+    return plan
+end
+
+-- Fishing gear is on: the pole, or armour EZGG swapped in.
+function F.GearOn()
+    return F.IsFishingPoleEquipped() or next(gearDB().saved) ~= nil
+end
+
+function F.LockedItems()
+    local out = {}
+    for _, e in pairs(gearDB().saved) do
+        if e.id then out[e.id] = "Your gear (back on after fishing)" end
+    end
+    local cfg = fishDB()
+    if cfg.savedMH then out[cfg.savedMH] = out[cfg.savedMH] or "Your weapon (back on after fishing)" end
+    if cfg.savedOH then out[cfg.savedOH] = out[cfg.savedOH] or "Your off hand (back on after fishing)" end
+    return out
+end
+
+local function equipFromBag(bag, slot, invSlot, entry)
+    local T = FP.Travel
+    if T and T._EquipFromBag and bag then return T._EquipFromBag(bag, slot, invSlot, entry) and true or false end
+    if EquipItemByName then return pcall(EquipItemByName, entry.link or entry.id, invSlot) end
+    return false
+end
+
+local function findEntryInBags(entry)
+    local T = FP.Travel
+    if T and T._FindInBags then
+        local bag, slot = T._FindInBags(entry)
+        if bag then return bag, slot end
+    end
+    return findItemInBags(entry.id)
+end
+
+local function unequipToBags(invSlot)
+    if not (PickupInventoryItem and C_Container and C_Container.GetContainerNumFreeSlots) then return false end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        if (free or 0) > 0 and (family or 0) == 0 then
+            if ClearCursor then ClearCursor() end
+            pcall(PickupInventoryItem, invSlot)
+            if bag == 0 then
+                if PutItemInBackpack then pcall(PutItemInBackpack) end
+            else
+                local toInv = (C_Container.ContainerIDToInventoryID or ContainerIDToInventoryID)
+                if toInv and PutItemInBag then pcall(PutItemInBag, toInv(bag)) end
+            end
+            if CursorHasItem and CursorHasItem() then
+                if ClearCursor then ClearCursor() end -- drops it back where it was
+                return false
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local handoff = {} -- [invSlot] = saved entry (or false: the slot was empty) for Travel to claim
+
+-- Travel (Macros.lua) asks while mounting: what did you wear here before fishing?
+function F.ClaimHandoff(invSlot)
+    local e = handoff[invSlot]
+    handoff[invSlot] = nil
+    if e == nil then return nil end
+    if e.empty then return false end
+    return e
+end
+
+local function refreshAfterSwap()
+    FP:Schedule("fishsync", 0.25, syncState)
+    if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
+    if FP.Tweaks and FP.Tweaks.Refresh then FP.Tweaks.Refresh() end
+    FP:Schedule("fishbtn", 0.3, function() if F.UpdateButton then F.UpdateButton() end end)
+end
+
+function F.PutOnGear(quiet)
+    if InCombatLockdown and InCombatLockdown() then
+        if not quiet then FP:Print("Can't change gear during combat.") end
+        return false
+    end
+    local g = gearDB()
+    local names = {}
+    local poleOn = F.IsFishingPoleEquipped()
+    if not poleOn and F.FindBestPoleInBags() then
+        poleOn = F.TogglePole(true)
+        local id = wornID(16)
+        if poleOn and id then names[#names + 1] = itemName(id) end
+    end
+    for invSlot, c in pairs(F.PlanGear()) do
+        local had = g.saved[invSlot]
+        if had == nil then
+            local link = wornLink(invSlot)
+            local id = wornID(invSlot)
+            g.saved[invSlot] = id and { id = id, link = link, name = link and link:match("%[(.-)%]") or itemName(id) } or { empty = true }
+        end
+        if equipFromBag(c.bag, c.slot, invSlot, c) then
+            g.put[invSlot] = c.id
+            names[#names + 1] = itemName(c.id)
+        elseif had == nil then
+            g.saved[invSlot] = nil
+        end
+    end
+    refreshAfterSwap()
+    if #names == 0 then
+        if not quiet then
+            FP:Print(F.GearOn() and "|cff33f29eAlready in your fishing gear.|r" or "No Fishing Pole or fishing gear in your bags.")
+        end
+        return F.GearOn()
+    end
+    if not quiet then
+        local k1 = F.GetBoundKeys()
+        local kHint = k1 and ("Press |cffffd240[" .. ((FP.UI and FP.UI.FormatBindKey and FP.UI.FormatBindKey(k1)) or k1) .. "]|r to cast & reel.")
+            or "Double right-click the water to cast & reel."
+        FP:Print("|cff33f29eFishing gear on:|r " .. table.concat(names, ", ") .. ". " .. kHint
+            .. " |cff9aa4b4Click the button again, or mount up, to put your gear back.|r")
+    end
+    return true
+end
+
+-- travelTakes(invSlot): Travel Gear is about to fill this slot (mounting), so hand it over.
+function F.TakeOffGear(quiet, travelTakes)
+    if InCombatLockdown and InCombatLockdown() then
+        if not quiet then FP:Print("Can't change gear during combat. Click again when the fight ends.") end
+        return false
+    end
+    local g = gearDB()
+    local slots = {}
+    for s in pairs(g.saved) do slots[#slots + 1] = s end
+    table.sort(slots)
+    local restored, missing = 0, {}
+    for _, s in ipairs(slots) do
+        local e, put, cur = g.saved[s], g.put[s], wornID(s)
+        local ours = (put and cur == put) or (not put and not cur)
+        if not ours then
+            g.saved[s], g.put[s] = nil, nil -- you changed this slot yourself: leave it
+        elseif travelTakes and travelTakes(s) then
+            handoff[s] = e
+            g.saved[s], g.put[s] = nil, nil
+        elseif e.empty then
+            if not cur or unequipToBags(s) then
+                g.saved[s], g.put[s] = nil, nil
+                if cur then restored = restored + 1 end
+            else
+                missing[#missing + 1] = "no bag space for " .. itemName(cur)
+            end
+        else
+            local bag, slot = findEntryInBags(e)
+            if bag and equipFromBag(bag, slot, s, e) then
+                g.saved[s], g.put[s] = nil, nil
+                restored = restored + 1
+            else
+                missing[#missing + 1] = e.name or itemName(e.id)
+            end
+        end
+    end
+    if F.IsFishingPoleEquipped() then
+        if F.TogglePole(true) then restored = restored + 1 end
+    end
+    F.OnChannelStop()
+    refreshAfterSwap()
+    if not quiet or #missing > 0 then
+        local msg = "|cff33f29eFishing gear off|r" .. (restored > 0 and " — your gear is back on." or ".")
+        if #missing > 0 then
+            msg = msg .. " |cffffd240Couldn't put back:|r " .. table.concat(missing, ", ") .. " (EZGG still remembers it and keeps it locked)."
+        end
+        FP:Print(msg)
+    end
+    return true
+end
+
+function F.ToggleGear()
+    if F.GearOn() then return F.TakeOffGear(false) end
+    return F.PutOnGear(false)
+end
+
+-- Put something back on by hand? Then EZGG stops tracking that slot.
+FP:On("PLAYER_EQUIPMENT_CHANGED", function(_, invSlot)
+    if not FP.db then return end
+    local g = gearDB()
+    local e = invSlot and g.saved[invSlot]
+    if e and e.id and wornID(invSlot) == e.id then g.saved[invSlot], g.put[invSlot] = nil, nil end
+end)
+
+---------------------------------------------------------------------------
+-- The Fishing button: shows while you carry a Fishing Pole (or wear your fishing gear),
+-- in the button dock beside the Mount and Argent Dawn buttons.
+---------------------------------------------------------------------------
+local fishBtn
+local fishPreview = false
+
+local function buildButton()
+    if fishBtn then return fishBtn end
+    local T = FP.Theme
+    if not (CreateFrame and UIParent and T) then return nil end
+    local b = CreateFrame("Button", "EZGGFishButton", UIParent)
+    b:SetSize(52, 52)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:SetMovable(true)
+    b:EnableMouse(true)
+    b:EnableMouseWheel(true)
+    b:RegisterForDrag("LeftButton")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    T.Backdrop(b, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 6, -5)
+    b.icon:SetPoint("BOTTOMRIGHT", -6, 7)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if T.UtilityTrim then T.UtilityTrim(b) end
+    local tagBg = b:CreateTexture(nil, "OVERLAY")
+    tagBg:SetPoint("BOTTOMLEFT", 2, 2)
+    tagBg:SetPoint("BOTTOMRIGHT", -2, 2)
+    tagBg:SetHeight(12)
+    tagBg:SetColorTexture(0.025, 0.037, 0.05, 0.91)
+    b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.tag:SetPoint("CENTER", tagBg, "CENTER", 0, 0)
+    pcall(b.tag.SetFont, b.tag, "Fonts\\ARIALN.TTF", 9, "OUTLINE")
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -3)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    hl:SetColorTexture(1, 0.86, 0.62, 0.10)
+
+    b:SetScript("OnDragStart", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
+        if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
+            self._dragging = true
+            self:StartMoving()
+        end
+    end)
+    b:SetScript("OnDragStop", function(self) FP.Layout.FinishUtilityDrag("fishBtn", self) end)
+    b:SetScript("OnMouseWheel", function(self, delta)
+        if (InCombatLockdown and InCombatLockdown()) or not (IsControlKeyDown and IsControlKeyDown()) then return end
+        local nxt = math.floor(((self:GetScale() or 1) + delta * 0.05) * 100 + 0.5) / 100
+        if FP.Layout and FP.Layout.SetHUDScale then FP.Layout.SetHUDScale("fishBtn", self, nxt) end
+    end)
+    b:SetScript("OnClick", function(self, button)
+        if self._dragAt and GetTime and GetTime() - self._dragAt < 0.2 then return end
+        if button == "RightButton" then
+            FP.UI.PickList(self, {
+                { header = "Fishing" },
+                { text = "Fishing options (key, double-click, lures)", value = function() if FP.Tweaks and FP.Tweaks.Show then FP.Tweaks.Show() end end },
+                { divider = true },
+                { text = "Hide this button", value = function()
+                    gearDB().shown = false
+                    F.UpdateButton()
+                    FP:Print("Fishing button hidden. Bring it back with /ezgg fish button.")
+                end },
+            }, function(fn) fn() end)
+            return
+        end
+        F.ToggleGear()
+    end)
+    b:SetScript("OnEnter", function(self) F.ShowTooltip(self) end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    fishBtn = b
+    if FP.Layout then FP.Layout.ApplyHUD("fishBtn", b) else b:SetPoint("CENTER", UIParent, "CENTER", 439, -116) end
+    return b
+end
+
+function F.ShowTooltip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if F.GearOn() then
+        GameTooltip:AddLine("Fishing gear: ON", 0.20, 0.95, 0.62)
+        GameTooltip:AddLine("Click: put your gear back on", 1, 1, 1, true)
+        for _, e in pairs(gearDB().saved) do
+            if e.id then GameTooltip:AddLine("   " .. (e.name or itemName(e.id)), 0.75, 0.78, 0.84) end
+        end
+        local cfg = fishDB()
+        if cfg.savedMH then GameTooltip:AddLine("   " .. itemName(cfg.savedMH), 0.75, 0.78, 0.84) end
+        if cfg.savedOH then GameTooltip:AddLine("   " .. itemName(cfg.savedOH), 0.75, 0.78, 0.84) end
+        GameTooltip:AddLine("Mounting up puts it back too.", 0.85, 0.88, 0.94, true)
+    else
+        GameTooltip:AddLine("Fishing gear: OFF", 0.75, 0.78, 0.84)
+        GameTooltip:AddLine("Click: put on", 1, 1, 1, true)
+        local pole = F.FindBestPoleInBags()
+        if pole then GameTooltip:AddLine("   " .. itemName(pole), 0.75, 0.78, 0.84) end
+        for _, c in pairs(F.PlanGear()) do
+            GameTooltip:AddLine(string.format("   %s (+%d Fishing)", itemName(c.id), c.bonus), 0.75, 0.78, 0.84)
+        end
+        GameTooltip:AddLine("Your own gear is remembered and locked until it's back on.", 0.85, 0.88, 0.94, true)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: options / hide  ·  Shift+Drag: move or detach  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+    GameTooltip:Show()
+end
+
+function F.ButtonState()
+    if not FP.db or gearDB().shown == false then return nil end
+    if F.GearOn() then return "on" end
+    if F.FindBestPoleInBags() then return "off" end
+    return nil
+end
+
+function F.UpdateButton()
+    if not FP.db then return end
+    if InCombatLockdown and InCombatLockdown() then return end -- the dock can't move during a fight
+    local state = F.ButtonState()
+    if fishPreview and not state then state = "off" end
+    if not state then
+        if fishBtn and fishBtn:IsShown() then
+            fishBtn:Hide()
+            if FP.Layout then FP.Layout.RefreshUtilityDock() end
+        end
+        return
+    end
+    local b = buildButton()
+    if not b then return end
+    local T = FP.Theme
+    local id = wornID(16)
+    if not (id and F.IsFishingPoleID(id)) then id = F.FindBestPoleInBags() end
+    local icon = id and ((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id)))
+    b.icon:SetTexture(icon or "Interface\\Icons\\Trade_Fishing")
+    if state == "on" then
+        T.SetBorderColor(b, T.C.ACCENT)
+        b.tag:SetText("|cff33f29eFISHING|r")
+        b.icon:SetDesaturated(false)
+    else
+        T.SetBorderColor(b, T.C.ACCENT_BORDER)
+        b.tag:SetText("|cff9aa4b4FISH|r")
+        b.icon:SetDesaturated(true)
+    end
+    local wasShown = b:IsShown()
+    b:Show()
+    if not wasShown and FP.Layout then FP.Layout.RefreshUtilityDock() end
+    if GameTooltip:IsOwned(b) then F.ShowTooltip(b) end
+end
+
+function F.ShowButtonAgain()
+    gearDB().shown = true
+    F.UpdateButton()
+    FP:Print(F.ButtonState() and "Fishing button shown." or "Fishing button turned on: it appears while you carry a Fishing Pole.")
+end
+
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "GET_ITEM_INFO_RECEIVED" }) do
+    FP:On(ev, function() FP:Schedule("fishbtn", 0.3, F.UpdateButton) end)
+end
+
+if FP.Layout and FP.Layout.RegisterHUD then
+    FP.Layout.RegisterHUD({
+        key = "fishBtn", frameName = "EZGGFishButton",
+        label = "EZGG: Fishing gear",
+        defaultPoint = { "CENTER", "CENTER", 439, -116 },
+        getFrame = function() return buildButton() end,
+        preview = function() fishPreview = true; F.UpdateButton() end,
+        endPreview = function() fishPreview = false; F.UpdateButton() end,
+    })
 end

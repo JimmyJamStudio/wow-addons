@@ -994,6 +994,33 @@ do
     fails(stopped == 1, "Interrupted drag stopped after combat")
     fails(mb.at[2] == UIParent and mb.at[4] == 180 and db.at[2] == UIParent, "Undock after combat")
 
+    -- A third member, the Fishing button, lines up after Dawn and Mount, and can be dropped back anywhere along the row.
+    local fb = CreateFrame("Button", "EZGGFishButton", UIParent)
+    fb:SetSize(52, 52)
+    geometry(fb, 0, 0)
+    L.RegisterHUD({ key = "fishBtn", frameName = "EZGGFishButton", label = "EZGG: Fishing gear",
+        defaultPoint = { "CENTER", "CENTER", 439, -116 }, getFrame = function() return fb end })
+    fb:Show()
+    L.SetUtilityDock(true)
+    fails(db.at[2] == pb and mb.at[2] == pb and fb.at[2] == pb and fb.at[4] == mb.at[4] - 56, "Fishing button docks third in the row")
+    fb._x, fb._y = 180, 400
+    fb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 180, 400)
+    L.SaveHUD("fishBtn", fb)
+    fails(fb.at[2] == UIParent and mb.at[2] == pb, "Dragging the Fishing button away detaches just it")
+    fb._x, fb._y = 330, 102
+    fb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 330, 102)
+    L.SaveHUD("fishBtn", fb)
+    fails(fb.at[2] == pb, "Dropping it at the end of the row docks it again")
+    -- Stacking: drop it just above the potion bar and it snaps on top.
+    fb._x = 500 + (pb:GetWidth() - 52) / 2
+    fb._y = 100 + pb:GetHeight() + 6
+    fb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", fb._x, fb._y)
+    L.SaveHUD("fishBtn", fb)
+    L.RefreshUtilityDock()
+    fails(fb.at[1] == "BOTTOM" and fb.at[2] == pb and fb.at[3] == "TOP", "A dock button dropped on top of the bar stacks there")
+    fb:Hide()
+    L.RefreshUtilityDock()
+
     assert(loadfile(dir.."/Buttons.lua"))("EZGG",FP)
     local a,b = FP.Buttons.Add(), FP.Buttons.Add()
     geometry(a,236,240)

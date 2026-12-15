@@ -273,4 +273,32 @@ fails(actionBar[3][2] == 2974, "Ignored Wing Clip Rank 1 left untouched")
 fails(macroStore[10][3]:find("Multi%-Shot%(Rank 4%)") ~= nil, "Ranked macro upgraded to Multi-Shot(Rank 4)")
 fails(SR.Count() == 0, "Zero non-ignored outdated spells remain")
 
+-- 7. Mounting in fishing gear: Fishing hands over your real gloves, so Travel remembers
+-- those (not the fishing gloves) and puts them back at dismount.
+FP.db.travel.savedNormal, FP.db.travel.normalSlots, FP.db.travel.wearing = {}, {}, false
+mounted = false; Travel.SyncMounted()
+LINK[99001] = "|cff1eff00|Hitem:99001::::::::60:::::::|h[Fishing Gloves]|h|r"
+equipped[10] = LINK[99001]
+bagSlots[0] = { { itemID = 20001, hyperlink = LINK[20001] }, { itemID = 20002, hyperlink = LINK[20002] } }
+local took
+FP.Fishing = {
+    GearOn = function() return took == nil end,
+    TakeOffGear = function(_, travelTakes) took = (travelTakes and travelTakes(10)) and "handoff" or "plain" end,
+    ClaimHandoff = function(slot)
+        if slot == 10 and took == "handoff" then
+            took = "claimed"
+            return { id = 20002, link = LINK[20002], name = "Devilsaur Gauntlets" }
+        end
+    end,
+    LockedItems = function() return { [20002] = "Your gear (back on after fishing)" } end,
+}
+fails(Travel.LockedReason(20002) ~= nil, "fishing's saved gear is locked through Travel's lock list")
+mounted = true; Travel.SyncMounted()
+fails(took == "claimed", "mounting takes the fishing gear off and Travel claims the gloves slot")
+fails(equipped[10] == LINK[20001], "travel gloves go on over the fishing gloves")
+fails(FP.db.travel.savedNormal[10] and FP.db.travel.savedNormal[10].id == 20002, "Travel remembers Devilsaur, not the fishing gloves")
+mounted = false; Travel.SyncMounted()
+fails(equipped[10] == LINK[20002], "dismounting puts Devilsaur Gauntlets back on")
+FP.Fishing = nil
+
 print("OK travel & spellranks")
