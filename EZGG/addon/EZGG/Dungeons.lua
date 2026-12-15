@@ -2433,7 +2433,7 @@ local function levelRangeColor(levelsStr, playerLvl)
     elseif playerLvl < lo - 3 then
         return "|cffff7b54" -- higher than your level
     else
-        return "|cff8590a3" -- outleveled
+        return "|cffb4bccb" -- outleveled
     end
 end
 
@@ -2485,11 +2485,11 @@ local function updateSidebar()
             local oppositeFac = (onlyFac and onlyFac ~= fac and not showOtherFaction)
             local facBadge = ""
             if onlyFac == "Horde" then
-                facBadge = (fac == "Horde") and " · |cfff87171Horde|r" or " · |cff7c5050Horde|r"
+                facBadge = (fac == "Horde") and " · |cfff87171Horde|r" or " · |cffd08a8aHorde|r"
             elseif onlyFac == "Alliance" then
-                facBadge = (fac == "Alliance") and " · |cff60a5faAlliance|r" or " · |cff506580Alliance|r"
+                facBadge = (fac == "Alliance") and " · |cff60a5faAlliance|r" or " · |cff8fb4e6Alliance|r"
             end
-            local lvCol = oppositeFac and "|cff6e7684" or levelRangeColor(dg.levels, pLvl)
+            local lvCol = oppositeFac and "|cffa3acbb" or levelRangeColor(dg.levels, pLvl)
             r.sub:SetText(string.format("%sLv %s|r%s", lvCol, dg.levels or "?", facBadge))
 
             -- Right-aligned quest progress badge (Done / 3/10 / 10q)
@@ -2498,12 +2498,12 @@ local function updateSidebar()
                 if s.done >= s.total then
                     r.count:SetText(acHex .. "Done|r")
                 elseif (s.done or 0) > 0 or (s.active or 0) > 0 then
-                    r.count:SetText(string.format("%s%d|r|cff8a94a6/%d|r", acHex, s.done or 0, s.total))
+                    r.count:SetText(string.format("%s%d|r|cffb4bccb/%d|r", acHex, s.done or 0, s.total))
                 else
                     r.count:SetText(string.format("|cffaeb8c9%dq|r", s.total))
                 end
             else
-                r.count:SetText(string.format("|cff6e7684%dq|r", #(dg.quests or {})))
+                r.count:SetText(string.format("|cffa3acbb%dq|r", #(dg.quests or {})))
             end
 
             r.bar:SetColorTexture(acRGB[1], acRGB[2], acRGB[3], 1)
@@ -2520,7 +2520,7 @@ local function updateSidebar()
                 r.bg:SetColorTexture(1, 1, 1, (idx % 2 == 0) and 0.025 or 0.0)
                 r.bar:Hide()
                 if oppositeFac then
-                    r.title:SetTextColor(0.55, 0.60, 0.68)
+                    r.title:SetTextColor(0.74, 0.78, 0.85)
                 else
                     r.title:SetTextColor(0.93, 0.95, 0.98)
                 end

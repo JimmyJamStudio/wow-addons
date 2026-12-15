@@ -675,8 +675,12 @@ if target == "all" or target == "raid" then
     FP.Items={CountAll=function() return {[13446]=7,[13452]=2,[2516]=900} end,
         BagIDs=function() return {} end, WantedAmmo=function() return 3 end, AmmoLabel=function() return "Bullets" end}
     _G.GetInventoryItemID=function(_,slot) if slot~=17 then return slot end end
-    _G.GetInventoryItemLink=function(_,slot) return "item:1:"..(slot%2==0 and "100" or "")..":" end
+    local ench={[18]=664,[1]=2543,[2]=904,[15]=7667,[5]=1891,[9]=1887,[10]=8206,[8]=904,[16]=1892}
+    _G.GetInventoryItemLink=function(_,slot) return "item:1:"..(ench[slot] or "")..":" end
     _G.GetInventoryItemDurability=function() return 72,100 end
+    local oldPrice=FP.Market and FP.Market.Price
+    if FP.Market then FP.Market.Price=function(id) return ({[13446]=48000,[13444]=61000,[250072]=9500,[13452]=85000,[250943]=31000,[2516]=3})[id],0,id==2516 end end
+    assert(loadfile(dir .. "/RaidData.lua"))("EZGG",FP)
     assert(loadfile(dir .. "/Raid.lua"))("EZGG",FP)
     FP.db.windowSkin="forged"
     FP.Raid.Toggle()
@@ -687,6 +691,7 @@ if target == "all" or target == "raid" then
     snap("raid","Raid readiness",_G.EZGGRaidPrep)
     FP.Raid.Toggle()
     FP.Items,C_Item.GetItemInfoInstant=oldItems,oldInfo
+    if FP.Market then FP.Market.Price=oldPrice end
     _G.GetInventoryItemID,_G.GetInventoryItemLink,_G.GetInventoryItemDurability=nil,nil,nil
 end
 

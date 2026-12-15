@@ -66,7 +66,7 @@ Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes.
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.37.zip` (or `EZGG-0.3.37-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.38.zip` (or `EZGG-0.3.38-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

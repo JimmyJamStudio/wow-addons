@@ -4,6 +4,19 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.38] - 2026-12-15
+
+### Added
+
+- Raid readiness: Full prep now grades every enchant for your spec instead of only checking that a slot has one. Each slot has a ladder (Best, Good, Budget) from the Icy Veins and Wowhead Forever guides, with Forever's own enchants such as the necklace enchants, +15 Agility gloves and Speed boots. The slot shows your current enchant and its grade; hover it for every option, where it comes from and which one you have. Tank plans also check shoulders (Mantles of the Dawn), and casters with a held off-hand check it.
+- Raid readiness: plans for all 27 specs plus Feral Bear and Shockadin. The spec follows your talents; click it to pick another plan, right-click to go back to your talents.
+- Raid readiness: ammo tiers. Only Thorium Headed Arrows or Thorium Shells and better count toward your ammo, and the row names your best tier: Swiftfeather Arrow / Swiftstrike Shot (Best), Doomshot / Miniature Cannon Balls / Rockshard Pellets (Good) or Thorium (Minimum). Hover it for where each comes from.
+- Raid readiness: price estimates from your Market scans. Each missing supply shows what the rest would cost at the lowest buyout seen, and the heading totals what's left to buy (plus how many items have no price yet). Hover a row for the price each and when it was seen; ~ marks an old price. Ammo is priced at the tier you carry, or Thorium if you have nothing that counts. Vendor reagents and enchants aren't priced.
+
+### Changed
+
+- Dungeons: the dungeon list is easier to read. Other-faction dungeons, out-leveled level ranges, quest counts and the faded Horde and Alliance tags are brighter.
+
 ## [0.3.37] - 2026-12-15
 
 ### Fixed
