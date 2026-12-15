@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.34] - 2026-12-15
+
+### Fixed
+- Quick Potion Bar: a left-click where the mouse slips a few pixels no longer gets read as a tiny slot drag. It opens the slot menu like a normal click.
+
 ## [0.3.33] - 2026-12-15
 
 ### Added

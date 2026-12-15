@@ -956,6 +956,16 @@ do
     fails(cfg.slots[3] and cfg.slots[3].auto == "heal", "dropping off the bar changes nothing")
     drag(s1, _G.EZGGPotionAddBtn)
     fails(cfg.slots[1] == nil and cfg.slots[2] and cfg.slots[2].id == 3928, "dropping on + moves it to the first free slot")
+    -- Left-click is still the slot menu: a plain click, and a click that slipped into a tiny drag.
+    local realPick, opened, realTime = UI.PickList, 0, GetTime
+    GetTime = function() return 500 end -- well after the earlier drop tests
+    UI.PickList = function() opened = opened + 1 end
+    s2._scripts.PreClick(s2, "LeftButton")
+    s2._scripts.PostClick(s2, "LeftButton")
+    fails(opened == 1, "a plain left-click still opens the slot menu")
+    drag(s2, s2)
+    fails(opened == 2 and cfg.slots[2] and cfg.slots[2].id == 3928, "a click that slips into a tiny drag opens the menu too, and moves nothing")
+    UI.PickList, GetTime = realPick, realTime
     local before = cfg.slots[2]
     InCombatLockdown = function() return true end
     drag(s2, s3)

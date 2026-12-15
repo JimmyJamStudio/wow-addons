@@ -3022,7 +3022,15 @@ local function buildPotionBar()
                 end
                 local add = bar.addBtn
                 if not target and add and add:IsShown() and add:IsMouseOver() then target = "add" end
-                if target then UI.MovePotionSlot(from, target) end
+                if target == from then
+                    -- A click where the mouse slipped a few pixels: treat it as the click it was meant
+                    -- to be, opening the slot menu when left-click is the menu click (the default).
+                    if (potDB().useClick or "right") == "right" and not (InCombatLockdown and InCombatLockdown()) then
+                        showPotionSlotPicker(potBtns[from], from)
+                    end
+                elseif target then
+                    UI.MovePotionSlot(from, target)
+                end
                 return
             end
             FP.Layout.FinishUtilityDrag("potionBar", bar)
