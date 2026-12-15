@@ -399,6 +399,30 @@ FP.db.potionBar.slots[6] = nil
 UI.UpdatePotionBar()
 fails(not pb6:IsShown(), "Clearing Slot 6 collapses it cleanly")
 
+-- A bar full at Max slots (8) keeps its + and grows when you fill the next slot.
+for s = 6, 8 do FP.db.potionBar.slots[s] = { kind = "item", id = 13445 } end
+UI.UpdatePotionBar()
+fails(pb8:IsShown() and addBtn:IsShown(), "A full 8-slot bar still shows + (room up to 12)")
+do
+    local realPick, picked = UI.PickList, nil
+    UI.PickList = function(_, entries) picked = entries end
+    addBtn._scripts.OnClick(addBtn)
+    UI.PickList = realPick
+    fails(picked ~= nil, "+ on a full bar opens the slot picker")
+    fails(FP.db.potionBar.count == 8, "Opening the picker alone leaves Max slots at 8")
+    local pickAuto
+    for _, e in ipairs(picked or {}) do
+        if e.text and e.text:find("Best Bandage", 1, true) then pickAuto = e.value end
+    end
+    if pickAuto then pickAuto() end
+    fails(FP.db.potionBar.count == 10 and FP.db.potionBar.slots[9] and _G.EZGGPotionBtn9:IsShown()
+        and not _G.EZGGPotionBtn10:IsShown() and addBtn:IsShown(),
+        "Picking for slot 9 raises Max slots to 10, shows slot 9 and keeps 10 collapsed, got count " .. tostring(FP.db.potionBar.count))
+end
+for s = 6, 9 do FP.db.potionBar.slots[s] = nil end
+FP.db.potionBar.count = 8
+UI.UpdatePotionBar()
+
 -- Unchecking collapseExtra shows all 8 slots in 2-Row Grid (4x2 block)!
 FP.db.potionBar.collapseExtra = false
 FP.db.potionBar.count = 8

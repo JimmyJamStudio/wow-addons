@@ -4,6 +4,13 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.37] - 2026-12-15
+
+### Fixed
+
+- Quick Potion Bar: the + on the bar's edge no longer disappears once your slots are full. It now stays until all 12 slots are used, and picking an item for the new slot raises Max slots to fit it. Closing the list without picking leaves the bar as it was. Dropping an item on the + grows the bar the same way.
+- Gathering alerts: herbs and ore veins next to you could stay silent while skinnable corpses alerted fine. Herbs and veins are world objects, not creatures, and EZGG stopped when the game said the object wasn't a unit. It now reads the node anyway, and when the game doesn't name it, uses the name EZGG saved the last time you gathered that node. `/ezgg gather debug` prints what the game reports as you walk up to each node.
+
 ## [0.3.36] - 2026-12-15
 
 ### Added

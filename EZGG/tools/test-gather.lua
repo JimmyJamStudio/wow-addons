@@ -112,6 +112,23 @@ fails(#alerts == 1, "hidden-GUID node alerts")
 clock = clock + 5; step(nil); step({ name = "Mageroyal" })
 fails(#alerts == 1, "hidden-GUID node debounced")
 
+-- 6b. World objects aren't units: UnitExists says no for a herb the game still names
+local realExists = UnitExists
+UnitExists = function() return false end
+reset(); step(obj("Earthroot", 1619, "0000A101"))
+fails(#alerts == 1 and alerts[1]:find("Earthroot", 1, true), "herb alerts even when UnitExists is false for objects")
+UnitExists = realExists
+
+-- 6c. No name from the game: the collector's saved name for that object ID, GUID from the event
+FP.Collector = { DB = function() return { objects = { [576179] = { n = "Peacebloom", k = "herb" } } } end }
+local realGUID = UnitGUID
+UnitGUID = function() return nil end
+reset(); soft = { name = nil }; clock = clock + 1
+for _, fn in ipairs(handlers.PLAYER_SOFT_INTERACT_CHANGED) do fn("PLAYER_SOFT_INTERACT_CHANGED", nil, "GameObject-0-1-0-1-576179-0000A102") end
+fails(#alerts == 1 and alerts[1]:find("Peacebloom", 1, true), "unnamed node named from collected data via the event GUID: " .. tostring(alerts[1]))
+UnitGUID = realGUID
+FP.Collector = nil
+
 -- 7. A quest pickup gets the quest alert instead
 FP.QuestMarks = { MatchObject = function(id, name) return id == 1618 and { {} } or nil end }
 reset(); step(obj("Peacebloom", 1618, "0000F001"))

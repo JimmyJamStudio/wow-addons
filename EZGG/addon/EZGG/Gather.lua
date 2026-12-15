@@ -182,13 +182,27 @@ local function corpseProfession(unit)
     return nil
 end
 
+-- The name EZGG's collector saved for a world object you've gathered or opened before,
+-- for when the game doesn't name the soft-interact object.
+local function collectedName(guid)
+    local id = guid and tonumber(guid:match("^[^%-]+%-[^%-]+%-[^%-]+%-[^%-]+%-[^%-]+%-(%d+)%-") or "")
+    local C = FP.Collector
+    if not (id and C and C.DB) then return nil end
+    local ok, db = pcall(C.DB)
+    local rec = ok and type(db) == "table" and db.objects and db.objects[id]
+    return rec and safeString(rec.n) or nil
+end
+
 -- { prof, need, name, guid, corpse } for the soft-interact target, or nil.
-function G.Inspect(unit)
+-- Herbs and veins are world objects, not units: UnitExists can say no for them while
+-- UnitGUID and UnitName still describe them, so an empty slot is one with neither.
+-- eventGUID is the GUID PLAYER_SOFT_INTERACT_CHANGED passed, used when UnitGUID gives none.
+function G.Inspect(unit, eventGUID)
     unit = unit or "softinteract"
-    if UnitExists and not call(UnitExists, unit) then return nil end
-    local guid = safeString(UnitGUID and call(UnitGUID, unit))
+    local guid = safeString(UnitGUID and call(UnitGUID, unit)) or safeString(eventGUID)
     local name = safeString(UnitName and call(UnitName, unit))
     if name == _G.UNKNOWNOBJECT then name = nil end
+    if not guid and not name then return nil end
     local kind = guidKind(guid)
     if kind == "Creature" or kind == "Vehicle" then
         if not (UnitIsDead and call(UnitIsDead, unit)) then return nil end
@@ -198,6 +212,7 @@ function G.Inspect(unit)
         return { prof = prof, need = need, name = name or "Corpse", guid = guid, corpse = true }
     end
     if kind and kind ~= "GameObject" and kind ~= "Object" then return nil end
+    name = name or collectedName(guid)
     local node = G.NodeInfo(name)
     if not node then return nil end
     return { prof = node.prof, need = node.skill, name = name, guid = guid }
@@ -235,12 +250,31 @@ local function questObjectAlready(found)
     return ok and hits ~= nil
 end
 
-function G.Check(unit)
+-- /ezgg gather debug: print what the game reports for each soft-interact change, and why
+-- it did or didn't alert. Session only.
+G.debug = false
+
+local function debugLine(unit, eventGUID, found, why)
+    local guid = UnitGUID and call(UnitGUID, unit)
+    local name = UnitName and call(UnitName, unit)
+    FP:Print(string.format("|cff8a909eGather debug:|r guid=%s event=%s name=%s -> %s%s",
+        tostring(safeString(guid) or guid), tostring(safeString(eventGUID) or eventGUID),
+        tostring(safeString(name) or name),
+        found and ((found.name or "?") .. " skill " .. tostring(found.need or "?")) or "not a node",
+        why and (" (" .. why .. ")") or ""))
+end
+
+function G.Check(unit, eventGUID)
     if not FP.db then return nil end
-    local found = G.Inspect(unit)
-    if not found then return nil end
-    local text = G.AlertText(found)
-    if not text or questObjectAlready(found) then return nil end
+    unit = unit or "softinteract"
+    local found = G.Inspect(unit, eventGUID)
+    local text = found and G.AlertText(found)
+    local quest = text and questObjectAlready(found)
+    if G.debug and (found or safeString(eventGUID) or (UnitGUID and call(UnitGUID, unit))) then
+        debugLine(unit, eventGUID, found,
+            found and (not text and "off, not learned or skill too low" or quest and "quest pickup alert instead") or nil)
+    end
+    if not text or quest then return nil end
     local t = now()
     if found.guid then
         if seenGUID[found.guid] and t - seenGUID[found.guid] < GUID_COOLDOWN then return nil end
@@ -261,7 +295,7 @@ function G.Check(unit)
     return text
 end
 
-FP:On("PLAYER_SOFT_INTERACT_CHANGED", function() G.Check("softinteract") end)
+FP:On("PLAYER_SOFT_INTERACT_CHANGED", function(_, _, newGUID) G.Check("softinteract", newGUID) end)
 
 ---------------------------------------------------------------------------
 -- Soft-Interact: needed for any of this to work

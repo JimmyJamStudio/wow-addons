@@ -1904,6 +1904,27 @@ local function potCap(c)
     return (c and POT_COUNT_OK[c.count]) and c.count or 8
 end
 
+-- The slot the + button fills: the first collapsed empty slot, or, when the bar is full at
+-- its Max slots, the first empty slot past it (up to 12). nil when there is none. Empty
+-- slots 1-4 already show, so + starts after them. With collapsing off the bar shows exactly
+-- Max slots, so + only fills empty slots within it.
+local function potAddTarget(c)
+    local cap = potCap(c)
+    local collapse = (c.collapseExtra ~= false)
+    local first = collapse and math.min(5, cap + 1) or 1
+    for s = first, collapse and POT_MAX_SLOTS or cap do
+        if not c.slots[s] then return s end
+    end
+end
+
+-- Raise Max slots to the smallest setting that shows slot idx.
+local function potGrowCap(c, idx)
+    if idx <= potCap(c) then return end
+    for _, n in ipairs(POT_COUNTS) do
+        if n >= idx then c.count = n; return end
+    end
+end
+
 local function potDB()
     FP.db.potionBar = FP.db.potionBar or {}
     local c = FP.db.potionBar
@@ -2550,15 +2571,17 @@ local function dropCursorOnPotionSlot(slotIdx)
     end
     local cfg = potDB()
     if slotIdx == "add" then
-        local cap = potCap(cfg)
+        -- First free slot within Max slots, else the + grows the bar.
         slotIdx = nil
-        for s = 1, cap do
+        for s = 1, potCap(cfg) do
             if not cfg.slots[s] then slotIdx = s; break end
         end
+        slotIdx = slotIdx or potAddTarget(cfg)
         if not slotIdx then
             FP:Print("The Quick Potion Bar is full: drop the item on a slot to replace it.")
             return true
         end
+        potGrowCap(cfg, slotIdx)
     end
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local icon = getInstant and select(5, getInstant(id))
@@ -2601,6 +2624,7 @@ function UI.MovePotionSlot(from, to)
     local cfg = potDB()
     if not (from and cfg.slots[from]) then return false end
     if to == "add" then
+        -- Moving adds nothing, so it only goes to a free slot within Max slots.
         to = nil
         for s = 1, potCap(cfg) do
             if not cfg.slots[s] then to = s; break end
@@ -2674,6 +2698,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
             text = mark .. "|T" .. meta.icon .. ":14:14:0:0:64:64:5:59:5:59|t " .. meta.label,
             value = function()
                 cfg.slots[slotIdx] = { kind = "auto", auto = key }
+                potGrowCap(cfg, slotIdx)
                 UI.UpdatePotionBar()
             end,
         }
@@ -2692,6 +2717,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
                 text = string.format("%s%s%s%s", mark, ic, it.name, tag),
                 value = function()
                     cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
+                    potGrowCap(cfg, slotIdx)
                     UI.UpdatePotionBar()
                 end,
             }
@@ -2722,6 +2748,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
             text = string.format("%s%s%s |cff8a909ex%d|r%s", mark, ic, it.name, it.count, buffTxt),
             value = function()
                 cfg.slots[slotIdx] = { kind = "item", id = it.id, name = it.name, icon = it.icon }
+                potGrowCap(cfg, slotIdx)
                 UI.UpdatePotionBar()
             end,
         }
@@ -2746,7 +2773,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
     local colOn = cfg.collapseExtra ~= false
     entries[#entries + 1] = {
         text = (colOn and "|cff33f29e•|r " or "|cff586070•|r ") .. "Collapse empty slots past 4",
-        tip = "Hides unused slots 5-8 until you add an item via the + button on the bar edge.",
+        tip = "Hides unused slots past 4 until you add an item with the + button on the bar edge.",
         value = function()
             cfg.collapseExtra = not colOn
             UI.UpdatePotionBar()
@@ -3201,19 +3228,14 @@ local function buildPotionBar()
             FP:Print("Add Quick Potion slots right after combat.")
             return
         end
-        local c = potDB()
-        local cap = potCap(c)
-        for s = 5, cap do
-            if not c.slots[s] then
-                showPotionSlotPicker(self, s)
-                return
-            end
-        end
+        -- Picking an item for a slot past Max slots raises it; closing the list changes nothing.
+        local s = potAddTarget(potDB())
+        if s then showPotionSlotPicker(self, s) end
     end)
     addBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Add Quick Potion Slot", 0.2, 0.95, 0.62)
-        GameTooltip:AddLine("Click to assign another potion, elixir, food, or gadget (expands cleanly up to " .. tostring(potDB().count or 8) .. " slots; empty slots past 4 stay hidden).", 0.85, 0.88, 0.94, true)
+        GameTooltip:AddLine("Click to put another potion, elixir, food, or gadget on the bar, up to " .. POT_MAX_SLOTS .. " slots. Empty slots past 4 stay hidden.", 0.85, 0.88, 0.94, true)
         GameTooltip:Show()
     end)
     addBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3246,17 +3268,17 @@ local function updatePotionVisuals(previewing)
     local maxCap = potCap(cfg)
     local collapseExtra = (cfg.collapseExtra ~= false)
     local visibleOrder = {}
-    local firstHiddenEmpty = nil
     for i = 1, maxCap do
         local keep = (not collapseExtra) or (i <= 4) or (cfg.slots[i] ~= nil)
         if keep then
             visibleOrder[#visibleOrder + 1] = i
-        elseif not firstHiddenEmpty then
-            firstHiddenEmpty = i
         end
     end
     local nVis = #visibleOrder
-    local showAdd = collapseExtra and (firstHiddenEmpty ~= nil) and (maxCap > 4)
+    -- + shows while it has a slot to fill that isn't already on the bar: a collapsed
+    -- empty slot, or one past Max slots when every slot up to it is used.
+    local addTarget = potAddTarget(cfg)
+    local showAdd = collapseExtra and addTarget ~= nil
     local POT_ADD_SIZE = 16
 
     local layout = cfg.layout or (cfg.vertical and "col" or "row")

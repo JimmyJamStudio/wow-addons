@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.36"
+FP.version = "0.3.37"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -307,7 +307,7 @@ local HELP = {
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
     "/ezgg xpbar - the XP / rep bar above your action bars: hide when empty, always hide, or game default",
     "/ezgg queue - timer bars for battleground, arena and Dungeon Finder invites; click one to enter (/ezgg queue test)",
-    "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact)",
+    "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact, /ezgg gather debug shows what it sees)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
     "/ezgg minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
@@ -375,6 +375,9 @@ SlashCmdList.EZGG = function(msg)
         local sub = (rest or ""):lower():match("^%s*(%S*)")
         if sub == "setup" or sub == "on" then
             FP.Gather.Setup()
+        elseif sub == "debug" then
+            FP.Gather.debug = not FP.Gather.debug
+            FP:Print("Gathering alert debug " .. (FP.Gather.debug and "on: walk up to a node." or "off."))
         else
             FP.Gather.Status()
         end
