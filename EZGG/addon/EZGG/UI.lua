@@ -1895,9 +1895,9 @@ local function playerUsesMana()
     return cls ~= "WARRIOR" and cls ~= "ROGUE"
 end
 
-local POT_MAX_SLOTS = 10
-local POT_COUNTS = { 2, 4, 6, 8, 10 }
-local POT_COUNT_OK = { [2] = true, [4] = true, [6] = true, [8] = true, [10] = true }
+local POT_MAX_SLOTS = 12
+local POT_COUNTS = { 2, 4, 6, 8, 10, 12 }
+local POT_COUNT_OK = { [2] = true, [4] = true, [6] = true, [8] = true, [10] = true, [12] = true }
 
 -- The bar's slot count from settings (8 when unset or invalid).
 local function potCap(c)
@@ -1912,7 +1912,7 @@ local function potDB()
     if c.collapseExtra == nil then c.collapseExtra = true end
     -- useClick: "right" (Right-click uses like bags, Left-click edits), "left" (action-bar style), "both" (either uses, Shift+Right edits)
     if c.useClick ~= "right" and c.useClick ~= "left" and c.useClick ~= "both" then c.useClick = "right" end
-    -- layout: "row" (horizontal), "col" (vertical), "grid" (2 rows for 4 to 10 slots)
+    -- layout: "row" (horizontal), "col" (vertical), "grid" (2 rows for 4 to 12 slots)
     if not c.layout then
         c.layout = c.vertical and "col" or "row"
     end
@@ -2730,10 +2730,13 @@ local function showPotionSlotPicker(anchor, slotIdx)
         entries[#entries + 1] = { text = "|cff808080No usable potions, gadgets, or on-use gear found.|r", disabled = true }
     end
     entries[#entries + 1] = { divider = true }
-    local nextCount = (cfg.count == 2 and 4) or (cfg.count == 4 and 6) or (cfg.count == 6 and 8) or (cfg.count == 8 and 10) or 2
+    local nextCount = POT_COUNTS[1]
+    for i, n in ipairs(POT_COUNTS) do
+        if n == cfg.count then nextCount = POT_COUNTS[i % #POT_COUNTS + 1] end
+    end
     entries[#entries + 1] = {
         text = string.format("Max slots: |cff33f29e%d|r  |cff707c90(click -> %d)|r", cfg.count, nextCount),
-        tip = "Sets the maximum number of slots (2, 4, 6, 8 or 10). Empty slots past 4 stay collapsed until you click +.",
+        tip = "Sets the maximum number of slots (2, 4, 6, 8, 10 or 12). Empty slots past 4 stay collapsed until you click +.",
         value = function()
             cfg.count = nextCount
             UI.UpdatePotionBar()
@@ -2755,7 +2758,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
     local layNames = { row = "Horizontal row", grid = "2-row grid", col = "Vertical column" }
     entries[#entries + 1] = {
         text = string.format("Layout: |cff33f29e%s|r  |cff707c90(-> %s)|r", layNames[curLay] or "Horizontal row", layNames[nextLay]),
-        tip = "Cycles bar shape between Horizontal row, 2-row grid (great for 6 to 10 slots), and Vertical column.",
+        tip = "Cycles bar shape between Horizontal row, 2-row grid (great for 6 to 12 slots), and Vertical column.",
         value = function()
             cfg.layout = nextLay
             cfg.vertical = (nextLay == "col")
@@ -4269,7 +4272,7 @@ local function buildOptions()
     local prevS = potRow.slotsLbl
     for idx, n in ipairs(POT_COUNTS) do
         local cnt = n
-        local sb = T.Button(potRow, 40, 20, tostring(cnt), { small = true })
+        local sb = T.Button(potRow, 34, 20, tostring(cnt), { small = true })
         sb:SetPoint("LEFT", prevS, "RIGHT", idx == 1 and 8 or 4, 0)
         sb:SetScript("OnClick", function()
             potDB().count = cnt

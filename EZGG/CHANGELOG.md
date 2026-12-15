@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.35] - 2026-12-15
+
+### Changed
+- The Quick Potion Bar goes up to 12 slots (6 × 2 in the grid shape). Pick 12 under Options > Buttons, or keep clicking "Max slots" in the bar's slot menu.
+
 ## [0.3.34] - 2026-12-15
 
 ### Fixed

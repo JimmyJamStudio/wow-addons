@@ -433,6 +433,10 @@ fails(pb10 and pb10:IsShown() and FP.db.potionBar.count == 10, "10-slot bar show
 fails(math.abs(pb:GetWidth() - (6 * 2 + 40 * 5 + 4 * 4)) < 1, "10 slots make a 5-wide grid, got " .. tostring(pb:GetWidth()))
 FP.db.potionBar.count = 12
 UI.UpdatePotionBar()
+fails(_G.EZGGPotionBtn12 and _G.EZGGPotionBtn12:IsShown() and FP.db.potionBar.count == 12, "12-slot bar shows slot 12")
+fails(math.abs(pb:GetWidth() - (6 * 2 + 40 * 6 + 4 * 5)) < 1, "12 slots make a 6-wide grid, got " .. tostring(pb:GetWidth()))
+FP.db.potionBar.count = 14
+UI.UpdatePotionBar()
 fails(FP.db.potionBar.count == 8, "An invalid count falls back to 8")
 
 -- A bar saved before the water slot existed gets water once, in its first empty slot.
