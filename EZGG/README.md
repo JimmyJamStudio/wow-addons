@@ -6,18 +6,33 @@
 
 **Tired of installing 10+ separate addons just to play WoW: Forever?**
 
-**EZGG** is an all-in-one, **100% standalone, zero-dependency** HUD and companion built specifically for **WoW: Forever 1.60.1 (`Interface: 16001`)**. It combines a sleek Quest & Crafting Tracker, open floating 64-angle 3D Waypoint Arrow, Auction House Market Analytics & Direct 2-Click Shopping Drawer, True 1-Button Cast & Reel Fishing, Profession Cooldown Pop-Up Bar, 1-Click Fast Skinning & Instant Auto-Loot, all 28 Classic + Forever Dungeons, Auto Mount-Speed Travel Gear Swap, Action-Bar Spell Rank Upgrader, Quick Potion & 3-State On-Use Gear Bar, Auto-Locked Profession Tools, and Forever Secrets into one unified 8-tab Hub — with **4 live window skins** including **Emerald Forged** and **Warcraft Classic**.
+**EZGG** is an all-in-one, **100% standalone, zero-dependency** HUD and companion built specifically for **WoW: Forever 1.60.1 (`Interface: 16001`)**. It combines a sleek Quest & Crafting Tracker, open floating 128-angle 3D Waypoint Arrow, Auction House Market Analytics & Direct 2-Click Shopping Drawer, True 1-Button Cast & Reel Fishing, Profession Cooldown Pop-Up Bar, 1-Click Fast Skinning & Instant Auto-Loot, all 28 Classic + Forever Dungeons, Auto Mount-Speed Travel Gear Swap, Action-Bar Spell Rank Upgrader, Quick Potion & 3-State On-Use Gear Bar, Auto-Locked Profession Tools, and Forever Secrets into one unified 9-tab Hub — with **4 live window skins** including **Emerald Forged** and **Warcraft Classic**.
 
 ---
 
+[Roadmap and live test checklist](docs/ROADMAP.md)
+
 ## Key Features
 
-### Unified 8-Tab Hub & 4 Live Window Skins
-- **One Seamless Workspace:** Switch between **Dungeons**, **Attunements**, **Secrets**, **Crafting**, **Market**, **Gear & Macros**, **Tweaks**, and **Settings** from the docked Hub bar.
+### Unified 9-Tab Hub & 4 Live Window Skins
+- **One Seamless Workspace:** Switch between **Dungeons**, **Raids**, **Attunements**, **Secrets**, **Crafting**, **Market**, **Gear & Macros**, **Tweaks**, and **Settings** from the docked Hub bar.
 - **4 Live Window & HUD Skins (`/ezgg` → Settings → HUD & Style):** **Emerald Forged** (bronze & emerald corner trim, crest medallion, per-tab Warcraft backdrops), **Warcraft Classic** (warm dark-oak stone, burnished gold trim & titles, classic crimson-red Warcraft buttons, gold minimap ring), **Atmospheric Glass**, and **Clean Slate** — plus 4 one-click HUD presets and WoW Edit Mode positioning.
+
+### Floating buttons
+
+Use **Gear & Macros → Floating Buttons**, `/ezgg button` or **+ Floating button** in the minimap or potion bar menu to add up to 12 per character. Drag a bag item, spellbook spell or existing macro onto one. Left-click to use it. Right-click to choose an EZGG shortcut, clear the assignment, add another button or remove it.
+
+Shift-drag next to another button and release within 16 UI units to snap above, below, left or right with a four-unit gap. Move the first button to carry its followers. Pull a follower away to split the group, or hold Alt as you release to skip snapping. Ctrl-wheel resizes a button. You can also use `/ezgg move`. Edit assignments and positions outside combat.
+
+Mount and Dawn also accept manual links. The potion bar can anchor a group. `/ezgg dock on` explicitly returns Mount and Dawn to their automatic row. `/ezgg dock off` disables that row while keeping manual snapping available.
+
+### Raid readiness
+
+Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes. Switch raids and roles, inspect enchants, choose supplies and send shortages to the Market list. See the [raid checklist and sources](docs/RAID.md).
 
 ### Everyday Automation That Just Works
 - **Auto Mount-Speed Travel Gear Swap (`/ezgg gear`, `/ezgg travel`):** Auto-detects *Carrot on a Stick*, *Mithril Spurs* boots, *Riding Skill* gloves, and custom Forever mount-speed gear — equips on mount, restores combat gear on dismount (or automatically after combat if dazed), and auto-locks every swapped piece.
+- **Utility dock** — Mount and Argent Dawn sit beside the Quick Potion Bar by default whenever available. Shift-drag the bar to move the dock or a button to detach it. Drop a button beside the bar to snap it back. Ctrl-scroll over a widget to resize it independently. Use `/ezgg dock off` to restore individual positions and `/ezgg dock on` to regroup both buttons. You can also toggle docking in a potion slot's menu. Layout changes wait until combat ends.
 - **Quick Potion & 3-State On-Use Gear Bar (`/ezgg potions`):** Combat-safe expandable **2–8 slot** bar with bag-style Right-click use, drag & drop from your bags, class-aware Best Buff Food, and **all equipped & bagged on-use gear** (necks, trinkets, rings, helms, cloaks, weapons). Features a 3-state **`EQ -> USE -> BACK`** flow with per-slot Auto vs Manual swap-back (auto-swaps *Luffa* right after use; keeps disguises like *Amulet of Draconic Subversion* equipped until Click 3 or `Alt+Click`!).
 - **Profession Cooldown Pop-Up Bar & Bank Reminders (`/ezgg craft`):** Tracks **Salt Shaker** (3d), **Mooncloth** (4d), and **Alchemy Transmutes** (incl. Forever's *Legionite* & *Alchemist's Stone*), alerts you what's missing or sitting in your bank (including right when you open your bank!), and pops up a floating **1-click Craft button** (multi-profession side-by-side!) as soon as all mats are in your bags — then vanishes once crafted.
 - **True 1-Button Cast & Reel Fishing (`/ezgg fish`, Tweaks tab):** Bind any key or mouse button (`MB4`, `MB5`, Middle-Click, Mouse Wheel) to cast **Fishing** (auto-applying your best bag lure first) and dynamically switch that **same button** to `INTERACTTARGET` while bobbing to reel in & auto-loot — plus optional **Double Right-Click anywhere on the water** (while single Right-Click + drag still turns your camera normally) and 1-click Fishing Pole / combat weapon swap.
@@ -27,7 +42,7 @@
 - **Configurable Status Bar, Undermine Reals & Peer Update Pings:** Tracks food, drink, ammo, pet food, potions, bandages, and live **Undermine Reals** with opt-in auto-sell junk, auto-repair, 1-click vendor restock, and quiet guild/party version checks.
 
 ### Built-In 3D Waypoint Arrow & AH Market Suite (Zero External Dependencies)
-- **Open Floating 64-Angle 3D Waypoint Arrow (`/way`):** Borderless 3D-perspective emerald directional arrow with smart 2-line **NPC / Quest** titles, live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and Blizzard map pin sync — no TomTom required.
+- **Open Floating 128-Angle 3D Waypoint Arrow (`/way`):** Gold-rimmed arrow with a soft alignment glow and a brief arrival pulse (toggle both by right-clicking the arrow), with smart 2-line **NPC / Quest** titles, live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and Blizzard map pin sync — no TomTom required.
 - **AH Market Analytics & Stock Charts (`/ezgg market`):** Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar, 45-day daily price & volume charts, **`Movers`** (Top 10 Price Drops & Top 10 Price Rises to farm/sell), **Sell High** bag alerts, and live item tooltip prices — no Auctionator required.
 - **Craft Profits (`/ezgg profit`, or *Craft profits* in the Market window):** Every recipe you know, priced from your last AH scan: what it sells for after the 5% AH cut, what the materials cost (the cheaper of the AH or a vendor), and the profit per craft, best earners first. Hover for the breakdown, how many you can make right now, and whether crafting beats selling the materials you farmed. Reads your recipes from your own profession window, so no other addon is needed.
 - **Gold Ledger (`/ezgg gold`, or *Gold* in the Market window):** Money in and out by source (AH sales with item and AH cut, vendors, loot, quests, repairs, flights, training, deposits...) for today, yesterday, 7 or 30 days, per character or across all of them, plus net AH profit, best sellers and every character's gold.
@@ -39,6 +54,8 @@
 ### All 28 WoW: Forever Dungeons, Attunements, Secrets & Map Patrols
 - **All 28 Dungeons Lv 13–60 (`/ezgg dungeons`):** Complete quest checklists, prerequisite chains, Horde/Alliance/Class filtering, and HUD pinning for all **19 Classic dungeons** (RFC → Dire Maul) + all **9 WoW: Forever custom dungeons** (*Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands, City of Dalaran, The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, The Shaper's Terrace*).
 - **23 Dungeon Sets, Onyxia & Full 29-Step Tier 0.5 Chain (`/ezgg sets`, `/ezgg attune`, `/ezgg t05`)** + **WoW: Forever Secrets (`/ezgg secrets`):** Step-by-step guides, 1-click emotes, and radar for *Excitable Slime*, *Musical Gustjumper*, *Ta'shkal* (8-spot Figurine loop), *Cozy Sleeping Bag*, and more.
+- **Notifications** — Open `/ezgg` → Settings → HUD & Style → Alert style. Use **Test alert** to preview a quest turn-in and `/ezgg move` to position or scale the banner. Choose 2, 4, 6 or 8 seconds. Gathering and timed loot messages retain their own durations. **Quiet in combat** suppresses routine banners and their sounds while keeping loot reminders and item protection visible. Quest turn-ins show earned XP when available. Waypoint banners and the quest and profession chime are opt-in. The chime respects **Sound on warnings**.
+- **Obsidian tracker and focus modes** — Open the tracker’s three-line menu to change the skin or focus settings. Instance focus starts on. In battlegrounds, dungeons and raids it puts local objectives first and groups other tasks below. Click a group to expand it. Outdoor questing and resting focus are optional. Minimal mode keeps its transparent background.
 - **Smart Quest & Crafting Tracker + Patrol Routes:** Destination-zone grouping, `X/40` log counter, bag quest-starter buttons, Party Quest Sync, `(need X)` math-free crafting mat counts, combat-quiet quest marks, BRD Flame Keeper `TORCH!` beacon, **Un'Goro Devilsaur loops**, and **Rexxar's full patrol path** across Desolace, Feralas, and Stonetalon Mountains.
 
 ---
@@ -49,7 +66,7 @@
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.28.zip` (or `EZGG-0.3.28-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.29.zip` (or `EZGG-0.3.29-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

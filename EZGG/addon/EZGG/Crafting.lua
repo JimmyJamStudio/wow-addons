@@ -894,30 +894,30 @@ end
 
 -- Once-per-session login / skill-up reminder when an unlocked cooldown is ready.
 local announcedCD = {}
-local function checkReadyCooldowns()
+local function checkReadyCooldowns(snapshot)
     if not FP.db then return end
-    for _, st in ipairs(C.ProfessionCooldowns()) do
+    for _, st in ipairs(snapshot or C.ProfessionCooldowns()) do
         if st.unlocked and st.ready and not announcedCD[st.cd.key] then
             announcedCD[st.cd.key] = true
             if st.readyInBags then
                 FP:Print(string.format("|cff33f29e%s CD READY:|r %s (%s) — click the EZGG pop-up button to craft!",
                     st.cd.profName, st.cd.name, st.cd.cdLabel))
                 if FP.ScreenAlert then
-                    FP.ScreenAlert("|cff33f29eCD Ready:|r " .. st.cd.name)
+                    FP.ScreenAlert("|cff33f29eCD Ready:|r " .. st.cd.name, nil, "craft")
                 end
             elseif st.canCraftNow and #st.inBank > 0 then
                 local bankList = table.concat(st.inBank, ", ")
                 FP:Print(string.format("|cff6bb0ff%s CD READY:|r %s — grab from your bank: %s!",
                     st.cd.profName, st.cd.name, bankList))
                 if FP.ScreenAlert then
-                    FP.ScreenAlert("|cff6bb0ffCD Ready (in bank):|r " .. st.cd.name .. " — " .. bankList)
+                    FP.ScreenAlert("|cff6bb0ffCD Ready (in bank):|r " .. st.cd.name .. " — " .. bankList, nil, "craft")
                 end
             elseif #st.prepMissing > 0 then
                 local bankNote = #st.inBank > 0 and (" (in bank: " .. table.concat(st.inBank, ", ") .. ")") or ""
                 FP:Print(string.format("|cffffd240%s CD READY:|r %s — missing: %s%s. Check /ezgg craft!",
                     st.cd.profName, st.cd.name, table.concat(st.prepMissing, ", "), bankNote))
                 if FP.ScreenAlert then
-                    FP.ScreenAlert("|cffffd240CD Ready:|r " .. st.cd.name .. " (need " .. table.concat(st.prepMissing, ", ") .. ")")
+                    FP.ScreenAlert("|cffffd240CD Ready:|r " .. st.cd.name .. " (need " .. table.concat(st.prepMissing, ", ") .. ")", nil, "craft")
                 end
             end
         elseif not st.ready then
@@ -940,7 +940,7 @@ local function checkBankCooldownReminder()
         local msg = table.concat(reminders, "; ")
         FP:Print("|cff6bb0ffBank reminder for ready profession CD:|r grab " .. msg)
         if FP.ScreenAlert then
-            FP.ScreenAlert("|cff6bb0ffGrab from bank:|r " .. msg)
+            FP.ScreenAlert("|cff6bb0ffGrab from bank:|r " .. msg, nil, "craft")
         end
     end
 end
@@ -951,14 +951,15 @@ C.CheckBankCooldownReminder = checkBankCooldownReminder
 local lastCDSig
 local function refreshCooldowns()
     local parts = {}
-    for _, st in ipairs(C.ProfessionCooldowns()) do -- also syncs persisted readyAt timestamps
+    local snapshot = C.ProfessionCooldowns() -- also syncs persisted readyAt timestamps
+    for _, st in ipairs(snapshot) do
         parts[#parts + 1] = table.concat({
             st.cd.key, tostring(st.unlocked), tostring(st.ready), tostring(st.canCraftNow),
             tostring(st.readyInBags), tostring(st.hasTool), tostring(st.hasRecipe), #st.missingMats,
             math.ceil((st.remaining or 0) / 60),
         }, ":")
     end
-    checkReadyCooldowns()
+    checkReadyCooldowns(snapshot)
     local sig = table.concat(parts, "|")
     if sig == lastCDSig then return end
     lastCDSig = sig

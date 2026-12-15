@@ -50,6 +50,7 @@ end
 
 local HUB_BACKDROP = {
     dungeons = T.MEDIA.BG_DUNGEONS,
+    raids    = T.MEDIA.BG_DUNGEONS,
     secrets  = T.MEDIA.BG_SECRETS,
     attune   = T.MEDIA.BG_SECRETS,
     craft    = T.MEDIA.BG_CRAFTING,
@@ -311,6 +312,8 @@ function T.Chevron(parent, size)
             if expanded then
                 local ac = T.AccentRGB()
                 self:SetVertexColor(ac[1], ac[2], ac[3], 0.95)
+            elseif self.bright then
+                self:SetVertexColor(1, 0.91, 0.67, 1)
             else
                 self:SetVertexColor(0.58, 0.64, 0.74, 0.85)
             end
@@ -323,6 +326,30 @@ end
 function T.SetBorderColor(frame, color)
     if not frame._fpBorder then return end
     for _, edge in ipairs(frame._fpBorder) do setColor(edge, color) end
+end
+
+-- Fine brass corner caps leave the existing state-colored borders visible.
+-- The inner gleam belongs to the button, so it never intercepts clicks.
+function T.UtilityTrim(frame, slot)
+    local length = slot and 5 or 8
+    for _, corner in ipairs({"TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"}) do
+        local top = corner:find("TOP") ~= nil
+        local x = corner:find("LEFT") and 1 or -1
+        local y = top and -1 or 1
+        for i = 1, 2 do
+            local edge = frame:CreateTexture(nil, "OVERLAY")
+            edge:SetPoint(corner, frame, corner, x, y)
+            edge:SetSize(i == 1 and length or 1, i == 1 and 1 or length)
+            if top then edge:SetColorTexture(1, 0.83, 0.48, 0.94)
+            else edge:SetColorTexture(0.80, 0.54, 0.24, 0.90) end
+        end
+    end
+    if frame.icon then
+        local gleam = frame:CreateTexture(nil, "HIGHLIGHT")
+        gleam:SetAllPoints(frame.icon)
+        gleam:SetTexture(T.MEDIA.ROW_ACTIVE)
+        gleam:SetAlpha(0.48)
+    end
 end
 
 T.HUD_STYLES = {
@@ -665,6 +692,11 @@ function T.Window(name, w, h, titleText, opts)
         local cur = f:GetScale() or 1
         local nxt = math.floor((cur + delta * 0.05) * 100 + 0.5) / 100
         nxt = math.max(0.70, math.min(1.40, nxt))
+        if f._fpHubKey then
+            if FP.db then FP.db.hubScale = nxt end
+            for _,panel in pairs(T._hubWindows) do panel:SetScale(nxt) end
+            return
+        end
         f:SetScale(nxt)
         if name then
             local wdb = layoutDB().windows
@@ -1161,6 +1193,7 @@ function L.ApplyHUD(key, frame)
         return
     end
     pendingHUDApply[key] = nil
+    if frame._dockX then frame._dockX = nil end
     local spec = L.huds[key]
     local saved = L.GetHUD(key)
     local scale = (saved and saved.scale) or 1
@@ -1184,16 +1217,273 @@ function L.ApplyHUD(key, frame)
     end
 end
 
+-- The bar owns the dock position. The action buttons stay parented to
+-- UIParent, retaining their own scale, visibility and saved free positions.
+local utilityKeys = { "dawnBtn", "mountBtn" }
+local function utilityDB()
+    local db = layoutDB()
+    db.utility = db.utility or {}
+    return db.utility
+end
+
+function L.DockEnabled()
+    return utilityDB().enabled ~= false
+end
+
+local function dockWidth(key)
+    local f = peekHUDFrame(key)
+    if not f or not f:IsShown() then return 0 end
+    return f:GetWidth() * f:GetScale() + 4
+end
+
+local function dockSide(bar)
+    local db = utilityDB()
+    local needed = (not db.dawnBtn and dockWidth("dawnBtn") or 0)
+                 + (not db.mountBtn and dockWidth("mountBtn") or 0)
+    local left = bar.GetLeft and bar:GetLeft()
+    return left and left * bar:GetScale() < needed and 1 or -1
+end
+
+-- Manual links are separate from the automatic Mount/Dawn row. Coordinates
+-- are compared in UIParent units, even when two buttons use different scales.
+local function floating(key)
+    return key=="mountBtn" or key=="dawnBtn" or (L.huds[key] and L.huds[key].floating)
+end
+
+local edges = {
+    {"LEFT","RIGHT",1,0}, {"RIGHT","LEFT",-1,0},
+    {"BOTTOM","TOP",0,1}, {"TOP","BOTTOM",0,-1},
+}
+local function bounds(f)
+    local x,y=f:GetLeft(),f:GetBottom()
+    if not x or not y then return end
+    local s=f:GetScale()
+    local w,h=f:GetWidth()*s,f:GetHeight()*s
+    return x*s+w/2,y*s+h/2,w,h
+end
+
+local function link(key)
+    local saved=L.GetHUD(key)
+    return saved and saved.snap
+end
+
+local function dependsOn(key,ancestor)
+    local seen={}
+    while key do
+        if key==ancestor or seen[key] then return true end
+        seen[key]=true
+        local snap=link(key)
+        key=snap and snap.to
+    end
+    return false
+end
+
+-- If a socket already has a follower, extend that row or column instead
+-- of anchoring a second button on top of the first one.
+local function openEdge(key,other,edge)
+    local seen={}
+    while other and not seen[other] do
+        if dependsOn(other,key) then return end
+        seen[other]=true
+        local nextKey
+        for _,candidate in ipairs(L.order) do
+            local snap=link(candidate)
+            if snap and snap.to==other and snap.edge==edge then
+                nextKey=candidate
+                break
+            end
+        end
+        if not nextKey then return other end
+        other=nextKey
+    end
+end
+
+local function nearest(key,f)
+    if IsAltKeyDown and IsAltKeyDown() then return end
+    local x,y,w,h=bounds(f)
+    if not x then return end
+    local best,dist=nil,16*16+1
+    for _,other in ipairs(L.order) do
+        if (floating(other) or other=="potionBar") and not dependsOn(other,key) then
+            local target=peekHUDFrame(other)
+            if target and target:IsShown() then
+                local tx,ty,tw,th=bounds(target)
+                if tx then
+                    for i,e in ipairs(edges) do
+                        local dx=x-tx-e[3]*((w+tw)/2+4)
+                        local dy=y-ty-e[4]*((h+th)/2+4)
+                        local d=dx*dx+dy*dy
+                        if d<dist then
+                            local anchor=openEdge(key,other,i)
+                            if anchor then best,dist={to=anchor,edge=i},d end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function refreshLinks()
+    local visited
+    local function place(key)
+        visited=visited or {}
+        if visited[key] then return end
+        visited[key]=true
+        local snap=link(key)
+        if not snap then return end
+        local f,target=peekHUDFrame(key),peekHUDFrame(snap.to)
+        local mv=L.movers[key]
+        if not f or not target or f._dragging or (mv and mv._dragging) then return end
+        local edge=edges[snap.edge]
+        if not edge or dependsOn(snap.to,key) then return end
+        place(snap.to)
+        local gap=4/f:GetScale()
+        local p,rel,rp,x,y=f:GetPoint()
+        local ox,oy=edge[3]*gap,edge[4]*gap
+        if p~=edge[1] or rel~=target or rp~=edge[2] or x~=ox or y~=oy then
+            f:ClearAllPoints()
+            f:SetPoint(edge[1],target,edge[2],ox,oy)
+        end
+    end
+    for _,key in ipairs(L.order) do
+        if floating(key) and link(key) then place(key) end
+    end
+end
+
+-- Preserve the screen position of each branch when its parent is removed.
+function L.RemoveFloating(key)
+    local hud=layoutDB().hud
+    for _,other in ipairs(L.order) do
+        local snap=link(other)
+        if snap and snap.to==key then
+            local f=peekHUDFrame(other)
+            hud[other].snap=nil
+            if f then
+                local x,y=f:GetLeft(),f:GetBottom()
+                if x and y then hud[other].point={"BOTTOMLEFT","BOTTOMLEFT",x,y} end
+                L.ApplyHUD(other,f)
+            end
+        end
+    end
+    hud[key]=nil
+    L.RefreshUtilityDock()
+end
+
+function L.RefreshUtilityDock()
+    if not FP.db or (InCombatLockdown and InCombatLockdown()) then return end
+    local db, bar = utilityDB(), peekHUDFrame("potionBar")
+    local enabled = db.enabled ~= false and bar and bar:IsShown()
+    local side = enabled and dockSide(bar)
+    local offset = 4
+    for _, key in ipairs(utilityKeys) do
+        local f = peekHUDFrame(key)
+        local mover = L.movers[key]
+        if f and not f._dragging and not (mover and mover._dragging) then
+            if enabled and not db[key] and f:IsShown() then
+                local x = side * offset / f:GetScale()
+                if f._dockX ~= x then
+                    f:ClearAllPoints()
+                    if side < 0 then
+                        f:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", x, 0)
+                    else
+                        f:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", x, 0)
+                    end
+                    f._dockX = x
+                end
+                offset = offset + dockWidth(key)
+            elseif f._dockX then
+                f._dockX = nil
+                L.ApplyHUD(key, f)
+            end
+        end
+    end
+    refreshLinks()
+end
+
+function L.SetUtilityDock(on)
+    local db = utilityDB()
+    db.enabled = on
+    if on then
+        db.mountBtn, db.dawnBtn = nil, nil
+        for _,key in ipairs(utilityKeys) do
+            local saved=L.GetHUD(key)
+            if saved and saved.snap then
+                saved.snap=nil
+                L.ApplyHUD(key,peekHUDFrame(key))
+            end
+        end
+    end
+    L.RefreshUtilityDock()
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Utility dock changes will apply after combat.")
+    else
+        FP:Print(on and "Utility dock enabled. Shift-drag a button away to detach it." or "Utility buttons restored to their individual positions.")
+    end
+end
+
+-- Shift-drag or Edit Mode: snap near the bar or the adjacent docked button.
+-- A free drop is saved against UIParent in the usual way.
+local function saveUtilityDrop(key, frame)
+    if key ~= "mountBtn" and key ~= "dawnBtn" then return false end
+    frame._dockX = nil
+    local db, bar = utilityDB(), peekHUDFrame("potionBar")
+    if db.enabled == false or not bar or not bar:IsShown() or (IsAltKeyDown and IsAltKeyDown()) then
+        db[key]=true
+        return false
+    end
+    local left, bottom = frame:GetLeft(), frame:GetBottom()
+    local bx, by = bar:GetLeft(), bar:GetBottom()
+    local near = false
+    if left and bottom and bx and by then
+        local scale, bs = frame:GetScale(), bar:GetScale()
+        local side = dockSide(bar)
+        local edge = side < 0 and bx * bs or (bx + bar:GetWidth()) * bs
+        local x = (left + (side < 0 and frame:GetWidth() or 0)) * scale
+        local gap = (x - edge) * side
+        local other = key == "mountBtn" and "dawnBtn" or "mountBtn"
+        local extra = not db[other] and dockWidth(other) or 0
+        near = math.abs(bottom * scale - by * bs) <= 16
+            and (math.abs(gap - 4) <= 16 or math.abs(gap - extra - 4) <= 16)
+    end
+    db[key] = not near -- true means this button was pulled out of the dock
+    return near
+end
+
 function L.SaveHUD(key, frame)
     if not (key and frame) then return end
+    local saved=L.GetHUD(key)
+    if saved then saved.snap=nil end
+    if saveUtilityDrop(key, frame) then
+        L.RefreshUtilityDock()
+        return
+    end
     local p, _, rp, x, y = frame:GetPoint()
     if not p then return end
     local pt = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
     local hdb = layoutDB().hud
     hdb[key] = hdb[key] or {}
     hdb[key].point = pt
+    if floating(key) then hdb[key].snap=nearest(key,frame) end
     local spec = L.huds[key]
     if spec and spec.onSave then spec.onSave(pt, hdb[key].scale) end
+    if floating(key) or key == "potionBar" then L.RefreshUtilityDock() end
+end
+
+-- Combat can start between mouse-down and mouse-up. Restore the last
+-- legal anchor after combat instead of saving a moving cursor position.
+local interruptedMoves = {}
+function L.FinishUtilityDrag(key, frame)
+    if not frame._dragging then return end
+    frame._dragging = nil
+    frame._dragAt = GetTime and GetTime() or 0
+    if InCombatLockdown and InCombatLockdown() then
+        interruptedMoves[key] = frame
+        return
+    end
+    frame:StopMovingOrSizing()
+    L.SaveHUD(key, frame)
 end
 
 -- Re-place the stacking pop-ups after something in their column shows or hides.
@@ -1219,6 +1509,7 @@ function L.SetHUDScale(key, frame, scale)
     hdb[key].scale = scale
     local spec = L.huds[key]
     if spec and spec.onSave then spec.onSave(hdb[key].point, scale) end
+    if floating(key) or key == "potionBar" then L.RefreshUtilityDock() end
     return scale
 end
 
@@ -1227,9 +1518,11 @@ function L.ResetHUD(key)
     if not spec then return end
     local hdb = layoutDB().hud
     hdb[key] = nil
+    if key == "mountBtn" or key == "dawnBtn" then utilityDB()[key] = nil end
     if spec.onReset then spec.onReset() end
     local f = spec.getFrame and spec.getFrame()
     if f then L.ApplyHUD(key, f) end
+    L.RefreshUtilityDock()
     local mv = L.movers[key]
     if mv and f then mv:ClearAllPoints(); mv:SetAllPoints(f) end
     if mv and mv._updateLabel then mv._updateLabel() end
@@ -1457,6 +1750,7 @@ function L.SetEditMode(on, fromBlizzard)
         end
         -- Previews only just appeared, so stack the pop-ups under them now.
         L.Restack()
+        L.RefreshUtilityDock()
         L.LayerMovers()
         if not fromBlizzard then
             ensureMoveBar():Show()
@@ -1505,6 +1799,11 @@ FP:On("PLAYER_REGEN_DISABLED", function()
     if L.active then L.SetEditMode(false, true) end
 end)
 FP:On("PLAYER_REGEN_ENABLED", function()
+    for key, frame in pairs(interruptedMoves) do
+        frame:StopMovingOrSizing()
+        pendingHUDApply[key] = frame
+        interruptedMoves[key] = nil
+    end
     if next(pendingHUDApply) then
         local todo = pendingHUDApply
         pendingHUDApply = {}
@@ -1512,6 +1811,7 @@ FP:On("PLAYER_REGEN_ENABLED", function()
             L.ApplyHUD(key, frame)
         end
     end
+    L.RefreshUtilityDock()
 end)
 
 ---------------------------------------------------------------------------
@@ -1519,30 +1819,44 @@ end)
 -- Independent of Blizzard's RaidWarningFrame so players can position & scale
 -- EZGG alerts anywhere via WoW Edit Mode or /ezgg move.
 ---------------------------------------------------------------------------
-local alertFrame
+local alertFrame, enteredAt, lastChime
 local alertItems = {}
-local alertPreviewing = false
-local ALERT_HOLD, ALERT_FADE = 4.0, 0.8
--- Text and size only need rebuilding when the shown alerts (or the style) change,
--- not on every frame of the fade.
-local alertLayoutDirty = true
+local alertPreviewing, alertLayoutDirty = false, true
+local ALERT_HOLD, ALERT_FADE, ALERT_IN = 4, 0.8, 0.18
+local categories = {
+    quest = { "Quest complete", T.ICON.QUEST_TURN, T.C.ACCENT, 2 },
+    arrival = { "Arrived", T.ICON.ZONE, T.C.GOLD, 1 },
+    progress = { "Quest update", T.ICON.QUEST_LOG, T.C.GOLD, 1 },
+    craft = { "Profession", T.ICON.CRAFT, { 0.42, 0.80, 1 }, 2 },
+    discovery = { "Discovery", T.ICON.SECRETS, { 0.79, 0.63, 1 }, 1 },
+    restock = { "Supplies", T.ICON.BAG, T.C.GOLD, 1 },
+    loot = { "Loot reminder", T.ICON.BAG, T.C.GOLD, 3 },
+    warning = { "Item protection", T.ICON.ALERT, { 1, 0.40, 0.28 }, 4 },
+    general = { "EZGG", T.ICON.LOGO_SM, T.C.ACCENT, 1 },
+}
+local example = { kind = "quest", text = "Proving Grounds  |cffc8aaff+6,350 XP|r" }
+
+local function quietInCombat(kind)
+    return FP.db and FP.db.alertQuietCombat and kind ~= "loot" and kind ~= "warning"
+        and InCombatLockdown and InCombatLockdown()
+end
+
+function FP.AlertSoundAllowed(kind)
+    return FP.db and FP.db.sound ~= false and not quietInCombat(kind)
+end
 
 local function applyAlertStyle()
     if not alertFrame then return end
     alertLayoutDirty = true
-    local aStyle = (FP.db and FP.db.alertStyle) or "banner"
-    local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
-    if aStyle == "minimal" then
-        T.ApplyHUDStyle(alertFrame, "minimal")
-        T.ApplyHUDFont(alertFrame.text, "alert")
+    local style = (FP.db and FP.db.alertStyle) or "banner"
+    local hud = (FP.db and FP.db.hudStyle) or "glass"
+    local card = alertFrame.card
+    T.ApplyHUDStyle(card, style == "minimal" and "minimal" or (hud == "minimal" and "glass" or hud))
+    T.ApplyHUDFont(alertFrame.text, style == "compact" and "alertCompact" or "alert")
+    T.ApplyHUDFont(card.heading, "sub")
+    if style == "minimal" then
         alertFrame.text:SetShadowOffset(2, -2)
         alertFrame.text:SetShadowColor(0, 0, 0, 0.98)
-    elseif aStyle == "compact" then
-        T.ApplyHUDStyle(alertFrame, hudStyle == "minimal" and "glass" or hudStyle)
-        T.ApplyHUDFont(alertFrame.text, "alertCompact")
-    else
-        T.ApplyHUDStyle(alertFrame, hudStyle == "minimal" and "glass" or hudStyle)
-        T.ApplyHUDFont(alertFrame.text, "alert")
     end
 end
 T.ApplyAlertStyle = applyAlertStyle
@@ -1564,90 +1878,149 @@ function FP.ApplyHUDStyles()
     if not ok then geterrorhandler()(err) end
 end
 
-local function alertMetrics()
-    local isComp = (((FP.db and FP.db.alertStyle) or "banner") == "compact")
-    local padX = isComp and 14 or 20
-    local padY = isComp and 8 or 12
-    local minW = isComp and 150 or 180
-    local maxW = isComp and 290 or 350
-    local minH = isComp and 22 or 28
-    return padX, padY, minW, maxW, minH
+-- Keep the saved anchor stationary. Only the non-interactive card moves.
+local function positionCard(y)
+    local card = alertFrame.card
+    if card.offset == y then return end
+    card.offset = y
+    card:ClearAllPoints()
+    card:SetPoint("CENTER", alertFrame, "CENTER", 0, y)
+end
+
+local function layoutAlerts()
+    local f, card = alertFrame, alertFrame.card
+    local style = (FP.db and FP.db.alertStyle) or "banner"
+    local full, compact = style == "banner", style == "compact"
+    local first = alertPreviewing and example or alertItems[1]
+    local cat = categories[first.kind]
+    local tint = cat[3]
+    card.heading:SetShown(full)
+    card.icon:SetShown(full)
+    card.rim:SetShown(full)
+    card.inset:SetShown(full)
+    card.sheen:SetShown(full)
+    card.rule:SetShown(full)
+    if full then
+        card.heading:SetText(cat[1]:upper())
+        card.heading:SetTextColor(tint[1], tint[2], tint[3])
+        card.icon:SetTexture(cat[2])
+        card._fpBg:SetColorTexture(0.035, 0.045, 0.064, FP.db.hudStyle == "solid" and 1 or 0.94)
+    end
+    card._fpAccent:SetColorTexture(tint[1], tint[2], tint[3], 0.95)
+    local lines = {}
+    for i = 1, alertPreviewing and 1 or #alertItems do
+        local item = alertPreviewing and example or alertItems[i]
+        local prefix = ""
+        if not (full and i == 1) and not item.text:find("|T", 1, true) then
+            local meta = categories[item.kind]
+            prefix = T.IconTag(meta[2], compact and 13 or 15) .. " "
+            if item.kind == "arrival" or (item.kind == "quest" and not full) then
+                prefix = prefix .. meta[1] .. " · "
+            end
+        end
+        lines[i] = prefix .. item.text
+    end
+    local text = f.text
+    text:ClearAllPoints()
+    text:SetJustifyH(full and "LEFT" or "CENTER")
+    text:SetWidth(compact and 276 or 310)
+    text:SetText(table.concat(lines, "\n"))
+    local w, h
+    if full then
+        local headingH = math.max(12, card.heading:GetStringHeight())
+        text:SetPoint("TOPLEFT", card, "TOPLEFT", 60, -13 - headingH)
+        w = 384
+        h = math.max(60, headingH + text:GetStringHeight() + 24)
+    else
+        text:SetPoint("CENTER", card, "CENTER")
+        local width = math.min(compact and 276 or 310, math.max(136, text:GetStringWidth()))
+        text:SetWidth(width)
+        w, h = width + 16, math.max(24, text:GetStringHeight() + 10)
+    end
+    f:SetSize(w, h)
+    card:SetSize(w, h)
+    alertLayoutDirty = false
 end
 
 local function updateAlertBanner()
-    if not alertFrame then return end
+    local f = alertFrame
+    if not f then return end
     if alertPreviewing then
-        local padX, padY, minW, maxW, minH = alertMetrics()
-        alertFrame.text:SetWidth(maxW - padX)
-        alertFrame.text:SetText("|cff33f29eEZGG Alert|r\n|cffffd240Pickup: Hyjal Pinecone (3/10)|r")
-        local tw = math.min(alertFrame.text:GetStringWidth() or 220, maxW - padX)
-        local w = math.max(tw + padX, minW)
-        local h = math.max((alertFrame.text:GetStringHeight() or 28) + padY, minH + 6)
-        alertFrame:SetSize(math.min(w, maxW), h)
-        alertFrame:SetAlpha(1)
-        alertFrame:Show()
-        alertLayoutDirty = true
+        if alertLayoutDirty then layoutAlerts() end
+        positionCard(0)
+        f:SetAlpha(1)
+        f:Show()
         return
     end
-    local nowT = GetTime()
-    local alpha, expired = 0, false
-    for _, it in ipairs(alertItems) do
-        local age, hold = nowT - it.at, it.hold
-        if age < hold + ALERT_FADE then
-            local a = age <= hold and 1 or math.max(0, 1 - (age - hold) / ALERT_FADE)
-            if a > alpha then alpha = a end
+    local now, alpha = GetTime(), 0
+    for i = #alertItems, 1, -1 do
+        local item = alertItems[i]
+        local fade = (now - item.at - item.hold) / ALERT_FADE
+        if fade >= 1 or quietInCombat(item.kind) or FP.db.alertStyle == "chat" or FP.db.screenAlert == false then
+            table.remove(alertItems, i)
+            alertLayoutDirty = true
         else
-            expired = true
+            alpha = math.max(alpha, math.min(1, 1 - fade))
         end
-    end
-    if expired then
-        local kept = {}
-        for _, it in ipairs(alertItems) do
-            if nowT - it.at < it.hold + ALERT_FADE then kept[#kept + 1] = it end
-        end
-        alertItems = kept
-        alertLayoutDirty = true
     end
     if #alertItems == 0 then
-        alertFrame:SetScript("OnUpdate", nil)
-        alertFrame:Hide()
-        alertLayoutDirty = true
+        f:SetScript("OnUpdate", nil)
+        f:Hide()
+        enteredAt = nil
         return
     end
-    if alertLayoutDirty then
-        alertLayoutDirty = false
-        local padX, padY, minW, maxW, minH = alertMetrics()
-        local lines = {}
-        for i, it in ipairs(alertItems) do lines[i] = it.text end
-        alertFrame.text:SetWidth(maxW - padX)
-        alertFrame.text:SetText(table.concat(lines, "\n"))
-        local tw = math.min(alertFrame.text:GetStringWidth() or minW, maxW - padX)
-        local w = math.max(tw + padX, minW)
-        local h = math.max((alertFrame.text:GetStringHeight() or 18) + padY, minH)
-        alertFrame:SetSize(math.min(w, maxW), h)
+    if alertLayoutDirty then layoutAlerts() end
+    if enteredAt then
+        local t = math.min(1, math.max(0, (now - enteredAt) / ALERT_IN))
+        positionCard(10 * (1 - t)^3)
+        alpha = alpha * (1 - (1 - t)^2)
+        if t == 1 then enteredAt = nil end
     end
-    alertFrame:SetAlpha(alpha)
-    if not alertFrame:IsShown() then alertFrame:Show() end
+    f:SetAlpha(alpha)
+    if not f:IsShown() then f:Show() end
 end
 
 local function ensureAlertBanner()
     if alertFrame then return alertFrame end
     if not (CreateFrame and UIParent) then return nil end
     local f = CreateFrame("Frame", "EZGGAlertBanner", UIParent)
-    f:SetSize(280, 32)
+    f:SetSize(384, 60)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(false)
-    T.Backdrop(f, { 0.05, 0.06, 0.09, 0.84 }, T.C.BORDER_MED, T.C.ACCENT)
-
-    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.text:SetPoint("CENTER", 0, 0)
-    f.text:SetJustifyH("CENTER")
-    f.text:SetWidth(330)
+    local card = CreateFrame("Frame", nil, f)
+    f.card = card
+    card:EnableMouse(false)
+    T.Backdrop(card, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
+    card.sheen = card:CreateTexture(nil, "BORDER")
+    card.sheen:SetAllPoints()
+    card.sheen:SetTexture(T.MEDIA.HEADER_SHEEN)
+    card.sheen:SetAlpha(0.55)
+    card.rim = card:CreateTexture(nil, "ARTWORK")
+    card.rim:SetSize(34, 34)
+    card.rim:SetPoint("TOPLEFT", 12, -13)
+    card.rim:SetColorTexture(0.86, 0.66, 0.32, 0.95)
+    card.inset = card:CreateTexture(nil, "ARTWORK", nil, 1)
+    card.inset:SetSize(32, 32)
+    card.inset:SetPoint("CENTER", card.rim, "CENTER")
+    card.inset:SetColorTexture(0.06, 0.075, 0.10, 1)
+    card.icon = card:CreateTexture(nil, "OVERLAY")
+    card.icon:SetSize(32, 32)
+    card.icon:SetPoint("CENTER", card.rim, "CENTER")
+    card.rule = card:CreateTexture(nil, "ARTWORK")
+    card.rule:SetPoint("TOPLEFT", 52, -10)
+    card.rule:SetPoint("BOTTOMLEFT", 52, 10)
+    card.rule:SetWidth(1)
+    card.rule:SetColorTexture(1, 0.86, 0.57, 0.22)
+    card.heading = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    card.heading:SetPoint("TOPLEFT", 60, -9)
+    card.heading:SetWidth(310)
+    card.heading:SetJustifyH("LEFT")
+    card.heading:SetWordWrap(false)
+    f.text = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.text:SetWordWrap(true)
-    f.text:SetTextColor(1, 0.88, 0.30)
-
+    f.text:SetTextColor(0.98, 0.95, 0.87)
     L.ApplyHUD("alerts", f)
     f:Hide()
     alertFrame = f
@@ -1669,15 +2042,17 @@ L.RegisterHUD({
         updateAlertBanner()
     end,
     endPreview = function()
-        alertPreviewing = false
+        alertPreviewing, alertLayoutDirty = false, true
         updateAlertBanner()
     end,
 })
 
--- hold: seconds the line stays fully visible before it fades (default ALERT_HOLD).
-function FP.ScreenAlert(msg, hold)
-    if not msg or msg == "" then return end
-    if FP.db and FP.db.alertStyle == "chat" then return end
+-- Highest priority first, newest first on ties. A repeated event never
+-- restarts the entrance animation or extends the original hold.
+function FP.ScreenAlert(msg, hold, kind)
+    if not msg or msg == "" or not FP.db then return end
+    if FP.db.alertStyle == "chat" or FP.db.screenAlert == false or quietInCombat(kind) then return end
+    kind = categories[kind] and kind or "general"
     local f = ensureAlertBanner()
     if not f then
         if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
@@ -1685,13 +2060,69 @@ function FP.ScreenAlert(msg, hold)
         end
         return
     end
-    applyAlertStyle()
-    alertItems[#alertItems + 1] = { text = msg, at = GetTime(), hold = tonumber(hold) or ALERT_HOLD }
-    while #alertItems > 3 do table.remove(alertItems, 1) end
+    local now = GetTime()
+    for i = #alertItems, 1, -1 do
+        local item = alertItems[i]
+        if now - item.at >= item.hold + ALERT_FADE then
+            table.remove(alertItems, i)
+            alertLayoutDirty = true
+        elseif item.text == msg and item.kind == kind then
+            return
+        end
+    end
+    local index = 1
+    while alertItems[index] and categories[alertItems[index].kind][4] > categories[kind][4] do
+        index = index + 1
+    end
+    if index > 3 then return end
+    if #alertItems == 0 then
+        enteredAt = now
+        applyAlertStyle()
+    end
+    table.insert(alertItems, index, { text = msg, at = now, kind = kind,
+        hold = tonumber(hold) or tonumber(FP.db.alertDuration) or ALERT_HOLD })
+    alertItems[4] = nil
     alertLayoutDirty = true
     f:SetScript("OnUpdate", updateAlertBanner)
     updateAlertBanner()
+    if (kind == "quest" or kind == "craft") and FP.db.alertChime and FP.AlertSoundAllowed(kind)
+        and (not lastChime or now - lastChime >= 1) and PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then
+        lastChime = now
+        pcall(PlaySound, SOUNDKIT.MAP_PING, "Master")
+    end
+    return true
 end
+
+function T.TestAlert()
+    if FP.db.alertStyle == "chat" or FP.db.screenAlert == false then
+        FP:Print("On-screen alerts are disabled.")
+    elseif quietInCombat("quest") then
+        FP:Print("Routine alerts are muted during combat.")
+    else
+        FP.ScreenAlert(example.text, nil, example.kind)
+    end
+end
+
+FP:On("QUEST_TURNED_IN", function(_, id, xp)
+    if not FP.db or FP.db.alertQuests == false or type(id) ~= "number" then return end
+    if issecretvalue and issecretvalue(id) then return end
+    local title
+    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        local ok, name = pcall(C_QuestLog.GetTitleForQuestID, id)
+        if ok and type(name) == "string" and not (issecretvalue and issecretvalue(name)) and name ~= "" then title = name end
+    end
+    local quests = _G.LibQuestieDB and _G.LibQuestieDB.Quest
+    if not title and quests and quests.name then
+        local ok, name = pcall(quests.name, id)
+        if ok and type(name) == "string" and name ~= "" then title = name end
+    end
+    local msg = title or ("Quest #" .. id)
+    if type(xp) == "number" and not (issecretvalue and issecretvalue(xp)) and xp > 0 then
+        msg = msg .. "  |cffc8aaff+" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or xp) .. " XP|r"
+    end
+    if FP.db.alertStyle == "chat" then FP:Print("Quest complete: " .. msg)
+    else FP.ScreenAlert(msg, nil, "quest") end
+end)
 
 ---------------------------------------------------------------------------
 -- Unified Hub Navigation Bar (seamlessly links all main EZGG
@@ -1701,8 +2132,10 @@ local hubWindows = {}
 T._hubWindows = hubWindows
 local hubSwitching = false
 
+T.HUB_W, T.HUB_H = 926, 586
 local HUB_TABS = {
     { key = "dungeons", label = "Dungeons",      icon = T.ICON.DUNGEON,  tip = "Lv 42-60 dungeon quest checklists, prereq chains, 23 Dungeon Sets, and Raid Attunements.", open = function() if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end end },
+    { key = "raids", label = "Raids", icon = T.ICON.READY, tip = "Raid readiness, equipment and supplies for your class.", open = function() FP.Raid.Show() end },
     { key = "attune",   label = "Attunements",   icon = T.ICON.ATTUNE,   tip = "Step-by-step Onyxia's Lair, Tier 0.5, MC & BWL attunement chains.", open = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() end end },
     { key = "secrets",  label = "Secrets",       icon = T.ICON.SECRETS,  tip = "Step-by-step WoW: Forever secrets, hidden pets (Excitable Slime, Gustjumper, Ta'shkal), and toys — pinnable to your Tracker.", open = function() if FP.Secrets and FP.Secrets.Show then FP.Secrets.Show() end end },
     { key = "craft",    label = "Crafting",      icon = T.ICON.CRAFT,    tip = "Skill-up planner, known recipes with live stat/buff tags, craft queue, Writs, and Favor.", open = function() if FP.CraftUI and FP.CraftUI.Show then FP.CraftUI.Show() end end },
@@ -1751,6 +2184,8 @@ end
 function T.AttachHub(win, activeKey)
     if not (win and activeKey) then return end
     hubWindows[activeKey] = win
+    win:SetSize(T.HUB_W,T.HUB_H)
+    if win.SetScale then win:SetScale(T.HubScale()) end
     if win._fpHubBar then return win._fpHubBar end
 
     -- Dock a sleek 28px navigation bar seamlessly along the top edge of the window.

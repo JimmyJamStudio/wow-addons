@@ -40,7 +40,8 @@ _G.C_Map = {
         return nil
     end,
     GetMapInfo = function(m)
-        local names = { [2482] = "Mount Hyjal", [1443] = "Desolace", [1428] = "Burning Steppes" }
+        local names = { [2482] = "Mount Hyjal", [1443] = "Desolace", [1428] = "Burning Steppes",
+            [91] = "Alterac Valley", [1459] = "Alterac Valley" }
         return { name = names[m] or ("Map " .. tostring(m)) }
     end,
     CanSetUserWaypointOnMap = function() return true end,
@@ -74,10 +75,10 @@ local function makeObj(kind, name)
     function o:Hide() self._shown = false end
     function o:SetShown(v) self._shown = v and true or false end
     function o:IsShown() return self._shown end
-    function o:SetAlpha() end
+    function o:SetAlpha(a) self.alpha = a end
     function o:SetColorTexture() end
     function o:SetTexture() end
-    function o:SetTexCoord() end
+    function o:SetTexCoord(...) self.uv = { ... } end
     function o:SetVertexColor(r, g, b, a) self._vc = { r, g, b, a or 1 } end
     function o:SetRotation(rad) self._rot = rad end
     function o:SetText(t) self._text = tostring(t or "") end
@@ -109,12 +110,37 @@ local hud = _G.EZGGWaypointArrow
 fails(hud and hud:IsShown(), "Waypoint HUD arrow shown")
 fails(hud.arrow._frameIdx == 0, "Facing North -> North arrow selects 3D frame 0 (straight ahead), got " .. tostring(hud.arrow._frameIdx))
 fails(hud.arrow._vc[2] > 0.90, "Dead-on heading tints arrow bright emerald")
+fails(hud.arrow.glow.alpha > 0, "Glow when aligned")
 fails(#userPins == 1 and userPins[1].map == 2482, "Syncs native Blizzard World Map user waypoint pin")
 
--- 2. Target due West (40, 50): player faces North (0) -> target is to LEFT (+PI/2 -> 3D frame 16!)
+-- Verify both layers through the wraparound, including negative bearings.
+for i = 0, 127 do
+    facing = (128 - i) * math.pi / 64
+    W.Tick()
+    local rim, gem = hud.arrow.rim.uv, hud.arrow.uv
+    local u, v = i % 16 / 16, math.floor(i / 16) / 16
+    fails(hud.arrow._frameIdx == i and rim[1] == u and rim[2] == u + 1/16
+        and rim[3] == v and rim[4] == v + 1/16 and gem[1] == u and gem[2] == rim[2]
+        and gem[3] == v + 0.5 and gem[4] == rim[4] + 0.5, "Atlas heading " .. i)
+end
+facing = 1.649
+W.Tick()
+local green = hud.arrow._vc[2]
+facing = 1.651
+W.Tick()
+fails(math.abs(green - hud.arrow._vc[2]) < 0.01, "Smooth gold to coral transition")
+facing = nil
+W.Tick()
+fails(hud.arrow._frameIdx == 0 and hud.arrow.rim._vc[4] < 1, "No stale bearing without facing")
+facing = 0
+W.Tick()
+fails(hud.arrow.rim._vc[4] == 1, "Metal restored when facing returns")
+
+-- 2. Target due West (40, 50): player faces North (0) -> target is to LEFT (+PI/2 -> 3D frame 32!)
 W.Add(2482, 40, 50, { title = "West Spot" })
 W.Tick()
-fails(hud.arrow._frameIdx == 16, "West target from North selects 3D frame 16 (left), got " .. tostring(hud.arrow._frameIdx))
+fails(hud.arrow.glow.alpha == 0, "No glow on a side bearing")
+fails(hud.arrow._frameIdx == 32, "West target from North selects 3D frame 32 (left), got " .. tostring(hud.arrow._frameIdx))
 
 -- Turn player to face West (+PI/2) -> arrow snaps straight ahead (3D frame 0)!
 facing = math.pi / 2
@@ -134,7 +160,31 @@ py = 0.455
 W.Tick()
 fails(W.Count() == 1, "Arriving within 12 yd auto-clears closest waypoint")
 fails(W.Active().title == "Far North (300yd)", "Automatically advances to next queued waypoint!")
+fails(hud.pulse:IsShown(), "Arrival starts a pulse")
+hud.pulse._scripts.OnUpdate(hud.pulse, 0.2)
+fails(hud.pulse._w > 42 and hud.pulse.alpha < 1, "Ring expands and fades")
+hud.pulse._scripts.OnUpdate(hud.pulse, 0.3)
+fails(not hud.pulse:IsShown(), "Pulse stops updating")
 fails(soundCount == 1, "Plays crisp arrival chime")
+
+py = 0.20
+local originalAlert, arrivalText = FP.ScreenAlert
+FP.db.alertArrivals = true
+FP.ScreenAlert = function(text, hold, kind) if kind == "arrival" then arrivalText = text end end
+W.Tick()
+fails(arrivalText == "Far North (300yd)", "Opt-in arrival alert uses the cleared waypoint")
+FP.db.alertArrivals, FP.ScreenAlert = nil, originalAlert
+fails(not hud:IsShown() and hud.pulse:IsShown(), "Final pulse survives the hidden HUD")
+hud.pulse._scripts.OnUpdate(hud.pulse, 0.5)
+FP.db.waypoint.effects = false
+py = 0.50
+W.Add(2482, 50, 40)
+fails(hud.arrow.glow.alpha == 0, "Effects off suppresses glow")
+py = 0.40
+W.Tick()
+fails(not hud.pulse:IsShown(), "Effects off suppresses pulse")
+FP.db.waypoint.effects = true
+py = 0.50
 
 -- 4. Different continent (Burning Steppes on Eastern Kingdoms) shows zone name cleanly without error
 W.Add(1428, 65.1, 23.9, { title = "Kibler" })
@@ -149,6 +199,61 @@ W.Command("Desolace 29.1 62.6 Maraudon")
 fails(W.Count() == 2, "/way <zone> <x> <y> <label> resolves zone name and adds waypoint")
 W.Command("clear")
 fails(W.Count() == 0 and not hud:IsShown(), "/way clear hides arrow and clears queue")
+
+-- Battleground-style missing map coordinates. Only trust matching world yards.
+local originalPos = C_Map.GetPlayerMapPosition
+C_Map.GetPlayerMapPosition = function() return nil end
+UnitPosition = function() return 1000, 1000, 0, 1 end
+W.Command("50 40")
+fails(hud.dist._text:find("100 yd") and hud.arrow._frameIdx == 0, "World position fallback")
+fails(not printed[#printed]:find("Mount Hyjal.*Mount Hyjal"), "No duplicate chat location")
+UnitPosition = function() return 1100, 1000, 0, 2 end
+W.Tick()
+fails(W.Count() == 1 and hud.dist._text:find("other map"), "No arrival across instances")
+UnitPosition = function() return 0, 0, 0, 1 end
+W.Tick()
+fails(hud.dist._text:find("position hidden") and not hud.dist._text:find("Hyjal"), "One coordinate line")
+UnitPosition = function() error("restricted") end
+W.Tick()
+fails(W.Count() == 1, "Restricted position keeps waypoint")
+UnitPosition, C_Map.GetPlayerMapPosition = nil, originalPos
+W.ClearAll(true)
+
+-- 5b. The same battleground under two map IDs: a quest's Alterac Valley (91) while
+-- the game puts the player on 1459. Neither has world yards; the names match.
+playerMap, px, py, facing = 1459, 0.50, 0.50, 0
+W.Add(91, 50, 40, { title = "Proving Grounds: Frostwolf Banner" })
+W.Tick()
+fails(not hud.dist._text:find("other map") and hud.arrow._frameIdx == 0 and hud.arrow.rim._vc[4] == 1,
+    "Same-named map still points, got " .. hud.dist._text)
+local dAV, _, sameAV = W.ComputeVector(W.Active())
+fails(sameAV and dAV and dAV > 0, "Same-named map gives a distance")
+playerMap = 1443 -- Desolace: really a different map
+W.Tick()
+fails(hud.dist._text:find("other map") and hud.dist._text:find("Alterac Valley"), "Different map says so")
+local before = #printed
+W.Command("debug")
+fails(#printed == before + 4 and printed[#printed]:find("different maps"), "/way debug explains")
+-- 5c. Battleground with every position source hidden: the arrow steps aside, keeps
+-- the waypoint, notes it once, and comes back after leaving.
+local originalPos2 = C_Map.GetPlayerMapPosition
+C_Map.GetPlayerMapPosition = function() return nil end
+_G.IsInInstance = function() return true, "pvp" end
+playerMap = 91
+local notes = #printed
+W.Tick()
+fails(not hud:IsShown() and W.Count() == 1, "Arrow hides in a battleground without a position")
+fails(#printed == notes + 1 and printed[#printed]:find("paused"), "One pause note")
+W.RefreshHUD()
+fails(not hud:IsShown() and #printed == notes + 1, "Still hidden, no repeat note")
+C_Map.GetPlayerMapPosition = originalPos2
+_G.IsInInstance = function() return false end
+playerMap = 1443
+W.RefreshHUD()
+fails(hud:IsShown(), "Arrow returns after leaving")
+_G.IsInInstance = nil
+playerMap = 2482
+W.ClearAll(true)
 
 -- 6. Coordinate scale is decided once per PAIR (if either value > 1 both are 0..100)
 local nx, ny = W.NormCoords(0.8, 45.0)

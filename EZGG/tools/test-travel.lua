@@ -189,6 +189,15 @@ bagSlots[0] = bankedBag
 fire("PLAYER_REGEN_ENABLED")
 fails(FP.db.travel.wearing == false and equipped[10] == LINK[20002], "quiet retry restores once the gear is back in the bags")
 
+Travel.EquipTravel(false)
+local allGear = bagSlots[0]
+bagSlots[0] = { allGear[1] }
+fire("PLAYER_REGEN_ENABLED")
+fails(FP.db.travel.wearing and next(FP.db.travel.savedNormal), "Partial restore keeps missing slots pending")
+allGear[1], bagSlots[0] = bagSlots[0][1], allGear
+fire("PLAYER_REGEN_ENABLED")
+fails(not FP.db.travel.wearing and not next(FP.db.travel.savedNormal), "Retry clears remaining slots")
+
 -- 7. Already wearing Travel Gear with NO saved normal gear does NOT falsely flip db.wearing = true
 FP.db.travel.savedNormal = {}
 FP.db.travel.normalSlots = {}

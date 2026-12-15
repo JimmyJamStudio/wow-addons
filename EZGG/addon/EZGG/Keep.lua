@@ -923,7 +923,7 @@ function K.CheckDelete(which, itemID, itemLink)
         if which and StaticPopup_Hide then pcall(StaticPopup_Hide, which) end
         FP:Print(string.format("|cffff4d4dDELETE BLOCKED:|r %s is locked (%s). Unlock via /ezgg unlock or Gear & Travel first.", name, lockReason))
         if FP.ScreenAlert then
-            FP.ScreenAlert("|cffff4d4dDELETE BLOCKED:|r " .. name .. " (" .. lockReason .. ")")
+            FP.ScreenAlert("|cffff4d4dDELETE BLOCKED:|r " .. name .. " (" .. lockReason .. ")", nil, "warning")
         end
         if FP.db and FP.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then
             PlaySound(SOUNDKIT.RAID_WARNING)
@@ -936,7 +936,7 @@ function K.CheckDelete(which, itemID, itemLink)
         for _, r in ipairs(reasons) do why[#why + 1] = r.text end
         FP:Print(string.format("|cffff9f43Careful!|r You're about to delete %s (%s).", name, table.concat(why, "; ")))
         if FP.ScreenAlert then
-            FP.ScreenAlert("|cffff9f43Careful deleting:|r " .. name)
+            FP.ScreenAlert("|cffff9f43Careful deleting:|r " .. name, nil, "warning")
         end
     end
     return false

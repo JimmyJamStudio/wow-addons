@@ -120,12 +120,13 @@ function R.Alert(kind, chatText, screenText, loud)
     FP:Print(chatText)
     if FP.db.screenAlert and screenText then
         if FP.ScreenAlert then
-            FP.ScreenAlert(screenText)
+            FP.ScreenAlert(screenText, nil, "restock")
         elseif RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
             RaidNotice_AddMessage(RaidWarningFrame, screenText, ChatTypeInfo["RAID_WARNING"])
         end
     end
-    if loud and FP.db.sound and SOUNDKIT and SOUNDKIT.RAID_WARNING then
+    if loud and FP.db.sound and SOUNDKIT and SOUNDKIT.RAID_WARNING
+        and (not FP.AlertSoundAllowed or FP.AlertSoundAllowed("restock")) then
         PlaySound(SOUNDKIT.RAID_WARNING)
     end
 end

@@ -684,8 +684,24 @@ end
 local zoneManual = {}       -- session overrides when autoCollapseZones is on: secKey -> true (collapsed) | false (expanded)
 local lastPlayerZone = nil
 
+-- Temporary layout state never writes to the player's normal collapse map.
+local focus, worldScroll
+local focusLabels = {
+    pvp = "Battleground", arena = "Arena", party = "Dungeon", raid = "Raid",
+    scenario = "Scenario", world = "Questing", rest = "Resting",
+}
+local function trackerOption(key, default)
+    local settings = FP.db.tracker or {}
+    if settings[key] == nil then return default end
+    return settings[key]
+end
+
 local function isSectionCollapsed(secKey, isZone, isCurZone)
     if not secKey then return false end
+    if focus then
+        if focus.manual[secKey] ~= nil then return focus.manual[secKey] end
+        if focus.primary[secKey] then return false end
+    end
     if isZone and autoCollapseZonesEnabled() then
         if zoneManual[secKey] ~= nil then return zoneManual[secKey] == true end
         return not isCurZone
@@ -696,7 +712,9 @@ end
 
 local function toggleSectionCollapsed(secKey, isZone, isCurZone)
     if not secKey then return end
-    if isZone and autoCollapseZonesEnabled() then
+    if focus then
+        focus.manual[secKey] = not isSectionCollapsed(secKey, isZone, isCurZone)
+    elseif isZone and autoCollapseZonesEnabled() then
         zoneManual[secKey] = not isSectionCollapsed(secKey, true, isCurZone)
     else
         FP.db.tracker = FP.db.tracker or {}
@@ -714,7 +732,12 @@ end
 local function setAllSectionsCollapsed(collapse)
     FP.db.tracker = FP.db.tracker or {}
     FP.db.tracker.collapsedSections = FP.db.tracker.collapsedSections or {}
-    if collapse then
+    if focus then
+        focus.expandAll, focus.open = not collapse, {}
+        for _, info in ipairs(tracker._collapsibleInfo or {}) do
+            focus.manual[info.key] = collapse
+        end
+    elseif collapse then
         for _, info in ipairs((tracker and tracker._collapsibleInfo) or {}) do
             if info.isZone and autoCollapseZonesEnabled() then
                 zoneManual[info.key] = true
@@ -829,9 +852,26 @@ local function showTrackerOptions(anchor, opts)
         { text = collapsed and "|cff33f29eExpand tracker|r" or "Collapse to 1 row",
           value = toggleTrackerCollapsed },
     }
+    local function viewToggle(key, label, tip, default)
+        local enabled = trackerOption(key, default)
+        entries[#entries + 1] = {
+            text = dot(enabled) .. label, tip = tip, keepOpen = true,
+            value = function()
+                FP.db.tracker = FP.db.tracker or {}
+                FP.db.tracker[key] = not enabled
+                G.Update()
+                reopen()
+            end,
+        }
+    end
+    viewToggle("forgedTracker", "Obsidian tracker", "Ivory headings, gold details and quieter section dividers. Minimal mode stays transparent.", true)
+    viewToggle("instanceFocus", "Focus in instances", "Show local quests first in battlegrounds, arenas, dungeons and raids. Click a group to reveal other goals.", true)
+    viewToggle("worldFocus", "Focus while questing", "Put current zone quests first and fold distant goals outdoors.", false)
+    viewToggle("restFocus", "Focus while resting", "Prioritize professions in cities and inns.", false)
     local secInfo = tracker and tracker._collapsibleInfo
-    if secInfo and #secInfo > 0 then
+    if secInfo and (#secInfo > 0 or (focus and focus.hasGroups)) then
         local anyCollapsed = false
+        if focus and focus.hasClosedGroup then anyCollapsed = true end
         for _, info in ipairs(secInfo) do
             if isSectionCollapsed(info.key, info.isZone, info.isCurZone) then anyCollapsed = true; break end
         end
@@ -1444,9 +1484,19 @@ local function trackerRow(i)
     r.secAccent:SetColorTexture(0.20, 0.95, 0.62, 0.90)
     r.secAccent:Hide()
 
+    -- Fade the current zone and turn-ins into the background. Reuse the
+    -- same band when scrolling a row between sections.
+    if T and T.MEDIA and T.MEDIA.ROW_ACTIVE then
+        r.focusBand = r.hit:CreateTexture(nil, "BORDER")
+        r.focusBand:SetAllPoints()
+        r.focusBand:SetTexture(T.MEDIA.ROW_ACTIVE)
+        r.focusBand:Hide()
+    end
+
     -- Crisp native WoW chevron collapse indicator on collapsible section headers.
     if T and T.Chevron then
-        r.secChevron = T.Chevron(r.hit, 11)
+        r.secChevron = T.Chevron(r.hit, 12)
+        r.secChevron.bright = true
         r.secChevron:SetPoint("LEFT", 4, 0)
         r.secChevron:Hide()
     end
@@ -1734,12 +1784,18 @@ layoutTracker = function()
     local hudStyle = (FP.db and FP.db.hudStyle) or "glass"
     local isMinimal = hudStyle == "minimal"
     local isSolid = hudStyle == "solid"
+    local obsidian = not isMinimal and trackerOption("forgedTracker", true)
     if FP.Theme and FP.Theme.ApplyHUDStyle then
         FP.Theme.ApplyHUDStyle(tracker, hudStyle)
     end
+    if obsidian and tracker._fpBg then
+        tracker._fpBg:SetColorTexture(0.035, 0.045, 0.061, isSolid and 0.97 or 0.78)
+    end
     if tracker.hdrBg then
         local isWow = isWarcraftSkin()
-        if isMinimal then
+        if obsidian then
+            tracker.hdrBg:SetColorTexture(0.065, 0.092, 0.108, 0.94)
+        elseif isMinimal then
             tracker.hdrBg:SetColorTexture(0.04, 0.05, 0.08, collapsed and 0.45 or 0.0)
         elseif isSolid then
             if isWow then tracker.hdrBg:SetColorTexture(0.14, 0.11, 0.07, 0.96)
@@ -1750,7 +1806,11 @@ layoutTracker = function()
         end
     end
     if tracker.minV then tracker.minV:SetShown(collapsed) end
-    if tracker.hdrDiv then tracker.hdrDiv:SetShown((not collapsed) and (not isMinimal)) end
+    if tracker.hdrDiv then
+        if obsidian then tracker.hdrDiv:SetColorTexture(0.97, 0.77, 0.39, 0.42)
+        else tracker.hdrDiv:SetColorTexture(1, 1, 1, 0.08) end
+        tracker.hdrDiv:SetShown(not collapsed and not isMinimal)
+    end
     if tracker.hdrTitle then
         if FP.Theme and FP.Theme.ApplyHUDFont then
             FP.Theme.ApplyHUDFont(tracker.hdrTitle, "header")
@@ -1764,7 +1824,11 @@ layoutTracker = function()
             local summary = (out[1] and out[1].text) or (acHex .. "EZGG|r |cff8a909eTracker|r")
             tracker.hdrTitle:SetText(summary .. "  " .. qTag)
         else
-            tracker.hdrTitle:SetText(acHex .. "EZGG|r |cff8a909eTracker|r  " .. qTag)
+            local title = obsidian and "|cfff3e5c8Tracker|r" or "|cff8a909eTracker|r"
+            if focus then
+                title = "|cfff3e5c8" .. focusLabels[focus.mode] .. "|r"
+            end
+            tracker.hdrTitle:SetText(acHex .. "EZGG|r " .. title .. "  " .. qTag)
         end
     end
 
@@ -1832,6 +1896,9 @@ layoutTracker = function()
         frameW = math.min(math.max(naturalW + pad, TRACKER_MIN_W), TRACKER_AUTO_MAX_W)
     end
 
+    if focus and frameW < 275 and tracker.hdrTitle then
+        tracker.hdrTitle:SetText(accentHex() .. "EZGG|r  " .. questCountTag())
+    end
     local contentW = math.max(frameW - 18, 120)
     tracker.content:SetWidth(contentW)
     -- Keep a uniform right edge across every row so wrapped lines align cleanly.
@@ -1841,7 +1908,7 @@ layoutTracker = function()
     for i, line in ipairs(out) do
         local r = trackerRow(i)
         local isSec = line.section and true or false
-        if isSec and i > 1 then y = y - 4 end
+        if isSec and i > 1 then y = y - (obsidian and 2 or 4) end
 
         local indent = line.indent or 0
         local txt = line.text or ""
@@ -1853,6 +1920,24 @@ layoutTracker = function()
         local rightPad = isSec and (20 + (line.craft and 62 or 0) + (line.useItem and 26 or 0)) or (baseRightPad + (line.craft and 62 or 0))
         local textW = math.max(contentW - leftX - rightPad, 80)
         local topPad = isSec and 4 or 1
+        if line.focusCount then
+            textW = math.max(80, contentW - leftX - 54)
+            if not r.count then
+                r.count = r.hit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r.count:SetPoint("RIGHT", r.hit, "RIGHT", -9, 0)
+                r.count:SetJustifyH("RIGHT")
+            end
+            if FP.Theme and FP.Theme.ApplyHUDFont then FP.Theme.ApplyHUDFont(r.count, "sub") end
+            r.count:SetText("|cffdcb879" .. line.focusCount .. "|r")
+            r.count:Show()
+        elseif r.count then
+            r.count:Hide()
+        end
+        local primary = isSec and (line.focusPrimary or line.secIsCurZone)
+        if obsidian and isSec and not primary then
+            -- Desaturate headings only. Keep counts and objective states intact.
+            txt = txt:gsub(accentHex(), "|cffece5d6", 1)
+        end
 
         if FP.Theme and FP.Theme.ApplyHUDFont then
             FP.Theme.ApplyHUDFont(r.text, isSec and "section" or "row")
@@ -1862,6 +1947,15 @@ layoutTracker = function()
         end
         r.text:ClearAllPoints()
         r.text:SetPoint("TOPLEFT", r.hit, "TOPLEFT", leftX, -topPad)
+        if line.compactTitle then
+            -- Drop the optional hub and "here" tag before wrapping a long zone.
+            r.text:SetWidth(0)
+            r.text:SetText(txt)
+            if r.text:GetStringWidth() > textW then
+                txt = line.compactTitle
+                if obsidian and not primary then txt = txt:gsub(accentHex(), "|cffece5d6", 1) end
+            end
+        end
         r.text:SetWidth(textW)
         r.text:SetText(txt)
         r.text:Show()
@@ -1907,7 +2001,10 @@ layoutTracker = function()
         -- Section header band, collapse indicator & progress bar
         if r.secBg then
             if isSec then
-                if isMinimal then
+                if obsidian then
+                    if primary then r.secBg:SetColorTexture(0.04, 0.19, 0.16, 0.72)
+                    else r.secBg:SetColorTexture(0.18, 0.22, 0.27, line.focusGroup and 0.16 or 0.28) end
+                elseif isMinimal then
                     r.secBg:SetColorTexture(0.04, 0.06, 0.09, 0.24)
                 elseif isSolid then
                     r.secBg:SetColorTexture(0.11, 0.16, 0.22, 0.94)
@@ -1919,11 +2016,23 @@ layoutTracker = function()
                 r.secBg:Hide()
             end
         end
-        if r.secTop then r.secTop:SetShown(isSec and not isMinimal) end
+        if r.focusBand then
+            local turnIn = not isSec and line.questID and line.rail == "done"
+            r.focusBand:SetAlpha(primary and 0.64 or 0.32)
+            r.focusBand:SetShown(not isMinimal and (primary or turnIn) or false)
+        end
+        if r.secTop then
+            if primary then
+                r.secTop:SetColorTexture(1, 0.82, 0.42, 0.65)
+            else
+                r.secTop:SetColorTexture(1, 1, 1, 0.08)
+            end
+            r.secTop:SetShown(isSec and not isMinimal)
+        end
         local ac = accentRGB()
         if r.secAccent then
             r.secAccent:SetColorTexture(ac[1], ac[2], ac[3], 0.92)
-            r.secAccent:SetShown(isSec)
+            r.secAccent:SetShown(isSec and (not obsidian or primary) or false)
         end
         if r.secChevron then
             if isSec and line.secCollapsible then
@@ -1934,12 +2043,19 @@ layoutTracker = function()
             end
         end
         if r.progBg and r.progFill then
+            local thickness = obsidian and not primary and 1 or 2
+            r.progBg:SetHeight(thickness)
+            r.progFill:SetHeight(thickness)
             if isSec and line.progMax and line.progMax > 0 then
                 local frac = math.max(0, math.min(1, (line.progCur or 0) / line.progMax))
                 local barW = math.max(contentW - 2, 1)
                 r.progBg:Show()
                 if frac > 0 then
-                    r.progFill:SetColorTexture(ac[1], ac[2], ac[3], 0.90)
+                    if frac == 1 and not isMinimal then
+                        r.progFill:SetColorTexture(1, 0.82, 0.42, 0.95)
+                    else
+                        r.progFill:SetColorTexture(ac[1], ac[2], ac[3], 0.90)
+                    end
                     r.progFill:SetWidth(math.max(2, math.floor(barW * frac + 0.5)))
                     r.progFill:Show()
                 else
@@ -2018,9 +2134,17 @@ layoutTracker = function()
         else
             frameH = math.min(math.max(contentH + TRACKER_HEADER_H + 16, TRACKER_MIN_H), TRACKER_AUTO_MAX_H)
         end
+        if focus then
+            -- Keep the saved height as a ceiling, without leaving an empty panel.
+            frameH = math.min(frameH, math.max(TRACKER_MIN_H, contentH + TRACKER_HEADER_H + 16))
+        end
         tracker:SetSize(frameW, frameH)
     end
 
+    if tracker._restoreScroll then
+        tracker.scroll:SetVerticalScroll(tracker._restoreScroll)
+        tracker._restoreScroll = nil
+    end
     tracker._layingOut = false
     updateScrollbar()
     syncItemButtons()
@@ -2431,10 +2555,10 @@ openQuestInLog = function(logIdx, qid)
             local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
             if ok and m and m ~= 0 then uiMapId = m end
         end
-        if uiMapId then
-            pcall(C_Map.OpenWorldMap, uiMapId)
-            return
-        end
+        -- Always go through C_Map.OpenWorldMap, even with no map: the Lua fallbacks below
+        -- (ShowUIPanel, ToggleQuestLog) run as addon code and taint the game's window manager.
+        pcall(C_Map.OpenWorldMap, uiMapId)
+        return
     end
     if QuestLog_OpenToQuest and logIdx then
         pcall(QuestLog_OpenToQuest, logIdx)
@@ -2560,7 +2684,37 @@ local function showQuestContextMenu(q, nav, anchor)
     FP.UI.PickList(anchor or tracker, entries, function(fn) fn() end)
 end
 
-local function buildZoneQuestRows(showQItems)
+-- For Great Honor (first and repeatable) is filed under Orgrimmar.
+-- Forever includes Darkspear Islands even when older objective data omits it.
+local honorMarks = {
+    ["alterac valley"] = 20560, ["arathi basin"] = 20559,
+    ["warsong gulch"] = 20558, ["darkspear islands"] = 274895,
+}
+
+local function neededHonorMark(zone, objectives)
+    local itemID = honorMarks[zone]
+    if not itemID then return nil end
+    for _, obj in ipairs(objectives) do
+        local text = obj.text or ""
+        if obj.objectID == itemID or text:lower():find(zone, 1, true) then
+            if obj.finished then return nil end
+            local cur, req = text:match("(%d+)%s*/%s*(%d+)")
+            local have = tonumber(obj.numFulfilled) or tonumber(cur)
+            local need = tonumber(obj.numRequired) or tonumber(req) or 3
+            if have and need > 0 and have >= need then return nil end
+            if text ~= "" then return obj end
+            if have then return { text = focus.place .. " Mark of Honor: " .. have .. "/" .. need } end
+            break
+        end
+    end
+    -- Only infer progress if the client can actually count this mark in bags.
+    local have = safeCall((C_Item and C_Item.GetItemCount) or GetItemCount, itemID, false)
+    if type(have) == "number" and have < 3 then
+        return { text = focus.place .. " Mark of Honor: " .. have .. "/3" }
+    end
+end
+
+local function buildZoneQuestRows(showQItems, localDungeonQuests)
     local rows = {}
     if not zoneQuestsEnabled() then return rows end
     local QL = C_QuestLog
@@ -2624,7 +2778,7 @@ local function buildZoneQuestRows(showQItems)
                     seenQuests = seenQuests + 1
                     local qid = info.questID
                     local inSection = dgMain[qid] or attMain[qid]
-                    if (alsoInZones or not inSection) and not hiddenQ[qid] then
+                    if (alsoInZones or not inSection) and not hiddenQ[qid] and not (localDungeonQuests and localDungeonQuests[qid]) then
                     local isComplete = safeCall(QL.IsComplete, qid) and true or false
                     local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
                     local objs = safeCall(QL.GetQuestObjectives, qid)
@@ -2660,14 +2814,21 @@ local function buildZoneQuestRows(showQItems)
                     end
                     local byDest = groupByDestEnabled()
                     local groupName, promoted, isCurGroup
-                    if byDest and nav and nav.zoneName and nav.zoneName ~= "" and not nav.genericDrop then
+                    local honorQuest = focus and focus.mode == "pvp" and (qid == 8367 or qid == 8388)
+                    local localMark = honorQuest and not isComplete and not isFailed
+                        and neededHonorMark(curZoneNorm, objs)
+                    if localMark then
+                        groupName, promoted, isCurGroup = curZone, logZoneNorm ~= curZoneNorm, true
+                        -- Keep the focused row compact and avoid pointing at a distant warbringer.
+                        objs, nav = { localMark }, nil
+                    elseif byDest and nav and nav.zoneName and nav.zoneName ~= "" and not nav.genericDrop then
                         local destNorm = normZone(nav.zoneName)
                         groupName = nav.zoneName
                         promoted = (destNorm ~= logZoneNorm)
                         isCurGroup = (curZoneNorm ~= nil and destNorm == curZoneNorm)
                             or (curSubNorm ~= nil and destNorm == curSubNorm)
                     else
-                        promoted = (not inCurByLog) and ((inCurByNav and not (nav and nav.genericDrop)) or inCurByText) and (curZone ~= nil)
+                        promoted = (not inCurByLog) and ((inCurByNav and not (nav and nav.genericDrop)) or (inCurByText and not honorQuest)) and (curZone ~= nil)
                         groupName = promoted and curZone or logZone
                         isCurGroup = inCurByLog or promoted
                     end
@@ -2729,7 +2890,7 @@ local function buildZoneQuestRows(showQItems)
         local countStr = g.ready > 0
             and string.format("%s%d|r/%d ready", acHex, g.ready, total)
             or string.format("%d active", total)
-        local hereTag = g.isCur and "  |cff6e7888· here|r" or ""
+        local hereTag = g.isCur and not focus and "  |cff6e7888· here|r" or ""
         local secKey = "zone:" .. g.name
         local tipLines = {
             string.format("%d active quest%s (%d ready to turn in).", total, total == 1 and "" or "s", g.ready),
@@ -2765,6 +2926,8 @@ local function buildZoneQuestRows(showQItems)
             section = true,
             secKey = secKey,
             secIsZone = true,
+            zoneCount = total,
+            compactTitle = string.format("%s%s%s|r  |cffb4c0cf%s|r", zIcon, acHex, g.name, countStr),
             secIsCurZone = g.isCur,
             progCur = g.ready,
             progMax = total,
@@ -2977,7 +3140,7 @@ local PS = {}
 FP.PartySync = PS
 
 local SYNC_PREFIX = "EZGGQSync"
-local peers = {}        -- [shortName] = { quests = { [qid] = { complete = bool, objs = { {cur,req}, ... } } }, seenAt = t }
+local peers = {}        -- [name-realm] = { quests = { [qid] = { complete = bool, objs = { {cur,req}, ... } } }, seenAt = t }
 local lastSent = {}     -- [qid] = encoded string last broadcast
 local lastFullAt = 0
 local lastReqAt = 0
@@ -2987,14 +3150,19 @@ local function syncEnabled()
     return not (FP.db and FP.db.partySync == false)
 end
 
-local function shortName(name)
-    if type(name) ~= "string" then return nil end
-    local s = name:match("^([^%-]+)") or name
-    return s ~= "" and s or nil
+-- Group messages normally include a normalized realm. Supply our own
+-- realm when the client omits it for local characters.
+local function peerKey(name, realm)
+    if type(name) ~= "string" or name == "" then return nil end
+    if name:find("-", 1, true) then return name end
+    if not realm or realm == "" then realm = GetNormalizedRealmName and GetNormalizedRealmName() end
+    if realm and realm ~= "" then return name .. "-" .. realm:gsub("%s+", "") end
+    return name
 end
 
-local function myShortName()
-    return UnitName and shortName(UnitName("player")) or nil
+local function unitKey(unit)
+    local getName = UnitFullName or UnitName
+    if getName then return peerKey(getName(unit)) end
 end
 
 local function syncChannel()
@@ -3025,7 +3193,7 @@ local function rosterSet()
         for i = 1, limit do
             local u = prefix .. i
             if UnitExists(u) then
-                local nm = shortName(UnitName(u))
+                local nm = unitKey(u)
                 if nm then
                     set[nm] = u
                     count = count + 1
@@ -3172,9 +3340,8 @@ end
 -- Handle incoming EZGGQSync addon messages (also callable directly by offline unit tests).
 function PS.OnMessage(msg, sender)
     if not syncEnabled() or type(msg) ~= "string" then return end
-    local who = shortName(sender)
-    local me = myShortName()
-    if not who or (me and who == me) then return end
+    local who = peerKey(sender)
+    if not who or who == unitKey("player") or not rosterSet()[who] then return end
     if msg == "REQ" then
         FP:Schedule("ps_reply", 0.6, function() PS.BroadcastFull(false) end)
         return
@@ -3381,8 +3548,10 @@ local function onRosterUpdate()
     end
 end
 
-FP:On("CHAT_MSG_ADDON", function(_, prefix, msg, _, sender)
-    if prefix == SYNC_PREFIX then PS.OnMessage(msg, sender) end
+FP:On("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
+    if prefix == SYNC_PREFIX and channel and channel == syncChannel() then
+        PS.OnMessage(msg, sender)
+    end
 end)
 FP:On("GROUP_ROSTER_UPDATE", onRosterUpdate)
 FP:On("QUEST_LOG_UPDATE", function()
@@ -3445,7 +3614,7 @@ local function scanBagQuestStarters()
                             local qBit = qTitle and (" to start |cffffd200" .. qTitle .. "|r") or " to accept the quest"
                             FP:Print(string.format("|cff33f29eQuest item in bags:|r |cffffd240%s|r — right-click in bags%s!", itemName, qBit))
                             if FP.ScreenAlert then
-                                FP.ScreenAlert("|cff33f29eOpen in bags:|r " .. itemName .. (qTitle and (" (" .. qTitle .. ")") or ""))
+                                FP.ScreenAlert("|cff33f29eOpen in bags:|r " .. itemName .. (qTitle and (" (" .. qTitle .. ")") or ""), nil, "progress")
                             end
                         end
                     end
@@ -3456,6 +3625,79 @@ local function scanBagQuestStarters()
     for _, st in ipairs(list) do seenBagStarters[st.itemID] = true end
     bagStarterReady = true
     return list, byQuest
+end
+
+local function updateFocus()
+    local kind = IsInInstance and select(2, IsInInstance())
+    local place = currentZoneName() or ""
+    local mode
+    if kind == "pvp" or kind == "arena" or kind == "party" or kind == "raid" or kind == "scenario" then
+        if trackerOption("instanceFocus", true) then mode = kind end
+    elseif IsResting and IsResting() then
+        if trackerOption("restFocus", false) then mode = "rest" end
+    elseif trackerOption("worldFocus", false) then
+        mode = "world"
+    end
+    -- A temporary trip into an instance must not reset outdoor overrides.
+    if not mode and place ~= "" and lastPlayerZone ~= place then
+        lastPlayerZone, zoneManual = place, {}
+    end
+    if mode and (not focus or focus.mode ~= mode or focus.place ~= place) then
+        if not focus then worldScroll = tracker and tracker.scroll:GetVerticalScroll() or 0 end
+        focus = { mode = mode, place = place, manual = {}, open = {}, primary = {} }
+        if tracker then tracker.scroll:SetVerticalScroll(0) end
+    elseif not mode and focus then
+        focus = nil
+        if tracker then tracker._restoreScroll = worldScroll end
+        worldScroll = nil
+    end
+end
+
+-- Move complete sections, keeping their original actions and item-button data.
+-- Fold only after the normal section logic so every child remains accessible.
+local function focusRows(rows)
+    if not focus then return rows end
+    local groups = {
+        { label = "Other quests", icon = "QUEST_LOG" }, { label = "Dungeons & sets", icon = "DUNGEON" },
+        { label = "Professions", icon = "CRAFT" }, { label = "Other goals", icon = "SECRETS" },
+    }
+    local out, dest = {}, nil
+    focus.hasGroups, focus.hasClosedGroup = false, false
+    for _, row in ipairs(rows) do
+        if row.section then
+            local key = row.secKey or ""
+            if focus.primary[key] then dest = out
+            elseif row.secIsZone or key == "_collapsedLog" then dest = groups[1]
+            elseif key:match("^dg:") or key:match("^set:") then dest = groups[2]
+            elseif key == "goals" or key:match("^cd:") then dest = groups[3]
+            else dest = groups[4] end
+            if dest ~= out then dest.count = (dest.count or 0) + (row.zoneCount or 1) end
+        end
+        dest = dest or out
+        dest[#dest + 1] = row
+    end
+    for i, group in ipairs(groups) do
+        if #group > 0 then
+            local open = focus.open[i]
+            if open == nil then open = focus.expandAll or false end
+            focus.hasGroups = true
+            if not open then focus.hasClosedGroup = true end
+            local T = FP.Theme
+            local icon = T and T.IconTag and T.ICON and (T.IconTag(T.ICON[group.icon], 13) .. " ") or ""
+            out[#out + 1] = {
+                text = icon .. "|cffd2d8e0" .. group.label .. "|r", focusCount = group.count,
+                section = true, secCollapsible = true, secCollapsed = not open, focusGroup = true,
+                onClick = function()
+                    focus.open[i] = not open
+                    G.Update()
+                end,
+            }
+            if open then
+                for _, row in ipairs(group) do out[#out + 1] = row end
+            end
+        end
+    end
+    return out
 end
 
 local function updateTracker(lines)
@@ -3479,7 +3721,28 @@ local function updateTracker(lines)
     local setLines, setKeys, setMeta = {}, {}, {}
     if FP.Dungeons and FP.Dungeons.SetTrackerLines then setLines, setKeys, setMeta = FP.Dungeons.SetTrackerLines() end
     local showQItems = not (FP.db.tracker and FP.db.tracker.hideQuestItems)
-    local zoneRows = buildZoneQuestRows(showQItems)
+    updateFocus()
+    -- Only suppress a duplicate if this specific quest has a visible source
+    -- in the matching dungeon section. Keep open-world prerequisites.
+    local localDungeonQuests
+    if focus then
+        focus.primary = {}
+        if focus.mode == "party" or focus.mode == "raid" then
+            for _, dungeon in ipairs(FP.Dungeons and FP.Dungeons.LIST or {}) do
+                if dungeon.name:gsub(" %(.+%)$", "") == focus.place then
+                    focus.primary["dg:" .. dungeon.key] = true
+                end
+            end
+            localDungeonQuests = {}
+            local localSection
+            for i = 1, #dgLines do
+                if dgKeys[i] then localSection = focus.primary["dg:" .. dgKeys[i]] end
+                local m = dgMeta and dgMeta[i]
+                if localSection and m and m.questID then localDungeonQuests[m.questID] = true end
+            end
+        end
+    end
+    local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests)
     local bagStarters, bagByQuest = scanBagQuestStarters()
 
     if (#bagStarters == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
@@ -3765,6 +4028,22 @@ local function updateTracker(lines)
         end
     end
 
+    if focus then
+        for _, row in ipairs(raw) do
+            local key = row.section and row.secKey
+            if key then
+                local primary = row.secIsCurZone or focus.primary[key]
+                if focus.mode == "rest" then
+                    primary = key == "goals" or key:match("^cd:")
+                end
+                if primary then
+                    focus.primary[key] = true
+                    row.focusPrimary = true
+                end
+            end
+        end
+    end
+
     -- Apply per-section left-click collapse/expand (with auto-collapse for non-current zones).
     local childCounts, collapsibleInfo, seenKey = {}, {}, {}
     local curSec = nil
@@ -3823,7 +4102,7 @@ local function updateTracker(lines)
 
     tracker._collapsibleInfo = collapsibleInfo
     tracker._raw = raw
-    tracker._out = out
+    tracker._out = focusRows(out)
     tracker:Show()
     layoutTracker()
 end
@@ -3942,23 +4221,16 @@ function G.ToggleTracker()
 end
 
 local function soon() FP:Schedule("goals", 0.5, G.Update) end
-local function onZoneChanged()
-    local z = currentZoneName()
-    if z and z ~= lastPlayerZone then
-        lastPlayerZone = z
-        zoneManual = {}
-    end
-    soon()
-end
 FP:On("BAG_UPDATE_DELAYED", soon)
 FP:On("QUEST_LOG_UPDATE", soon)
 FP:On("QUEST_ACCEPTED", soon)
 FP:On("QUEST_REMOVED", soon)
 FP:On("QUEST_TURNED_IN", soon)
-FP:On("ZONE_CHANGED_NEW_AREA", onZoneChanged)
+FP:On("ZONE_CHANGED_NEW_AREA", soon)
 FP:On("ZONE_CHANGED", soon)
 FP:On("ZONE_CHANGED_INDOORS", soon)
-FP:On("PLAYER_ENTERING_WORLD", onZoneChanged)
+FP:On("PLAYER_UPDATE_RESTING", soon)
+FP:On("PLAYER_ENTERING_WORLD", soon)
 FP:On("BAG_UPDATE_COOLDOWN", refreshTrackerCooldowns)
 FP:On("SPELL_UPDATE_COOLDOWN", refreshTrackerCooldowns)
 FP:On("PLAYER_REGEN_ENABLED", function()

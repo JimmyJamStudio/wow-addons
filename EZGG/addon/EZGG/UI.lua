@@ -310,12 +310,13 @@ function UI.ShowMenu(anchor, opts)
     local logoIc = logoPath and ("|T" .. logoPath .. ":14:14:0:0|t ") or ""
     local entries = {
         { text = logoIc .. "|cff33f29eOpen EZGG Hub|r",
-          tip = "Opens the unified EZGG Hub window (Dungeons · Attunements · Crafting · Gear & Macros · Tweaks · Settings).",
+          tip = "Opens the unified EZGG Hub window (Dungeons · Raids · Attunements · Crafting · Gear & Macros · Tweaks · Settings).",
           value = function() UI.ToggleHub() end },
         { divider = true },
         { header = "Planner" },
         { text = ic(T.ICON.DUNGEON) .. "Dungeon quests",      value = function() if FP.Dungeons then FP.Dungeons.Toggle() end end },
         { text = ic(T.ICON.SETS)    .. "Dungeon sets",        value = function() if FP.Dungeons then FP.Dungeons.Show("sets") end end },
+        { text = ic(T.ICON.SETS)    .. "Raid readiness",      value = function() FP.Raid.Toggle() end },
         { text = ic(T.ICON.ATTUNE)  .. "Attunements",         value = function() FP.Attune.Toggle() end },
         { text = ic(T.ICON.SECRETS) .. "Secrets & Hidden Pets", value = function() if FP.Secrets then FP.Secrets.Toggle() end end },
         { text = ic(T.ICON.CRAFT)   .. "Crafting planner",    value = function() FP.CraftUI.Toggle() end },
@@ -325,6 +326,8 @@ function UI.ShowMenu(anchor, opts)
         { text = ic("Interface\\Icons\\INV_Misc_Coin_02") .. "Undermine Reals",     value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end },
         { divider = true },
         { header = "HUD & Widgets" },
+        { text = "|cff33f29e+ Floating button|r", value = function() FP.Buttons.Add() end,
+          tip = "Create up to 12 per character. Drop an item or spell, or right-click for shortcuts." },
         { text = dot(trackerShown) .. "Goal tracker", keepOpen = true,
           value = function() FP.Goals.ToggleTracker(); reopen() end },
         { text = dot(db.counter.shown) .. "Restock counter", keepOpen = true,
@@ -1269,6 +1272,7 @@ local function updateMountVisuals(previewing)
 
     if not inCombat then
         mountBtn:SetShown(wantShown)
+        if FP.Layout then FP.Layout.RefreshUtilityDock() end
         pendingMountVis = false
     else
         pendingMountVis = true
@@ -1324,7 +1328,7 @@ local function buildMountButton()
     if mountBtn then return mountBtn end
     if InCombatLockdown and InCombatLockdown() then pendingMountVis = true; return nil end
     local b = CreateFrame("Button", "EZGGMountButton", UIParent, "SecureActionButtonTemplate")
-    b:SetSize(58, 58)
+    b:SetSize(52, 52)
     b:SetFrameStrata("MEDIUM")
     b:SetClampedToScreen(true)
     b:SetMovable(true)
@@ -1336,23 +1340,24 @@ local function buildMountButton()
     T.Backdrop(b, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
 
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetPoint("TOPLEFT", 3, -5)
-    b.icon:SetPoint("BOTTOMRIGHT", -3, 14)
-    b.icon:SetTexCoord(0.09, 0.91, 0.09, 0.91)
+    b.icon:SetPoint("TOPLEFT", 6, -5)
+    b.icon:SetPoint("BOTTOMRIGHT", -6, 7)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if T.UtilityTrim then T.UtilityTrim(b) end
     b.icon:SetTexture(DEFAULT_MOUNT_ICON)
 
     local tagBg = b:CreateTexture(nil, "OVERLAY")
-    tagBg:SetPoint("BOTTOMLEFT", 1, 1)
-    tagBg:SetPoint("BOTTOMRIGHT", -1, 1)
-    tagBg:SetHeight(13)
-    tagBg:SetColorTexture(0.04, 0.05, 0.08, 0.92)
+    tagBg:SetPoint("BOTTOMLEFT", 2, 2)
+    tagBg:SetPoint("BOTTOMRIGHT", -2, 2)
+    tagBg:SetHeight(12)
+    tagBg:SetColorTexture(0.025, 0.037, 0.05, 0.91)
 
     b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.tag:SetPoint("CENTER", tagBg, "CENTER", 0, 0)
     b.tag:SetWordWrap(false)
     local tagFont = "Fonts\\ARIALN.TTF"
     local function fitTag()
-        local maxW = (b:GetWidth() or 58) - 6
+        local maxW = (b:GetWidth() or 52) - 6
         local sz = 9
         if not pcall(b.tag.SetFont, b.tag, tagFont, sz, "OUTLINE") then
             tagFont = select(1, b.tag:GetFont()) or "Fonts\\FRIZQT__.TTF"
@@ -1370,7 +1375,7 @@ local function buildMountButton()
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetPoint("TOPLEFT", 1, -3)
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
-    hl:SetColorTexture(1, 1, 1, 0.14)
+    hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
     b:SetScript("OnDragStart", function(self)
         if InCombatLockdown and InCombatLockdown() then return end
@@ -1380,16 +1385,7 @@ local function buildMountButton()
         end
     end)
     b:SetScript("OnDragStop", function(self)
-        if not self._dragging then return end
-        self._dragging = nil
-        self._dragAt = GetTime and GetTime() or 0
-        if InCombatLockdown and InCombatLockdown() then return end
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        if p then
-            mountDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
-            if FP.Layout then FP.Layout.SaveHUD("mountBtn", self) end
-        end
+        FP.Layout.FinishUtilityDrag("mountBtn", self)
     end)
     b:SetScript("OnMouseWheel", function(self, delta)
         if not (IsControlKeyDown and IsControlKeyDown()) then return end
@@ -1477,7 +1473,7 @@ local function buildMountButton()
             GameTooltip:AddLine("Mode: " .. mountModeLabel() .. epicNote, 0.90, 0.92, 0.96)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move or detach  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1502,7 +1498,7 @@ end
 
 if FP.Layout then
     FP.Layout.RegisterHUD({
-        key = "mountBtn",
+        key = "mountBtn", frameName = "EZGGMountButton",
         label = "EZGG: Mount / Dismount",
         defaultPoint = { "CENTER", "CENTER", 307, -116 },
         legacyPoint = function() return FP.db and FP.db.mountBtn and FP.db.mountBtn.point end,
@@ -1872,13 +1868,26 @@ local POT_EMPTY_ICON = "Interface\\PaperDollInfoFrame\\Character-Plus"
 local HEAL_POT_IDS = { 13446, 18839, 17348, 3928, 17349, 1710, 929, 858, 118 }
 local MANA_POT_IDS = { 13444, 18841, 17351, 13443, 17352, 6149, 3827, 3385, 2455 }
 local BANDAGE_IDS  = { 14530, 19307, 20066, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 }
+-- Best first; within a tier the free mage water comes before bought drinks.
+-- Only drinks your level can use are picked (see levelOK).
+local WATER_IDS = {
+    8079, 19300,          -- Conjured Crystal Water, Bottled Winterspring Water (55)
+    8078, 8766, 13724,    -- Conjured Sparkling Water, Morning Glory Dew, Enriched Manna Biscuit (45)
+    8077, 1645,           -- Conjured Mineral Water, Moonberry Juice (35)
+    3772, 1708,           -- Conjured Spring Water, Sweet Nectar (25)
+    2136, 1205,           -- Conjured Purified Water, Melon Juice (15)
+    2288, 1179,           -- Conjured Fresh Water, Ice Cold Milk (5)
+    5350, 159,            -- Conjured Water, Refreshing Spring Water (1)
+}
 
 local POT_AUTO_META = {
     heal    = { label = "Auto: Best Healing Potion", short = "HP",  icon = "Interface\\Icons\\INV_Potion_54" },
     mana    = { label = "Auto: Best Mana Potion",    short = "MP",  icon = "Interface\\Icons\\INV_Potion_76" },
     bandage = { label = "Auto: Best Bandage",        short = "BND", icon = "Interface\\Icons\\INV_Misc_Bandage_12" },
     food    = { label = "Auto: Best Food / Buff",    short = "FD",  icon = "Interface\\Icons\\INV_Misc_Food_15" },
+    water   = { label = "Auto: Best Water / Drink",  short = "WTR", icon = "Interface\\Icons\\INV_Drink_07" },
 }
+local POT_AUTO_ORDER = { "heal", "mana", "bandage", "food", "water" }
 
 local function playerUsesMana()
     local cls
@@ -1886,23 +1895,30 @@ local function playerUsesMana()
     return cls ~= "WARRIOR" and cls ~= "ROGUE"
 end
 
-local POT_MAX_SLOTS = 8
-local POT_COUNTS = { 2, 4, 6, 8 }
+local POT_MAX_SLOTS = 10
+local POT_COUNTS = { 2, 4, 6, 8, 10 }
+local POT_COUNT_OK = { [2] = true, [4] = true, [6] = true, [8] = true, [10] = true }
+
+-- The bar's slot count from settings (8 when unset or invalid).
+local function potCap(c)
+    return (c and POT_COUNT_OK[c.count]) and c.count or 8
+end
 
 local function potDB()
     FP.db.potionBar = FP.db.potionBar or {}
     local c = FP.db.potionBar
     if c.shown == nil then c.shown = true end
-    if c.count ~= 2 and c.count ~= 4 and c.count ~= 6 and c.count ~= 8 then c.count = 8 end
+    if not POT_COUNT_OK[c.count] then c.count = 8 end
     if c.collapseExtra == nil then c.collapseExtra = true end
     -- useClick: "right" (Right-click uses like bags, Left-click edits), "left" (action-bar style), "both" (either uses, Shift+Right edits)
     if c.useClick ~= "right" and c.useClick ~= "left" and c.useClick ~= "both" then c.useClick = "right" end
-    -- layout: "row" (horizontal), "col" (vertical), "grid" (2 rows for 4/6/8 slots)
+    -- layout: "row" (horizontal), "col" (vertical), "grid" (2 rows for 4 to 10 slots)
     if not c.layout then
         c.layout = c.vertical and "col" or "row"
     end
     c.vertical = (c.layout == "col")
     c.swapBack = c.swapBack or {}
+    local fresh = type(c.slots) ~= "table"
     if type(c.slots) ~= "table" then
         if playerUsesMana() then
             c.slots = {
@@ -1910,6 +1926,7 @@ local function potDB()
                 [2] = { kind = "auto", auto = "mana" },
                 [3] = { kind = "auto", auto = "bandage" },
                 [4] = { kind = "auto", auto = "food" },
+                [5] = { kind = "auto", auto = "water" },
             }
         else
             c.slots = {
@@ -1917,6 +1934,26 @@ local function potDB()
                 [2] = { kind = "auto", auto = "bandage" },
                 [3] = { kind = "auto", auto = "food" },
             }
+        end
+    end
+    -- Bars set up before the water slot existed get one once, in their first empty
+    -- slot, for classes that drink. Removing it afterwards sticks.
+    if not c.waterAdded then
+        c.waterAdded = true
+        if not fresh and playerUsesMana() then
+            local has = false
+            for i = 1, POT_MAX_SLOTS do
+                local sl = c.slots[i]
+                if sl and sl.kind == "auto" and sl.auto == "water" then has = true end
+            end
+            if not has then
+                for i = 1, potCap(c) do
+                    if not c.slots[i] then
+                        c.slots[i] = { kind = "auto", auto = "water" }
+                        break
+                    end
+                end
+            end
         end
     end
     return c
@@ -2113,13 +2150,25 @@ local function scoreBuffFoodForClass(sum, ilvl)
     return score
 end
 
+-- Whether your level can use an item (true when the game hasn't said).
+local function levelOK(id)
+    local gi = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not gi then return true end
+    local ok, _, _, _, _, minLvl = pcall(gi, id)
+    if not ok or type(minLvl) ~= "number" or (issecretvalue and issecretvalue(minLvl)) then return true end
+    local lvl = UnitLevel and UnitLevel("player")
+    if type(lvl) ~= "number" then return true end
+    return lvl >= minLvl
+end
+
 local function resolveAutoPotion(autoKind, list, byID)
     local ids = (autoKind == "heal" and HEAL_POT_IDS)
         or (autoKind == "mana" and MANA_POT_IDS)
         or (autoKind == "bandage" and BANDAGE_IDS)
+        or (autoKind == "water" and WATER_IDS)
     if ids then
         for _, id in ipairs(ids) do
-            if byID[id] and byID[id].count > 0 then return byID[id] end
+            if byID[id] and byID[id].count > 0 and (autoKind ~= "water" or levelOK(id)) then return byID[id] end
         end
     end
     -- Fallback pattern scan for custom Forever / non-listed potions, healthstones, runes, or food!
@@ -2137,6 +2186,15 @@ local function resolveAutoPotion(autoKind, list, byID)
                 or low:find("demonic rune", 1, true)
         elseif autoKind == "bandage" then
             match = low:find("bandage", 1, true) ~= nil
+        elseif autoKind == "water" then
+            -- Drinks not in WATER_IDS (Forever's own, say): a mana-only consumable or a drink by name.
+            if it.classID == 0 and (it.subClassID == 5 or it.subClassID == nil) and levelOK(it.id) then
+                local sum = FP.Crafting and FP.Crafting.ItemSummary and FP.Crafting.ItemSummary(it.id)
+                local pureDrink = sum and sum:find("Mana", 1, true) and not sum:find("HP", 1, true) and not sum:find("+", 1, true)
+                match = pureDrink or low:find("water", 1, true) or low:find("juice", 1, true)
+                    or low:find("dew", 1, true) or low:find("milk", 1, true) or low:find("nectar", 1, true)
+                match = match and not low:find("potion", 1, true) and true or false
+            end
         elseif autoKind == "food" then
             if it.classID == 0 and (it.subClassID == 5 or low:find("cooked", 1, true) or low:find("roast", 1, true)
                 or low:find("stew", 1, true) or low:find("steak", 1, true) or low:find("soup", 1, true)
@@ -2492,7 +2550,7 @@ local function dropCursorOnPotionSlot(slotIdx)
     end
     local cfg = potDB()
     if slotIdx == "add" then
-        local cap = (cfg.count == 2 or cfg.count == 4 or cfg.count == 6 or cfg.count == 8) and cfg.count or 8
+        local cap = potCap(cfg)
         slotIdx = nil
         for s = 1, cap do
             if not cfg.slots[s] then slotIdx = s; break end
@@ -2566,7 +2624,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
     end
 
     entries[#entries + 1] = { header = "AUTO-PICK BEST FROM BAGS" }
-    for _, key in ipairs({ "heal", "mana", "bandage", "food" }) do
+    for _, key in ipairs(POT_AUTO_ORDER) do
         local meta = POT_AUTO_META[key]
         local active = cur and cur.kind == "auto" and cur.auto == key
         local mark = active and "|cff33f29e* |r" or "  "
@@ -2630,10 +2688,10 @@ local function showPotionSlotPicker(anchor, slotIdx)
         entries[#entries + 1] = { text = "|cff808080No usable potions, gadgets, or on-use gear found.|r", disabled = true }
     end
     entries[#entries + 1] = { divider = true }
-    local nextCount = (cfg.count == 2 and 4) or (cfg.count == 4 and 6) or (cfg.count == 6 and 8) or 2
+    local nextCount = (cfg.count == 2 and 4) or (cfg.count == 4 and 6) or (cfg.count == 6 and 8) or (cfg.count == 8 and 10) or 2
     entries[#entries + 1] = {
         text = string.format("Max slots: |cff33f29e%d|r  |cff707c90(click -> %d)|r", cfg.count, nextCount),
-        tip = "Sets the maximum number of slots (2, 4, 6, or 8). Empty slots past 4 stay collapsed until you click +.",
+        tip = "Sets the maximum number of slots (2, 4, 6, 8 or 10). Empty slots past 4 stay collapsed until you click +.",
         value = function()
             cfg.count = nextCount
             UI.UpdatePotionBar()
@@ -2655,7 +2713,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
     local layNames = { row = "Horizontal row", grid = "2-row grid", col = "Vertical column" }
     entries[#entries + 1] = {
         text = string.format("Layout: |cff33f29e%s|r  |cff707c90(-> %s)|r", layNames[curLay] or "Horizontal row", layNames[nextLay]),
-        tip = "Cycles bar shape between Horizontal row, 2-row grid (great for 6 or 8 slots!), and Vertical column.",
+        tip = "Cycles bar shape between Horizontal row, 2-row grid (great for 6 to 10 slots), and Vertical column.",
         value = function()
             cfg.layout = nextLay
             cfg.vertical = (nextLay == "col")
@@ -2678,6 +2736,18 @@ local function showPotionSlotPicker(anchor, slotIdx)
             UI.UpdatePotionBar()
             if UI.Update then UI.Update() end
         end,
+    }
+    if FP.Layout then
+        local enabled = FP.Layout.DockEnabled()
+        entries[#entries + 1] = {
+            text = enabled and "Separate utility buttons" or "|cff33f29eDock Mount and Dawn|r",
+            tip = "Group Mount and Dawn beside the potion bar. Shift-drag either away to detach it. /ezgg dock on reattaches both.",
+            value = function() FP.Layout.SetUtilityDock(not enabled) end,
+        }
+    end
+    entries[#entries + 1] = {
+        text = "|cff33f29e+ Floating button|r",
+        value = function() FP.Buttons.Add() end,
     }
     entries[#entries + 1] = {
         text = "|cff8a909eHide Quick Potion Bar|r",
@@ -2814,15 +2884,7 @@ local function buildPotionBar()
         end
     end)
     bar:SetScript("OnDragStop", function(self)
-        if not self._dragging then return end
-        self._dragging = nil
-        if InCombatLockdown and InCombatLockdown() then return end
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        if p then
-            potDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
-            if FP.Layout then FP.Layout.SaveHUD("potionBar", self) end
-        end
+        FP.Layout.FinishUtilityDrag("potionBar", self)
     end)
     local function onWheel(self, delta)
         if not (IsControlKeyDown and IsControlKeyDown()) then return end
@@ -2871,6 +2933,7 @@ local function buildPotionBar()
         b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         b.icon:SetTexture(POT_EMPTY_ICON)
+        T.UtilityTrim(b, true)
 
         b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
         b.cd:SetAllPoints(b.icon)
@@ -2887,7 +2950,7 @@ local function buildPotionBar()
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
         hl:SetPoint("TOPLEFT", 1, -1)
         hl:SetPoint("BOTTOMRIGHT", -1, 1)
-        hl:SetColorTexture(1, 1, 1, 0.16)
+        hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
         local slotIdx = i
         b:SetScript("OnDragStart", function()
@@ -2898,16 +2961,7 @@ local function buildPotionBar()
             end
         end)
         b:SetScript("OnDragStop", function()
-            if bar._dragging then
-                bar._dragging = nil
-                if InCombatLockdown and InCombatLockdown() then return end
-                bar:StopMovingOrSizing()
-                local p, _, rp, x, y = bar:GetPoint()
-                if p then
-                    potDB().point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
-                    if FP.Layout then FP.Layout.SaveHUD("potionBar", bar) end
-                end
-            end
+            FP.Layout.FinishUtilityDrag("potionBar", bar)
         end)
         b:SetScript("OnMouseWheel", onWheel)
         b:SetScript("OnReceiveDrag", function() dropCursorOnPotionSlot(slotIdx) end)
@@ -3073,7 +3127,7 @@ local function buildPotionBar()
             return
         end
         local c = potDB()
-        local cap = (c.count == 2 or c.count == 4 or c.count == 6 or c.count == 8) and c.count or 8
+        local cap = potCap(c)
         for s = 5, cap do
             if not c.slots[s] then
                 showPotionSlotPicker(self, s)
@@ -3114,7 +3168,7 @@ local function updatePotionVisuals(previewing)
 
     local list, byID = bagConsumables()
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    local maxCap = (cfg.count == 2 or cfg.count == 4 or cfg.count == 6 or cfg.count == 8) and cfg.count or 8
+    local maxCap = potCap(cfg)
     local collapseExtra = (cfg.collapseExtra ~= false)
     local visibleOrder = {}
     local firstHiddenEmpty = nil
@@ -3155,6 +3209,7 @@ local function updatePotionVisuals(previewing)
         end
         potionBar:SetSize(barW, barH)
         potionBar:SetShown(wantShow)
+        if FP.Layout then FP.Layout.RefreshUtilityDock() end
         if T.ApplyHUDStyle then T.ApplyHUDStyle(potionBar) end
         if potionBar.addBtn then
             potionBar.addBtn:ClearAllPoints()
@@ -3308,7 +3363,7 @@ UI._DropCursorOnPotionSlot = dropCursorOnPotionSlot
 
 if FP.Layout then
     FP.Layout.RegisterHUD({
-        key = "potionBar",
+        key = "potionBar", frameName = "EZGGPotionBar",
         label = "EZGG: Quick Potion Bar",
         defaultPoint = { "BOTTOM", "BOTTOM", 412, 113 },
         legacyPoint = function() return FP.db and FP.db.potionBar and FP.db.potionBar.point end,
@@ -3571,6 +3626,48 @@ local OPTIONS_TABS = {
     { key = "mount",   label = "Mount & UI",     icon = T.ICON.MOUNT },
     { key = "addons",  label = "Add-ons",        icon = T.ICON.ZONE },
 }
+
+-- Shared by both HUD settings panels.
+function UI.ShowAlertOptions(anchor, reopen)
+    local db = FP.db
+    local entries = {}
+    local function choice(text, selected, action, tip)
+        entries[#entries + 1] = {
+            text = (selected and "|cff33f29e•|r " or "|cff66758a•|r ") .. text,
+            tip = tip, keepOpen = true,
+            value = function()
+                action()
+                anchor:SetText(T.AlertStyleLabel(db.alertStyle))
+                T.ApplyAlertStyle()
+                UI.ShowAlertOptions(anchor, true)
+            end,
+        }
+    end
+    for _, style in ipairs(T.ALERT_STYLES) do
+        local key = style.key
+        choice(style.label, (db.alertStyle or "banner") == key, function()
+            db.alertStyle = key
+            if key ~= "chat" then db.screenAlert = true end
+            FP:Refresh()
+        end)
+    end
+    entries[#entries + 1] = { header = "Display time" }
+    for _, seconds in ipairs({2, 4, 6, 8}) do
+        choice(seconds .. " seconds", (db.alertDuration or 4) == seconds, function()
+            db.alertDuration = seconds
+        end, "Timed loot and gathering notices keep their own durations.")
+    end
+    entries[#entries + 1] = { header = "Notifications" }
+    choice("Quest turn-ins", db.alertQuests ~= false, function() db.alertQuests = db.alertQuests == false end)
+    choice("Waypoint arrivals", db.alertArrivals, function() db.alertArrivals = not db.alertArrivals end,
+        "Add a banner to the arrow's existing arrival pulse and sound.")
+    choice("Quest and profession chime", db.alertChime, function() db.alertChime = not db.alertChime end,
+        "Uses the Sound on warnings setting. Plays at most once per second.")
+    choice("Quiet in combat", db.alertQuietCombat, function() db.alertQuietCombat = not db.alertQuietCombat end,
+        "Mute routine banners and their sounds. Loot reminders and item protection stay visible.")
+    entries[#entries + 1] = {text = "Move and scale alerts", value = function() FP.Layout.ToggleMove() end}
+    UI.PickList(anchor, entries, function(fn) fn() end, {forceOpen = reopen == true})
+end
 
 local function buildOptions()
     options = T.Window("EZGGOptions", 812, 520, "Settings & Appearance")
@@ -3867,30 +3964,10 @@ local function buildOptions()
     hudRow.alertLbl:SetText("Alerts:")
     hudRow.alertBtn = T.Button(hudRow, 128, 20, "", { small = true, align = "LEFT" })
     hudRow.alertBtn:SetPoint("LEFT", hudRow.alertLbl, "RIGHT", 5, 0)
-    hudRow.alertBtn:SetScript("OnClick", function(self)
-        local entries = {}
-        for _, s in ipairs(T.ALERT_STYLES or {}) do
-            local k = s.key
-            entries[#entries + 1] = {
-                text = s.label,
-                value = function()
-                    db.alertStyle = k
-                    if FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
-                    FP:Refresh()
-                end,
-            }
-        end
-        UI.PickList(self, entries, function(fn) fn() end)
-    end)
+    hudRow.alertBtn:SetScript("OnClick", UI.ShowAlertOptions)
     hudRow.testAlert = T.Button(hudRow, 42, 20, "Test", { small = true })
     hudRow.testAlert:SetPoint("LEFT", hudRow.alertBtn, "RIGHT", 4, 0)
-    hudRow.testAlert:SetScript("OnClick", function()
-        if db.alertStyle == "chat" then
-            FP:Print("Alerts are set to Chat Only (no on-screen banner).")
-        elseif FP.ScreenAlert then
-            FP.ScreenAlert("|cff33f29eEZGG:|r Example alert (" .. T.AlertStyleLabel(db.alertStyle) .. ")")
-        end
-    end)
+    hudRow.testAlert:SetScript("OnClick", T.TestAlert)
 
     hudRow.hubLbl = hudRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hudRow.hubLbl:SetPoint("LEFT", hudRow.testAlert, "RIGHT", 10, 0)
@@ -4120,7 +4197,7 @@ local function buildOptions()
     local prevS = potRow.slotsLbl
     for idx, n in ipairs(POT_COUNTS) do
         local cnt = n
-        local sb = T.Button(potRow, 46, 20, tostring(cnt), { small = true })
+        local sb = T.Button(potRow, 40, 20, tostring(cnt), { small = true })
         sb:SetPoint("LEFT", prevS, "RIGHT", idx == 1 and 8 or 4, 0)
         sb:SetScript("OnClick", function()
             potDB().count = cnt
@@ -4748,11 +4825,28 @@ local function registerBlizzOptions()
         return y - 22
     end
 
+    -- Never close Blizzard's Settings from here: HideUIPanel called by an addon taints the game's
+    -- window manager, and the next window it opens can fail (a new character's free first bank tab
+    -- did: PurchaseBankTab was blocked). Lift the EZGG window above Settings instead.
     local function openAndCloseBlizz(fn)
-        if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then
-            pcall(HideUIPanel, SettingsPanel)
-        end
+        local L = FP.Layout
+        local before = {}
+        for name, w in pairs(L and L.windows or {}) do before[name] = w:IsShown() end
         if fn then fn() end
+        if not (SettingsPanel and SettingsPanel:IsShown()) then return end
+        for name, w in pairs(L and L.windows or {}) do
+            if w:IsShown() and not before[name] and w.SetFrameStrata then
+                w._fpOverSettings = w._fpOverSettings or w:GetFrameStrata()
+                if not w._fpOverHooked then
+                    w._fpOverHooked = true
+                    w:HookScript("OnHide", function(self)
+                        if self._fpOverSettings then self:SetFrameStrata(self._fpOverSettings); self._fpOverSettings = nil end
+                    end)
+                end
+                w:SetFrameStrata("DIALOG")
+                w:Raise()
+            end
+        end
     end
 
     local y = secHeader("WINDOWS & TOOLS", -64)
@@ -4917,30 +5011,10 @@ local function registerBlizzOptions()
     alertLbl:SetText("Alert style:")
     local alertBtn = T.Button(p, 180, 22, "", { small = true, align = "LEFT" })
     alertBtn:SetPoint("LEFT", alertLbl, "RIGHT", 8, 0)
-    alertBtn:SetScript("OnClick", function(self)
-        local entries = {}
-        for _, s in ipairs(T.ALERT_STYLES or {}) do
-            local k = s.key
-            entries[#entries + 1] = {
-                text = s.label,
-                value = function()
-                    FP.db.alertStyle = k
-                    if FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
-                    self:SetText(T.AlertStyleLabel(k))
-                end,
-            }
-        end
-        UI.PickList(self, entries, function(fn) fn() end)
-    end)
+    alertBtn:SetScript("OnClick", UI.ShowAlertOptions)
     local testBtn = T.Button(p, 78, 22, "Test alert", { small = true })
     testBtn:SetPoint("LEFT", alertBtn, "RIGHT", 8, 0)
-    testBtn:SetScript("OnClick", function()
-        if FP.db.alertStyle == "chat" then
-            FP:Print("Alerts are set to Chat Only (no on-screen banner).")
-        elseif FP.ScreenAlert then
-            FP.ScreenAlert("|cff33f29eEZGG:|r Example alert (" .. T.AlertStyleLabel(FP.db.alertStyle) .. ")")
-        end
-    end)
+    testBtn:SetScript("OnClick", T.TestAlert)
 
     y = y - 40
     local cmds = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")

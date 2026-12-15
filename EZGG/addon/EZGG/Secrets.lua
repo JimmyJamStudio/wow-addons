@@ -895,12 +895,12 @@ local function buildWindow()
 
     hdr.title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     hdr.title:SetPoint("TOPLEFT", hdr.icon, "TOPRIGHT", 10, 1)
-    hdr.title:SetWidth(308)
+    hdr.title:SetWidth(476)
     hdr.title:SetJustifyH("LEFT")
 
     hdr.meta = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hdr.meta:SetPoint("TOPLEFT", hdr.title, "BOTTOMLEFT", 0, -2)
-    hdr.meta:SetWidth(308)
+    hdr.meta:SetWidth(476)
     hdr.meta:SetJustifyH("LEFT")
 
     hdr.pinBtn = T.Button(hdr, 112, 24, "Pin to Tracker", { small = true, primary = true })
@@ -911,7 +911,7 @@ local function buildWindow()
 
     hdr.summary = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hdr.summary:SetPoint("TOPLEFT", 10, -52)
-    hdr.summary:SetWidth(440)
+    hdr.summary:SetWidth(620)
     hdr.summary:SetJustifyH("LEFT")
     hdr.summary:SetTextColor(0.84, 0.88, 0.94)
 
@@ -942,7 +942,7 @@ local function buildWindow()
     win.hdr = hdr
 
     -- Steps scroll list below header
-    win.stepScroll, win.stepBody = makeScrollList(right, "EZGGSecretsStepScroll", 448, 316)
+    win.stepScroll, win.stepBody = makeScrollList(right, "EZGGSecretsStepScroll", 634, 316)
     win.stepScroll:SetPoint("TOPLEFT", 10, -132)
     win.stepScroll:SetPoint("BOTTOMRIGHT", -24, 10)
 
@@ -993,7 +993,7 @@ local function ensureStepCard(i)
     if stepCards[i] then return stepCards[i] end
     local T = FP.Theme
     local c = CreateFrame("Frame", nil, win.stepBody)
-    c:SetWidth(444)
+    c:SetWidth(630)
     T.Backdrop(c, { 0.07, 0.09, 0.13, 0.76 }, T.C.BORDER, nil, { noShadow = true })
 
     c.chk = CreateFrame("Button", nil, c)
@@ -1144,7 +1144,7 @@ function S.Update()
     local topBlockH = math.max(52, 10 + titleH + 4 + metaH + 8)
     hdr.summary:ClearAllPoints()
     hdr.summary:SetPoint("TOPLEFT", 10, -topBlockH)
-    hdr.summary:SetWidth(440)
+    hdr.summary:SetWidth(620)
     local sumH = (hdr.summary.GetStringHeight and hdr.summary:GetStringHeight()) or 28
     local hdrH = math.max(118, math.ceil(topBlockH + sumH + 38))
     hdr:SetHeight(hdrH)

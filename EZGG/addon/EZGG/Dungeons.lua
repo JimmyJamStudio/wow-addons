@@ -2330,6 +2330,7 @@ local function getRow(i)
     r.where = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.where:SetPoint("TOPRIGHT", -8, -7)
     r.where:SetWidth(244)
+    if r.where.SetSpacing then r.where:SetSpacing(2) end
     r.where:SetJustifyH("RIGHT")
     r.where:SetWordWrap(true)
 
@@ -2799,7 +2800,8 @@ function D.Update()
 
         r.title:ClearAllPoints()
         r.title:SetPoint("TOPLEFT", titleX, -6)
-        r.title:SetWidth(isSub and 292 or 312)
+        r.title:SetWidth(isSub and 280 or 300)
+        r.where:SetWidth(258)
         if isSub then
             r.title:SetText(string.format("|cffb894ffStep %d/%d:|r %s", e.stepNum, e.stepTotal, e.title))
         else
@@ -2814,6 +2816,8 @@ function D.Update()
         if e.where then
             local npc = e.where[4]
             local ztxt = formatZone(e.where, true)
+            -- Keep the coordinate pair on a single line in narrow columns.
+            ztxt = ztxt:gsub("(%d+), (%d+)", "%1,%2")
             if npc and npc ~= "" then
                 whereText = "|cffe2e7f0" .. npc .. "|r\n" .. ztxt
             else
@@ -2850,10 +2854,10 @@ function D.Update()
         local whereH = r.where.GetStringHeight and r.where:GetStringHeight() or 14
         local topH = math.max(titleH, whereH, 14)
         r.sub:ClearAllPoints()
-        r.sub:SetPoint("TOPLEFT", titleX, -(6 + topH + 3))
+        r.sub:SetPoint("TOPLEFT", titleX, -(6 + topH + 5))
         local subH = r.sub.GetStringHeight and r.sub:GetStringHeight() or 14
         local minH = isSub and 36 or ROW_H
-        local rowH = math.max(minH, 6 + topH + 3 + subH + 7)
+        local rowH = math.max(minH, 6 + topH + 5 + subH + 9)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, y)
         r:SetHeight(rowH)

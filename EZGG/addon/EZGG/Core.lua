@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.28"
+FP.version = "0.3.29"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -125,6 +125,11 @@ local DEFAULTS = {
         pet = true,       -- pet is no longer happy
     },
     screenAlert = true,
+    alertDuration = 4,
+    alertQuietCombat = false,
+    alertQuests = true,
+    alertArrivals = false,
+    alertChime = false,
     sound = true,
     topUp = 80,        -- vendors offer a top-up below this % of "restock to"
     -- Opt-in automatic buying when opening a vendor (off by default; hold Shift to bypass).
@@ -293,6 +298,7 @@ local HELP = {
     "/ezgg tracker - show or hide the on-screen goal tracker",
     "/ezgg writs - your Craftsman's Writs (where to deliver) and every order",
     "/ezgg favor - Merchant's Favor recipes: price, skill, Honored; your standing",
+    "/ezgg raid - raid readiness, enchants and supplies (/ezgg prep)",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
@@ -310,6 +316,8 @@ local HELP = {
     "/ezgg addons - optional add-ons EZGG works with, and which you have",
     "/ezgg counter - show or hide the on-screen counter",
     "/ezgg lock - lock or unlock the counter",
+    "/ezgg button - create a floating button (up to 12 per character)",
+    "/ezgg dock [on|off] - group Mount and Dawn with the Quick Potion Bar or restore individual positions",
     "/ezgg move - move & scale all HUD elements (also works in WoW Edit Mode)",
     "/ezgg track [item] [min] [target] - restock a specific item (shift-click it into chat)",
     "/ezgg untrack [item] - stop tracking it",
@@ -383,6 +391,8 @@ SlashCmdList.EZGG = function(msg)
         FP.CraftUI.ShowWrits()
     elseif cmd == "favor" or cmd == "favour" or cmd == "trade" then
         FP.CraftUI.ShowFavor()
+    elseif cmd == "raid" or cmd == "prep" then
+        FP.Raid.Toggle()
     elseif cmd == "attune" or cmd == "attunement" or cmd == "attunements" or cmd == "ony" then
         FP.Attune.Toggle()
     elseif cmd == "secrets" or cmd == "secret" or cmd == "slime" or cmd == "gustjumper" or cmd == "tashkal" then
@@ -549,6 +559,13 @@ SlashCmdList.EZGG = function(msg)
     elseif cmd == "lock" then
         FP.db.counter.locked = not FP.db.counter.locked
         FP:Print("Counter " .. (FP.db.counter.locked and "locked." or "unlocked; drag it to move it."))
+    elseif cmd == "button" or cmd == "buttons" then
+        FP.Buttons.Add()
+    elseif cmd == "dock" then
+        local mode = rest:lower()
+        if mode == "" then FP.Layout.SetUtilityDock(not FP.Layout.DockEnabled())
+        elseif mode == "on" or mode == "off" then FP.Layout.SetUtilityDock(mode == "on")
+        else FP:Print("Use /ezgg dock on or /ezgg dock off.") end
     elseif cmd == "move" or cmd == "layout" or cmd == "editmode" then
         if FP.Layout then FP.Layout.ToggleMove() end
     elseif cmd == "resetpos" then

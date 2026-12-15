@@ -4,6 +4,39 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.29] - 2026-12-14
+
+### Added
+- The Quick Potion Bar has an **Auto: Best Water / Drink** slot. It picks the best drink in your bags that your level can use, mage water first, and finds unlisted Forever drinks by their mana restore. Existing bars on mana users get it once in their first empty slot; remove it and it stays removed. The bar now goes up to 10 slots (5 × 2 in the grid shape).
+- `/way debug` (or `/way why`) prints what the waypoint arrow can see: your map and position, the waypoint, and why it can or can't point.
+- The Hub now includes Raids and a Floating Buttons manager under Gear & Macros. All nine tabs share dimensions and scale. Crafting has more space for materials, dungeon locations wrap more cleanly, and Market insights use the price badge's comparison period.
+- The queue countdown temporarily moves clear of the Dungeon Finder ready dialog. It restores the previous HUD position when the invite ends.
+- Create up to 12 floating buttons per character with `/ezgg button`. Assign items, spells, macros or EZGG shortcuts. Shift-drag buttons together in rows or columns, or hold Alt on release for free placement.
+- Raid readiness (`/ezgg raid` or `/ezgg prep`) covers the three Forever launch raids and all nine classes with Minimum and Full prep, Hunter scope and ammo checks, role choices, enchant checks and Market shopping shortcuts.
+- The movable alert banner now groups up to three distinct messages, prioritizes item protection and loot, and uses category colors and icons. Quest turn-ins include earned XP. The alert menu includes display time, quiet mode in combat, optional waypoint notices and an optional quest and profession chime.
+- Mount and Argent Dawn now dock beside the Quick Potion Bar by default, with matching gold corner details and hover highlights. Shift-drag either button to detach it. Use `/ezgg dock off` for separate positions or `/ezgg dock on` to regroup.
+- The tracker’s View menu now offers Obsidian styling and temporary focus modes. Instance focus is enabled by default. Outdoor and resting focus are opt-in. Expanding groups leaves the normal tracker settings intact.
+
+### Changed
+- Crafting > All Recipes lists every recipe, including name-only ones like Tooled Leather Bracers that never showed before. Each row shows the skill it needs, e.g. `[90]`. New Show (All / Not learned / Known) and Sort (Skill / Name) buttons, and search matches all your words in any order across the Crafting tabs.
+- Market tabs size to their labels, so Movers, Bags, Watch and All always fit. When space is short the counts move into the tab's tooltip.
+- Battleground focus now shows the current battleground’s missing Marks of Honor for both versions of **For Great Honor**. Once those marks are collected, the quest returns to its usual section.
+- Focus mode uses category icons, brighter disclosure arrows and a shorter zone heading. The Obsidian tracker has a fine gold header divider.
+- The built-in `/way` arrow now has a gold rim and a faceted crystal that shifts smoothly from emerald through gold to coral as you turn. It uses 128 angles for finer movement and clears the last heading when facing is unavailable.
+- Right-click the arrow to toggle the emerald alignment glow and gold arrival pulse. Restart the client once to load the new effect texture.
+- The tracker highlights the current zone and turn-ins and marks full section progress in gold. Minimal mode retains the plain presentation.
+- Profession cooldown notifications and display updates share a single scan.
+
+### Fixed
+- A new character's free first bank tab could fail to buy itself (ADDON_ACTION_FORBIDDEN on `PurchaseBankTab`), leaving an empty bank until `/reload`. EZGG's buttons in Blizzard's Options no longer close that window from addon code, which tainted the game's window manager; the EZGG window opens above it instead. Opening a quest from the tracker always uses the game's taint-free map call.
+- The waypoint arrow pauses in battlegrounds and dungeons, where the game hides your position, instead of freezing. Your waypoints are kept and the arrow returns when you leave. Waypoints on a map with the same name as yours (such as a battleground's two map IDs) still point.
+- Unnamed waypoints display their location once. When map coordinates are missing, navigation checks for valid player world coordinates in the same instance. If position or facing is unavailable, the HUD explains why the arrow is muted.
+- Holding Shift as the merchant opens skips auto-buy even when released quickly. Auto-buy combines overlapping targets, budgets across items and reports estimated costs.
+- Travel gear restoration keeps unresolved slots for a later retry.
+- Auction House Quick Buy waits for a response before accepting another confirmation. Confirmations and receipts show exact prices down to copper.
+- Patrol lines return when reopening the same map, and hidden routes no longer repeat work each frame.
+- Party Sync checks the group channel and roster and distinguishes characters with the same name on different realms.
+
 ## [0.3.28] - 2026-12-14
 
 ### Changed

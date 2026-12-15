@@ -252,9 +252,9 @@ function G.Check(unit)
         seenName[key] = t
         prune(seenName, NAME_COOLDOWN, t)
     end
-    if FP.db.screenAlert ~= false and FP.ScreenAlert then FP.ScreenAlert(text, 2.5) end
+    if FP.db.screenAlert ~= false and FP.ScreenAlert then FP.ScreenAlert(text, 2.5, "discovery") end
     if cfg().chat then FP:Print(text) end
-    if FP.db.sound and PlaySound and SOUNDKIT then
+    if FP.db.sound and PlaySound and SOUNDKIT and (not FP.AlertSoundAllowed or FP.AlertSoundAllowed("discovery")) then
         local snd = SOUNDKIT.MAP_PING or SOUNDKIT.READY_CHECK
         if snd then pcall(PlaySound, snd, "Master") end
     end

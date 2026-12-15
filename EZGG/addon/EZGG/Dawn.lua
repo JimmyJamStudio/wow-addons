@@ -312,7 +312,7 @@ local function build()
     if btn then return btn end
     T = FP.Theme
     local b = CreateFrame("Button", "EZGGDawnButton", UIParent)
-    b:SetSize(58, 58)
+    b:SetSize(52, 52)
     b:SetFrameStrata("MEDIUM")
     b:SetClampedToScreen(true)
     b:SetMovable(true)
@@ -323,15 +323,16 @@ local function build()
     T.Backdrop(b, T.C.HUD_BG, T.C.ACCENT_BORDER, T.C.ACCENT)
 
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetPoint("TOPLEFT", 3, -5)
-    b.icon:SetPoint("BOTTOMRIGHT", -3, 14)
-    b.icon:SetTexCoord(0.09, 0.91, 0.09, 0.91)
+    b.icon:SetPoint("TOPLEFT", 6, -5)
+    b.icon:SetPoint("BOTTOMRIGHT", -6, 7)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if T.UtilityTrim then T.UtilityTrim(b) end
 
     local tagBg = b:CreateTexture(nil, "OVERLAY")
-    tagBg:SetPoint("BOTTOMLEFT", 1, 1)
-    tagBg:SetPoint("BOTTOMRIGHT", -1, 1)
-    tagBg:SetHeight(13)
-    tagBg:SetColorTexture(0.04, 0.05, 0.08, 0.92)
+    tagBg:SetPoint("BOTTOMLEFT", 2, 2)
+    tagBg:SetPoint("BOTTOMRIGHT", -2, 2)
+    tagBg:SetHeight(12)
+    tagBg:SetColorTexture(0.025, 0.037, 0.05, 0.91)
     b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.tag:SetPoint("CENTER", tagBg, "CENTER", 0, 0)
     b.tag:SetWordWrap(false)
@@ -351,23 +352,20 @@ local function build()
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetPoint("TOPLEFT", 1, -3)
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
-    hl:SetColorTexture(1, 1, 1, 0.14)
+    hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
     b:SetScript("OnDragStart", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
         if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
             self._dragging = true
             self:StartMoving()
         end
     end)
     b:SetScript("OnDragStop", function(self)
-        if not self._dragging then return end
-        self._dragging = nil
-        self._dragAt = GetTime and GetTime() or 0
-        self:StopMovingOrSizing()
-        if FP.Layout then FP.Layout.SaveHUD("dawnBtn", self) end
+        FP.Layout.FinishUtilityDrag("dawnBtn", self)
     end)
     b:SetScript("OnMouseWheel", function(self, delta)
-        if not (IsControlKeyDown and IsControlKeyDown()) then return end
+        if inCombat() or not (IsControlKeyDown and IsControlKeyDown()) then return end
         local nxt = math.floor(((self:GetScale() or 1) + delta * 0.05) * 100 + 0.5) / 100
         if FP.Layout and FP.Layout.SetHUDScale then FP.Layout.SetHUDScale("dawnBtn", self, nxt)
         else self:SetScale(math.max(0.7, math.min(1.6, nxt))) end
@@ -430,7 +428,7 @@ function D.ShowTooltip(self)
     end
     if pending then GameTooltip:AddLine("Switching " .. pending .. " when combat ends.", 1, 0.82, 0.25) end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: which trinket / hide  ·  Shift+Drag: move  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: which trinket / hide  ·  Shift+Drag: move or detach  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
     GameTooltip:Show()
 end
 
@@ -449,7 +447,10 @@ function D.Update()
     local state = D.State()
     if previewing and not state then state = "off" end
     if not state then
-        if btn then btn:Hide() end
+        if btn then
+            btn:Hide()
+            if FP.Layout then FP.Layout.RefreshUtilityDock() end
+        end
         return
     end
     local b = build()
@@ -471,6 +472,7 @@ function D.Update()
         b.icon:SetDesaturated(true)
     end
     b:Show()
+    if FP.Layout then FP.Layout.RefreshUtilityDock() end
     if GameTooltip:IsOwned(b) then D.ShowTooltip(b) end
 end
 
@@ -499,7 +501,7 @@ end
 
 if FP.Layout then
     FP.Layout.RegisterHUD({
-        key = "dawnBtn",
+        key = "dawnBtn", frameName = "EZGGDawnButton",
         label = "EZGG: Argent Dawn switch",
         defaultPoint = { "CENTER", "CENTER", 373, -116 },
         -- Until you place it yourself, it sits just right of the mount button, wherever that is.

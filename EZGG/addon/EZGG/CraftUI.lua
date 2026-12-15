@@ -8,12 +8,12 @@ local T = FP.Theme
 local ROW_H = 21
 local SECTION_LIMIT = 1000
 local SEARCH_LIMIT = 1000
-local WIDTH = 700
+local WIDTH = (T and T.HUB_W) or 926
 local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
 
-local win, scroll, content, search, planBtn, allBtn, profitBtn, specsBtn, groupSetBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
+local win, scroll, content, search, planBtn, allBtn, profitBtn, specsBtn, groupSetBtn, showBtn, sortBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
 local tabs, rows = {}, {}
 local collapsedSections = {}
 
@@ -254,7 +254,7 @@ local function getRow(i)
     r.left:SetWordWrap(false)
     r.mid = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.mid:SetPoint("LEFT", 226, 0)
-    r.mid:SetWidth(316)
+    r.mid:SetWidth(WIDTH - 380)
     r.mid:SetJustifyH("LEFT")
     r.mid:SetWordWrap(false)
     r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -374,24 +374,64 @@ local function withStat(e, mid)
     return tag
 end
 
+-- Every word of the search must appear somewhere (name, stats, source, zone, spec),
+-- in any order: "tooled bracers" finds Tooled Leather Bracers.
+local function searchWords(text)
+    local words = {}
+    for w in ((text or ""):lower()):gmatch("%S+") do words[#words + 1] = w end
+    return words
+end
+
+local function matchesWords(hay, words)
+    for _, w in ipairs(words) do
+        if not hay:find(w, 1, true) then return false end
+    end
+    return true
+end
+
+-- All Recipes view options: which recipes to show and how to order them.
+local SHOW_MODES = { "all", "unlearned", "known" }
+local SHOW_LABEL = { all = "Show: All", unlearned = "Show: Not learned", known = "Show: Known" }
+local SORT_MODES = { "skill", "name" }
+local SORT_LABEL = { skill = "Sort: Skill", name = "Sort: Name" }
+
+local function nextMode(list, cur)
+    for i, m in ipairs(list) do
+        if m == cur then return list[i % #list + 1] end
+    end
+    return list[1]
+end
+
+local function allShow() return FP.db.craftAllShow or "all" end
+local function allSort() return FP.db.craftAllSort or "skill" end
+
+-- Skill order, with recipes whose skill level is unknown (0) at the end.
+local function bySkill(a, b)
+    local ra, rb = (a.req or 0) > 0 and a.req or math.huge, (b.req or 0) > 0 and b.req or math.huge
+    if ra ~= rb then return ra < rb end
+    return a.name < b.name
+end
+
+-- "[165] " in front of a recipe: the skill it needs ("[?]" when the data has none).
+local function levelTag(e)
+    return string.format("|cff8a909e[%s]|r ", (e.req or 0) > 0 and tostring(e.req) or "?")
+end
+
 local function searchResults(prof, text)
     local lib = C.Lib()
     local out = {}
-    text = text:lower()
+    local words = searchWords(text)
     for id, r in pairs(lib and lib:GetRecipes(prof.id) or {}) do
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
         if not hidden and C.Craftable(r) and r.name then
             local sum = r.craftedItemId and C.ItemSummary and C.ItemSummary(r.craftedItemId) or ""
-            if r.name:lower():find(text, 1, true) or (sum ~= "" and sum:lower():find(text, 1, true)) then
+            if matchesWords((r.name .. " " .. sum):lower(), words) then
                 local e = entryFor(prof, id, r)
                 if e then out[#out + 1] = e end
             end
         end
     end
-    table.sort(out, function(a, b)
-        if a.req ~= b.req then return a.req < b.req end
-        return a.name < b.name
-    end)
+    table.sort(out, bySkill)
     return out
 end
 
@@ -402,11 +442,11 @@ local function buildKnown(prof, text)
     local lib = C.Lib()
     local bags, bank = C.Inventory()
     local list = {}
-    text = text:lower()
+    local words = searchWords(text)
     for id, r in pairs(lib:GetRecipes(prof.id) or {}) do
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
         if not hidden and C.Craftable(r) and C.IsLearned(prof.id, id)
-                and (text == "" or (r.name and r.name:lower():find(text, 1, true))) then
+                and (#words == 0 or (r.name and matchesWords(r.name:lower(), words))) then
             local e = entryFor(prof, id, r)
             if e then
                 e.crafts = C.MaxCrafts(r.reagents, bags, bank)
@@ -443,16 +483,29 @@ local function buildAllRecipes(prof, text)
     local lib = C.Lib()
     local list = {}
     local needle = (text or ""):lower()
+    local words = searchWords(needle)
+    local show = allShow()
+    local knownN, totalN = 0, 0
     for id, r in pairs(lib and lib:GetRecipes(prof.id) or {}) do
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
-        if not hidden and C.Craftable(r) and r.name then
-            local e = entryFor(prof, id, r)
+        if not hidden and r.name then
+            local e = C.Craftable(r) and entryFor(prof, id, r) or nil
+            if not e then
+                -- A Forever recipe the data knows only by name (no level, reagents or item):
+                -- still listed so a search finds it, shown as "[?]" with no craft goal button.
+                e = { id = id, prof = prof.id, name = r.name, req = 0, color = "unknown", chance = 0,
+                      skillUps = 1, learned = C.IsLearned(prof.id, id), nameOnly = true }
+                if lib.GetRecipeSources then e.sources = lib:GetRecipeSources(id) end
+            end
             if e then
+                totalN = totalN + 1
+                if e.learned then knownN = knownN + 1 end
                 local srcStr = sourceText(e, true)
                 local spTag = e.spec and C.SpecName(e.spec)
                 local sum = e.craftedItemId and C.ItemSummary and C.ItemSummary(e.craftedItemId) or ""
                 local hay = (e.name .. " " .. srcStr .. " " .. (spTag or "") .. " " .. sum):lower()
-                if needle == "" or hay:find(needle, 1, true) then
+                local wanted = show == "all" or (show == "known") == (e.learned and true or false)
+                if wanted and matchesWords(hay, words) then
                     e._srcStr = withStat(e, srcStr)
                     e._spTag = spTag
                     list[#list + 1] = e
@@ -460,14 +513,13 @@ local function buildAllRecipes(prof, text)
             end
         end
     end
-    table.sort(list, function(a, b)
-        if a.req ~= b.req then return a.req < b.req end
-        return a.name < b.name
-    end)
-    local knownN = 0
-    for _, e in ipairs(list) do if e.learned then knownN = knownN + 1 end end
-    addLine("note", string.format("%s catalog: |cff33f29e%d|r known / |cffffffff%d|r total recipes.  |cff808080Click any unlearned NPC recipe for a TomTom arrow; search by name, spec, stat, or zone.|r",
-        prof.name, knownN, #list))
+    if allSort() == "name" then
+        table.sort(list, function(a, b) return a.name < b.name end)
+    else
+        table.sort(list, bySkill)
+    end
+    addLine("note", string.format("%s catalog: |cff33f29e%d|r known / |cffffffff%d|r total.  |cff808080[n] is the skill a recipe needs. Search any words: name, stat, source or zone.|r",
+        prof.name, knownN, totalN))
     addLine("gap")
     local bySet = (FP.db.craftGroupBySet ~= false)
     if bySet and C.GroupRecipesBySet and #list > 0 then
@@ -476,16 +528,19 @@ local function buildAllRecipes(prof, text)
             local secTitle = string.format("%s  |cff8a909e(%d/%d known)|r", g.name, g.known, #g.items)
             addSection(secTitle, g.items, function(e)
                 local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
-                local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
-                addLine("all", colored(e) .. sp, e._srcStr, right, e, plus(e))
+                local right = e.learned and "|cff33f29eKnown|r" or ""
+                addLine("all", levelTag(e) .. colored(e) .. sp, e._srcStr, right, e, not e.nameOnly and plus(e) or nil)
             end, "", 700, "allset:" .. prof.id .. ":" .. g.name, false)
         end
     else
-        local title = needle ~= "" and ("Recipes matching \"" .. text .. "\"") or ("All " .. prof.name .. " recipes")
+        local title = needle ~= "" and ("Recipes matching \"" .. text .. "\"")
+            or (show == "unlearned" and (prof.name .. " recipes you don't know"))
+            or (show == "known" and (prof.name .. " recipes you know"))
+            or ("All " .. prof.name .. " recipes")
         addSection(title, list, function(e)
             local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
-            local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
-            addLine("all", colored(e) .. sp, e._srcStr, right, e, plus(e))
+            local right = e.learned and "|cff33f29eKnown|r" or ""
+            addLine("all", levelTag(e) .. colored(e) .. sp, e._srcStr, right, e, not e.nameOnly and plus(e) or nil)
         end, "No recipes match your filter.", 700)
     end
 end
@@ -529,7 +584,7 @@ local function buildSpecs(prof, text)
                     local srcStr = sourceText(e, true)
                     local sum = e.craftedItemId and C.ItemSummary and C.ItemSummary(e.craftedItemId) or ""
                     local hay = (e.name .. " " .. srcStr .. " " .. (C.SpecName(sid) or "") .. " " .. sum):lower()
-                    if needle == "" or hay:find(needle, 1, true) then
+                    if matchesWords(hay, searchWords(needle)) then
                         e._srcStr = withStat(e, srcStr)
                         bySpec[sid] = bySpec[sid] or {}
                         bySpec[sid][#bySpec[sid] + 1] = e
@@ -603,8 +658,8 @@ local function buildSpecs(prof, text)
             addLine("note", "|cff8a909e  No specialization recipes match your filter.|r")
         else
             for _, e in ipairs(list) do
-                local right = e.learned and "|cff33f29eKnown|r" or ("|cff8a909e" .. e.req .. "|r")
-                addLine("spec", "  " .. colored(e), e._srcStr, right, e, plus(e))
+                local right = e.learned and "|cff33f29eKnown|r" or ""
+                addLine("spec", "  " .. levelTag(e) .. colored(e), e._srcStr, right, e, plus(e))
             end
         end
         addLine("gap")
@@ -1172,8 +1227,14 @@ end
 
 local function render()
     local dataIdx = 0
+    local rowY=0
     for i, line in ipairs(lines) do
         local r = getRow(i)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT",0,-rowY)
+        local height = line.kind=="gap" and 8 or ROW_H
+        r:SetHeight(height)
+        rowY = rowY + height
         r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
         r.click, r.tip, r.itemTip = line.click, line.tip, line.itemTip
         local isHeader = line.kind == "header"
@@ -1223,7 +1284,7 @@ local function render()
         local r = rows[i]
         r:Hide(); r.entry, r.mat, r.click, r.tip, r.itemTip = nil, nil, nil, nil, nil
     end
-    content:SetHeight(math.max(#lines * ROW_H, 1))
+    content:SetHeight(math.max(rowY, 1))
 end
 
 ---------------------------------------------------------------------------
@@ -1309,6 +1370,30 @@ local function build()
         GameTooltip:Show()
     end)
     groupSetBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- All Recipes: which recipes to show, and in what order.
+    local function cycleButton(width, onClick, title, body)
+        local b = T.Button(win, width, 22, "", { small = true })
+        b:SetScript("OnClick", function()
+            onClick()
+            UI.Update()
+            scroll:SetVerticalScroll(0)
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(title, 0.2, 0.95, 0.62)
+            GameTooltip:AddLine(body, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return b
+    end
+    sortBtn = cycleButton(86, function() FP.db.craftAllSort = nextMode(SORT_MODES, allSort()) end,
+        "Sort recipes", "Click to switch between skill level (lowest first, unknown levels last) and name (A to Z).")
+    sortBtn:SetPoint("TOPRIGHT", -14, -110)
+    showBtn = cycleButton(118, function() FP.db.craftAllShow = nextMode(SHOW_MODES, allShow()) end,
+        "Show recipes", "Click to switch between every recipe, only recipes you haven't learned, and only recipes you know.")
+    showBtn:SetPoint("RIGHT", sortBtn, "LEFT", -6, 0)
 
     -- Goals tab buttons
     ahBtn = smallButton("Search AH", 88, function() FP.Goals.SearchAH() end,
@@ -1428,6 +1513,15 @@ function UI.Update()
             groupSetBtn:SetText(on and "By Set: ON" or "By Set: OFF")
         end
     end
+    local onAll = onProf and view == "all"
+    showBtn:SetShown(onAll)
+    sortBtn:SetShown(onAll)
+    if onAll then
+        showBtn:SetText(SHOW_LABEL[allShow()] or SHOW_LABEL.all)
+        showBtn:SetActive(allShow() ~= "all")
+        sortBtn:SetText(SORT_LABEL[allSort()] or SORT_LABEL.skill)
+        sortBtn:SetActive(allSort() ~= "skill")
+    end
     if onProf then
         planBtn:SetActive(view == "plan")
         allBtn:SetActive(view == "all")
@@ -1439,7 +1533,7 @@ function UI.Update()
     elseif UI.selected == FAVOR_TAB then
         search.hint:SetText("Any profession")
     elseif view == "all" then
-        search.hint:SetText("Filter all / zone")
+        search.hint:SetText("Search name, stat, zone")
     elseif view == "specs" then
         search.hint:SetText("Filter spec recipes")
     elseif view == "profit" then
@@ -1461,7 +1555,8 @@ function UI.Update()
         skillBar:SetProgress(current.skill or 0, current.maxSkill or 300)
         skillBar:Show()
         scroll:ClearAllPoints()
-        scroll:SetPoint("TOPLEFT", 14, -112)
+        -- All Recipes has its own Show / Sort row above the list.
+        scroll:SetPoint("TOPLEFT", 14, onAll and -136 or -112)
         scroll:SetPoint("BOTTOMRIGHT", -30, 14)
     else
         skillBar:Hide()

@@ -886,4 +886,40 @@ QM.Changed()
 fails(units.nameplate5.raidIcon == 0, "our native mark cleared when turned off")
 fails(units.mouseover.raidIcon == 6, "foreign mark never cleared when turned off")
 
+-- Reopen the same canvas without changing map, dimensions or zoom.
+local lines, hides = {}, 0
+local function newLine()
+    local l = {}
+    function l:SetThickness() end
+    function l:SetColorTexture() end
+    function l:SetStartPoint() end
+    function l:SetEndPoint() end
+    function l:Show() self.visible = true end
+    function l:Hide() self.visible = false; hides = hides + 1 end
+    lines[#lines+1] = l
+    return l
+end
+local canvas = { CreateLine = newLine, GetWidth = function() return 800 end, GetHeight = function() return 600 end }
+local mapID = 1449
+WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return mapID end }
+function CreateFrame(_, name, parent)
+    local f = makeFrame(name, parent)
+    f.CreateLine = newLine
+    function f:SetAllPoints() end
+    function f:SetShown(v) self.shown = v end
+    function f:SetText() end
+    return f
+end
+QM.ToggleDevilsaurRoutes(true)
+local overlay = namedFrames.EZGGDevilsaurOverlay
+fails(lines[1] and lines[1].visible, "Routes drawn")
+overlay.scripts.OnHide()
+fails(not lines[1].visible, "Map hide clears lines")
+overlay.scripts.OnUpdate()
+fails(lines[1].visible, "Reopening restores cached routes")
+mapID = 1
+overlay.scripts.OnUpdate()
+local count = hides
+overlay.scripts.OnUpdate()
+fails(not lines[1].visible and hides == count, "No repeated hides outside route zones")
 print("OK questmarks")

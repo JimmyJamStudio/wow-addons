@@ -403,4 +403,13 @@ do
     GetTime = origGetTime
 end
 
+local originalCooldowns, scans = C.ProfessionCooldowns, 0
+C.ProfessionCooldowns = function()
+    scans = scans + 1
+    return {}
+end
+fire("SPELL_UPDATE_COOLDOWN")
+fails(scans == 1, "One cooldown snapshot per refresh")
+C.ProfessionCooldowns = originalCooldowns
+
 print("OK crafting")

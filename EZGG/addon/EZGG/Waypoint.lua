@@ -94,11 +94,11 @@ end
 local function toWorldPos(mapID, x, y)
     if not (mapID and x and y and C_Map and C_Map.GetWorldPosFromMapPos) then return nil end
     local ok, instID, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, mapVec(x, y))
-    if not (ok and instID and pos) then return nil end
+    if not ok or (issecretvalue and issecretvalue(pos)) or not pos then return nil end
     instID = safeNum(instID)
     if not instID then return nil end
     local wx, wy
-    if type(pos) == "table" then
+    if type(pos) == "table" or type(pos) == "userdata" then
         if pos.GetXY then
             local okXY, a, b = pcall(pos.GetXY, pos)
             if okXY then wx, wy = a, b end
@@ -115,12 +115,13 @@ end
 
 -- Get player's current mapID & normalized (x, y)
 local function playerMapPos()
-    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+    if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
     local okM, mapID = pcall(C_Map.GetBestMapForUnit, "player")
     mapID = okM and safeNum(mapID) or nil
     if not mapID then return nil end
+    if not C_Map.GetPlayerMapPosition then return mapID end
     local okP, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-    if not (okP and pos) then return mapID, nil, nil end
+    if not okP or (issecretvalue and issecretvalue(pos)) or not pos then return mapID end
     local px, py
     if pos.GetXY then
         local okXY, a, b = pcall(pos.GetXY, pos)
@@ -148,20 +149,70 @@ end
 -- Player (mapID, x, y, instanceID, worldX, worldY), computed once per tick / per closest-search.
 local function playerWorld()
     local pMap, px, py = playerMapPos()
-    if not (pMap and px and py) then return nil end
+    if not (px and py) then
+        -- Some clients expose world yards without a map pin. Never combine
+        -- these with a different instance or treat a zero placeholder as real.
+        if UnitPosition then
+            local ok, x, y, _, inst = pcall(UnitPosition, "player")
+            if ok then
+                x, y, inst = safeNum(x), safeNum(y), safeNum(inst)
+                if x and y and inst and inst >= 0 and (x ~= 0 or y ~= 0) then
+                    return pMap, nil, nil, inst, x, y
+                end
+            end
+        end
+        return pMap
+    end
     local pInst, pwx, pwy = toWorldPos(pMap, px, py)
     return pMap, px, py, pInst, pwx, pwy
 end
 
+-- Some places exist under more than one map ID (battlegrounds above all: a quest's
+-- Alterac Valley can be a different map ID from the one the game puts you on). Two
+-- map IDs with the same name and type are treated as one map. Answers are cached.
+local sameMapCache = {}
+local function sameNamedMap(a, b)
+    if not (a and b) or a == b then return a == b end
+    local key = a < b and (a .. ":" .. b) or (b .. ":" .. a)
+    local hit = sameMapCache[key]
+    if hit == nil then
+        hit = false
+        if C_Map and C_Map.GetMapInfo then
+            local okA, ia = pcall(C_Map.GetMapInfo, a)
+            local okB, ib = pcall(C_Map.GetMapInfo, b)
+            if okA and okB and type(ia) == "table" and type(ib) == "table"
+                and type(ia.name) == "string" and ia.name ~= "" and ia.name == ib.name
+                and ia.mapType == ib.mapType then
+                hit = true
+            end
+        end
+        sameMapCache[key] = hit
+    end
+    return hit
+end
+
+-- Yards between two points on one map, from the map's size (or a 1500 x 1000 guess).
+local function planarVector(mapID, px, py, tx, ty)
+    local mw, mh = 1500, 1000
+    if C_Map and C_Map.GetMapWorldSize then
+        local okS, wS, hS = pcall(C_Map.GetMapWorldSize, mapID)
+        if okS and safeNum(wS) and wS > 0 and safeNum(hS) and hS > 0 then
+            mw, mh = wS, hS
+        end
+    end
+    local dxNorth = -(ty - py) * mh
+    local dyWest  = -(tx - px) * mw
+    local dist = math.sqrt(dxNorth * dxNorth + dyWest * dyWest)
+    local bearing = math.atan2(dyWest, dxNorth)
+    return dist, bearing, true
+end
+
 local function vectorTo(wp, pMap, px, py, pInst, pwx, pwy)
-    if not (pMap and px and py) then return nil, nil, false end
+    if not pInst and not (pMap and px and py) then return nil, nil, false, "position" end
 
     -- 1. Preferred: cross-zone world yard coordinates via C_Map.GetWorldPosFromMapPos
     local tInst, twx, twy = targetWorldPos(wp)
-    if pInst and tInst then
-        if pInst ~= tInst then
-            return nil, nil, false -- different continent / instance
-        end
+    if pInst and tInst and pInst == tInst then
         local dx = twx - pwx -- +North
         local dy = twy - pwy -- +West
         local dist = math.sqrt(dx * dx + dy * dy)
@@ -169,23 +220,16 @@ local function vectorTo(wp, pMap, px, py, pInst, pwx, pwy)
         return dist, bearing, true
     end
 
-    -- 2. Fallback: same-map planar yards via GetMapWorldSize (or 1500yd default)
-    if pMap == wp.mapID then
-        local mw, mh = 1500, 1000
-        if C_Map and C_Map.GetMapWorldSize then
-            local okS, wS, hS = pcall(C_Map.GetMapWorldSize, pMap)
-            if okS and type(wS) == "number" and wS > 0 and type(hS) == "number" and hS > 0 then
-                mw, mh = wS, hS
-            end
-        end
-        local dxNorth = -(wp.y - py) * mh
-        local dyWest  = -(wp.x - px) * mw
-        local dist = math.sqrt(dxNorth * dxNorth + dyWest * dyWest)
-        local bearing = math.atan2(dyWest, dxNorth)
-        return dist, bearing, true
+    -- 2. Fallback: same map (or the same place under another map ID), planar yards
+    if px and py and (pMap == wp.mapID or sameNamedMap(pMap, wp.mapID)) then
+        return planarVector(pMap, px, py, wp.x, wp.y)
     end
 
-    return nil, nil, false
+    if pInst and tInst then
+        return nil, nil, false, "map" -- different continent / instance
+    end
+    if not (px and py) then return nil, nil, false, "position" end
+    return nil, nil, false, "map"
 end
 
 -- Compute (distYards, bearingRadCCWFromNorth, sameContinent) from player to waypoint `wp`.
@@ -236,6 +280,7 @@ local function syncNativePin(wp)
 end
 
 local function playArrivalSound()
+    if FP.AlertSoundAllowed and not FP.AlertSoundAllowed("arrival") then return end
     if not (cfg().sound and FP.db and FP.db.sound ~= false and PlaySound and SOUNDKIT) then return end
     local snd = SOUNDKIT.MAP_PING or SOUNDKIT.IG_QUEST_LOG_OPEN or SOUNDKIT.READY_CHECK
     if snd then pcall(PlaySound, snd, "Master") end
@@ -300,32 +345,38 @@ local function formatETA(dist, speed)
     return string.format("%ds", sec)
 end
 
--- Select the closest 3D perspective frame (0..63 on 8x8 arrow3d.tga sprite sheet) for relative bearing CCW from forward.
+-- The two halves of arrow3d.tga share a 16-column, 128-heading layout.
+-- Each heading advances counterclockwise from straight ahead.
 local function setArrowAngle(tex, relRad)
-    if not tex then return end
-    local a = (relRad or 0) % TWO_PI
-    local idx = math.floor((a / TWO_PI) * 64 + 0.5) % 64
+    local idx = math.floor(relRad / TWO_PI * 128 + 0.5) % 128
     if tex._frameIdx == idx then return end
-    local col = idx % 8
-    local row = math.floor(idx / 8)
-    local u1, u2 = col / 8, (col + 1) / 8
-    local v1, v2 = row / 8, (row + 1) / 8
-    if tex.SetTexCoord then tex:SetTexCoord(u1, u2, v1, v2) end
+    local u, v = (idx % 16) / 16, math.floor(idx / 16) / 16
+    tex.rim:SetTexCoord(u, u + 1/16, v, v + 1/16)
+    tex:SetTexCoord(u, u + 1/16, v + 0.5, v + 0.5 + 1/16)
     tex._frameIdx = idx
 end
--- Tint the arrow smoothly by how closely the player is lined up with the target:
---   < 15 deg : Bright Electric Emerald (#33f29e)
---   15-95 deg: Warm Gold (#ffd240)
---   > 95 deg : Coral Amber (#ff6e48)
-local function arrowColorForAngle(absRel)
-    if absRel < 0.26 then -- ~15 deg
-        return 0.20, 0.95, 0.62
-    elseif absRel < 1.65 then -- ~95 deg
-        local t = (absRel - 0.26) / (1.65 - 0.26)
-        return 0.20 + 0.80 * t, 0.95 - 0.13 * t, 0.62 - 0.37 * t
-    else
-        return 1.00, 0.44, 0.28
+
+-- Keep the metal untinted while the crystal shifts from emerald to gold
+-- to coral. Fade both layers when the bearing is unavailable.
+local function updateArrow(tex, rel)
+    local effects = cfg().effects ~= false
+    if tex._bearing == rel and tex._effects == effects then return end
+    tex._bearing, tex._effects = rel, effects
+    local alignment = rel and clamp01(1 - math.abs(rel) / 0.26) or 0
+    tex.glow:SetAlpha(effects and alignment * 0.58 or 0)
+    if not rel then
+        setArrowAngle(tex, 0)
+        tex.rim:SetVertexColor(0.65, 0.72, 0.84, 0.7)
+        tex:SetVertexColor(0.65, 0.72, 0.84, 0.7)
+        return
     end
+    setArrowAngle(tex, rel)
+    tex.rim:SetVertexColor(1, 1, 1, 1)
+    local angle = math.abs(rel)
+    local gold = clamp01((angle - 0.26) / 1.39)
+    local coral = clamp01((angle - 1.65) / 0.61)
+    tex:SetVertexColor(0.20 + 0.80 * gold, 0.95 - 0.13 * gold - 0.38 * coral,
+        0.62 - 0.37 * gold + 0.03 * coral, 1)
 end
 
 ---------------------------------------------------------------------------
@@ -369,6 +420,14 @@ local function showMenu(anchor)
         value = function()
             cfg().boxed = not cfg().boxed
             W.ApplyStyle()
+        end,
+    }
+    entries[#entries + 1] = {
+        text = (cfg().effects ~= false and "|cff33f29e[x]|r " or "[ ] ") .. "Alignment glow and arrival pulse",
+        value = function()
+            cfg().effects = cfg().effects == false
+            if not cfg().effects then hud.pulse:Hide() end
+            W.Tick()
         end,
     }
     entries[#entries + 1] = {
@@ -460,14 +519,44 @@ local function ensureHUD()
         T.Backdrop(f, T.C.HUD_BG, T.C.BORDER_MED, T.C.ACCENT)
     end
 
-    -- 64-angle 3D perspective beveled arrow (Media/arrow3d.tga, 8x8 sprite sheet)
+    local rim = f:CreateTexture(nil, "ARTWORK")
     local arrow = f:CreateTexture(nil, "OVERLAY")
-    arrow:SetSize(56, 56)
-    arrow:SetPoint("TOP", 0, -2)
+    arrow:SetSize(64, 64)
+    arrow:SetPoint("TOP", 0, 2)
     local texPath = (T and T.MEDIA and T.MEDIA.ARROW3D) or "Interface\\AddOns\\EZGG\\Media\\arrow3d.tga"
     arrow:SetTexture(texPath)
-    setArrowAngle(arrow, 0)
-    arrow:SetVertexColor(0.20, 0.95, 0.62, 1)
+    rim:SetTexture(texPath)
+    rim:SetAllPoints(arrow)
+    arrow.rim = rim
+    local masks = "Interface\\AddOns\\EZGG\\Media\\waypoint-fx.tga"
+    local glow = f:CreateTexture(nil, "BORDER")
+    glow:SetTexture(masks)
+    glow:SetTexCoord(0, 0.5, 0, 1)
+    glow:SetVertexColor(0.10, 1, 0.62)
+    glow:SetSize(92, 84)
+    glow:SetPoint("CENTER", arrow, "CENTER")
+    arrow.glow = glow
+
+    -- A sibling can finish its short fade after the last waypoint hides the HUD.
+    local pulse = CreateFrame("Frame", nil, UIParent)
+    pulse:SetPoint("CENTER", arrow, "CENTER")
+    pulse:EnableMouse(false)
+    local ring = pulse:CreateTexture(nil, "ARTWORK")
+    ring:SetAllPoints()
+    ring:SetTexture(masks)
+    ring:SetTexCoord(0.5, 1, 0, 1)
+    ring:SetVertexColor(1, 0.80, 0.32)
+    pulse:SetScript("OnUpdate", function(self, dt)
+        self.age = self.age + dt
+        local t = math.min(1, self.age / 0.45)
+        local size = 42 + 46 * (1 - (1 - t)^2)
+        self:SetSize(size, size)
+        self:SetAlpha((1 - t)^2)
+        if t == 1 then self:Hide() end
+    end)
+    pulse:Hide()
+    f.pulse = pulse
+    updateArrow(arrow, 0)
     f.arrow = arrow
 
     -- Queue counter badge tucked beside arrow (shown when >= 2 waypoints queued)
@@ -496,7 +585,7 @@ local function ensureHUD()
     f.clrBtn = clrBtn
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    title:SetPoint("TOP", arrow, "BOTTOM", 0, -2)
+    title:SetPoint("TOP", arrow, "BOTTOM", 0, 2)
     title:SetWidth(280)
     title:SetJustifyH("CENTER")
     title:SetWordWrap(false)
@@ -644,14 +733,22 @@ local function setWaypointText(primary, secondary)
     end
 end
 
+-- Inside battlegrounds and dungeons the game gives addons no position and no facing,
+-- so the arrow steps aside there (waypoints are kept) and returns when you leave.
+local pausedNoted = false
+local function inInstance()
+    if not IsInInstance then return false end
+    local ok, inside = pcall(IsInInstance)
+    return ok and inside and true or false
+end
+
 function W.Tick()
     if not hud then return end
     if hudPreviewing and #queue == 0 then
         setWaypointText("|cffffe066Myranda the Hag|r", "|cffb8c4d8The Testament of Rexxar|r")
         setTextIfChanged(hud.dist, "|cffffffff142 yd|r |cff8a909e· 14s|r")
         setTextIfChanged(hud.qBadge, "|cff8a909e1/3|r")
-        hud.arrow:SetVertexColor(0.20, 0.95, 0.62, 1)
-        setArrowAngle(hud.arrow, 0.22)
+        updateArrow(hud.arrow, 0.22)
         hud:Show()
         return
     end
@@ -665,14 +762,33 @@ function W.Tick()
     setWaypointText(mainLbl, subLbl)
     setTextIfChanged(hud.qBadge, #queue > 1 and string.format("|cff33f29e%d|r|cff7c8594/%d|r", activeIdx, #queue) or "")
 
-    local dist, bearing, same = W.ComputeVector(wp)
+    local dist, bearing, same, reason = W.ComputeVector(wp)
     local nowT = (GetTime and GetTime()) or 0
+
+    if reason == "position" and inInstance() then
+        if not pausedNoted then
+            pausedNoted = true
+            FP:Print("Waypoint arrow paused: the game hides your position in battlegrounds and dungeons. "
+                .. "Your waypoints are kept and the arrow comes back when you leave.")
+        end
+        hud:Hide()
+        return
+    end
 
     -- Check arrival auto-clear!
     local arrival = wp.arrival or cfg().arrival or 12
     if same and dist and dist <= arrival and not wp.persistent then
         local arrivedTitle = wp.title or "waypoint"
         playArrivalSound()
+        if FP.db.alertArrivals and FP.ScreenAlert then
+            FP.ScreenAlert(arrivedTitle, nil, "arrival")
+        end
+        if cfg().effects ~= false then
+            hud.pulse.age = 0
+            hud.pulse:SetSize(42, 42)
+            hud.pulse:SetAlpha(1)
+            hud.pulse:Show()
+        end
         table.remove(queue, activeIdx)
         lastDist, lastDistTime, smoothSpeed = nil, nil, nil
         if #queue > 0 then
@@ -707,24 +823,26 @@ function W.Tick()
         facing = okF and safeNum(facing) or nil
         if facing then
             local rel = wrapAngle(bearing - facing)
-            setArrowAngle(hud.arrow, rel)
-            local r, g, b = arrowColorForAngle(math.abs(rel))
-            hud.arrow:SetVertexColor(r, g, b, 1)
+            updateArrow(hud.arrow, rel)
             local eta = formatETA(dist, smoothSpeed)
             local dStr = formatDistance(dist)
-            setTextIfChanged(hud.dist, string.format("|cffffffff%s|r |cff8a909e· %s|r", dStr, eta or wpMapName(wp)))
+            local detail = eta or (not wp.autoTitle and wpMapName(wp))
+            setTextIfChanged(hud.dist, "|cffffffff" .. dStr .. "|r" .. (detail and " |cff8a909e· " .. detail .. "|r" or ""))
         else
             -- Inside an instance where WoW hides GetPlayerFacing()
-            hud.arrow:SetVertexColor(0.55, 0.62, 0.72, 0.65)
-            setTextIfChanged(hud.dist, string.format("|cffffffff%s|r |cff8a909e(in instance)|r", formatDistance(dist)))
+            updateArrow(hud.arrow, nil)
+            setTextIfChanged(hud.dist, string.format("|cffffffff%s|r |cff8a909e· Facing unavailable|r", formatDistance(dist)))
         end
     else
-        hud.arrow:SetVertexColor(0.65, 0.72, 0.84, 0.70)
-        setArrowAngle(hud.arrow, 0)
+        -- No direction: grey the arrow and say why, so it never looks frozen.
+        updateArrow(hud.arrow, nil)
+        lastDist, lastDistTime, smoothSpeed = nil, nil, nil
         if not wp._offLabel then
             wp._offLabel = string.format("|cffffd240%s|r |cff8a909e(%.0f, %.0f)|r", wpMapName(wp), wp.x * 100, wp.y * 100)
         end
-        setTextIfChanged(hud.dist, wp._offLabel)
+        local status = reason == "position" and "position hidden" or "other map"
+        setTextIfChanged(hud.dist, wp.autoTitle and ("|cffb8c4d8" .. status .. "|r")
+            or (wp._offLabel .. " |cff8a909e· " .. status .. "|r"))
     end
     hud:Show()
 end
@@ -771,7 +889,7 @@ function W.Add(mapID, x, y, opts)
     -- Deduplicate near-identical coordinates on the same map when queuing multiple waypoints
     for i, ex in ipairs(queue) do
         if ex.mapID == mapID and math.abs(ex.x - nx) < 0.002 and math.abs(ex.y - ny) < 0.002 then
-            ex.title = label
+            ex.title, ex.autoTitle = label, not opts.title
             activeIdx = i
             syncNativePin(ex)
             W.RefreshHUD()
@@ -786,6 +904,7 @@ function W.Add(mapID, x, y, opts)
         x          = nx,
         y          = ny,
         title      = label,
+        autoTitle  = not opts.title,
         arrival    = opts.arrival,
         persistent = opts.persistent and true or false,
     }
@@ -799,7 +918,9 @@ function W.Add(mapID, x, y, opts)
     syncNativePin(W.Active())
     W.RefreshHUD()
 
-    if not opts.quiet then
+    if not opts.quiet and wp.autoTitle then
+        FP:Print("|cff33f29eArrow set:|r " .. label)
+    elseif not opts.quiet then
         FP:Print(string.format("|cff33f29eArrow set:|r %s |cff8a909e(%s %.1f, %.1f)|r",
             label, mapName(mapID), nx * 100, ny * 100))
     end
@@ -877,11 +998,61 @@ end
 --   /way 47.5 74.5 Corrupted Cat Figurine
 --   /way Mount Hyjal 47.5 74.5 Ta'shkal
 --   /way clear | next | closest
+-- `/way debug`: what the game reports about you and the active waypoint, for
+-- working out why the arrow can't point.
+function W.Debug()
+    local wp = W.Active()
+    local pMap, px, py, pInst, pwx, pwy = playerWorld()
+    FP:Print(string.format("You: map %s (%s), position %s, world %s.",
+        tostring(pMap), pMap and mapName(pMap) or "?",
+        (px and py) and string.format("%.1f, %.1f", px * 100, py * 100) or "hidden",
+        pInst and string.format("instance %d (%.0f, %.0f)", pInst, pwx or 0, pwy or 0) or "hidden"))
+    if not wp then
+        FP:Print("No active waypoint.")
+        return
+    end
+    local tInst = targetWorldPos(wp)
+    local dist, _, same, reason = vectorTo(wp, pMap, px, py, pInst, pwx, pwy)
+    FP:Print(string.format("Waypoint: %s, map %d (%s) at %.1f, %.1f, world %s.",
+        wp.title or "waypoint", wp.mapID, mapName(wp.mapID), wp.x * 100, wp.y * 100,
+        tInst and ("instance " .. tInst) or "unknown"))
+    -- What each position source gives back: a number, nothing, a hidden (secret) value or an error.
+    local function probe(fn, ...)
+        if not fn then return "missing" end
+        local ok, a, b = pcall(fn, ...)
+        if not ok then return "error" end
+        if a == nil then return "nil" end
+        if issecretvalue and issecretvalue(a) then return "hidden" end
+        if type(a) == "table" or type(a) == "userdata" then
+            local okXY, x, y = pcall(function() return a:GetXY() end)
+            if not okXY then return "table" end
+            if issecretvalue and (issecretvalue(x) or issecretvalue(y)) then return "hidden xy" end
+            return string.format("%s, %s", tostring(x), tostring(y))
+        end
+        if issecretvalue and issecretvalue(b) then return "hidden" end
+        return tostring(a) .. (b ~= nil and (", " .. tostring(b)) or "")
+    end
+    local iType
+    if IsInInstance then
+        local ok, _, t = pcall(IsInInstance)
+        if ok then iType = t end
+    end
+    FP:Print(string.format("Sources: map pos [%s], UnitPosition [%s], facing [%s], instance type [%s].",
+        probe(C_Map and C_Map.GetPlayerMapPosition, pMap or 0, "player"),
+        probe(UnitPosition, "player"), probe(GetPlayerFacing), tostring(iType)))
+    if same and dist then
+        FP:Print(string.format("Arrow OK: %s away.", formatDistance(dist)))
+    else
+        FP:Print("Arrow can't point: " .. (reason == "position" and "the game hides your position here."
+            or "you and the waypoint are on different maps."))
+    end
+end
+
 function W.Command(msg)
     msg = (msg or ""):match("^%s*(.-)%s*$")
     local low = msg:lower()
     if low == "" or low == "help" then
-        FP:Print("Waypoint arrow: |cffffffff/way <x> <y> [label]|r, |cffffffff/way <zone> <x> <y> [label]|r, |cffffffff/way next|r, |cffffffff/way clear|r.")
+        FP:Print("Waypoint arrow: |cffffffff/way <x> <y> [label]|r, |cffffffff/way <zone> <x> <y> [label]|r, |cffffffff/way next|r, |cffffffff/way clear|r, |cffffffff/way debug|r.")
         return
     elseif low == "clear" or low == "reset" or low == "off" then
         W.ClearAll()
@@ -889,6 +1060,9 @@ function W.Command(msg)
     elseif low == "next" then
         local wp = W.Next()
         if wp then FP:Print("Waypoint: " .. (wp.title or "next")) else FP:Print("No active waypoints.") end
+        return
+    elseif low == "debug" or low == "why" then
+        W.Debug()
         return
     elseif low == "closest" then
         local wp = W.SelectClosest()
@@ -937,6 +1111,16 @@ if FP.Layout and FP.Layout.RegisterHUD then
         end,
     })
 end
+
+-- Zoning in or out re-checks whether the arrow can show (it hides itself while paused).
+local function recheckZone()
+    if not inInstance() then pausedNoted = false end
+    if #queue > 0 and FP.Schedule then
+        FP:Schedule("waypointzone", 1, function() W.RefreshHUD() end)
+    end
+end
+FP:On("PLAYER_ENTERING_WORLD", recheckZone)
+FP:On("ZONE_CHANGED_NEW_AREA", recheckZone)
 
 -- Claim `/way` cleanly only if TomTom is not installed; `/ezgg way` always works!
 FP:On("PLAYER_LOGIN", function()

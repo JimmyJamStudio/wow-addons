@@ -216,7 +216,7 @@ fails(#purchases == 6, "bought 6 lots of 200 arrows = 1200 (got " .. #purchases 
 for _, p in ipairs(purchases) do fails(p.index == 3, "only bought arrows, not low-tier food/drink") end
 local sawBought, sawSkipped = false, false
 for _, msg in ipairs(printed) do
-    if msg:find("Auto%-bought 1200 Jagged Arrow") then sawBought = true end
+    if msg:find("Auto%-buy requested 1200 Jagged Arrow") then sawBought = true end
     if msg:find("Skipped auto%-buy:") and msg:find("Food") and msg:find("Drink") then sawSkipped = true end
 end
 fails(sawBought, "printed auto-bought summary")
@@ -229,8 +229,13 @@ fire("MERCHANT_CLOSED")
 -- 6. Shift held skips auto-buy
 shiftDown = true
 purchases, printed = {}, {}
+local schedule, delayed = FP.Schedule
+function FP:Schedule(_, _, fn) delayed = fn end
 fire("MERCHANT_SHOW")
-fails(#purchases == 0, "Shift skips auto-buy")
+shiftDown = false
+FP.Schedule = schedule
+delayed()
+fails(#purchases == 0, "Shift at open skips auto-buy even when released before stock loads")
 shiftDown = false
 fire("MERCHANT_CLOSED")
 
@@ -297,4 +302,12 @@ fails(cCustom and cCustom.cats.food == true, "Custom Forever food detected via C
 local cRum = I.Classify(21151)
 fails(cRum and not cRum.cats.food and not cRum.cats.drink, "Alcohol (Rumsey Rum) must NOT falsely count as food or drink")
 
+FP.db.autoBuy.onlyLow, FP.db.autoBuy.onlyBest = false, false
+FP.db.autoBuy.cats.food, FP.db.autoBuy.cats.drink = true, true
+playerMoney, purchases = 250, {}
+local function offer(id, key, n)
+    return { id=id, index=id, row={key=key}, info={price=10,name=key}, buys=n, per=1 }
+end
+local bought = M.AutoBuy({offer(1,"food",10), offer(1,"food",20), offer(2,"drink",20)})
+fails(#bought == 2 and bought[1].qty == 20 and bought[2].qty == 5, "Shared targets and one wallet")
 print("OK: merchant tier warnings & auto-buy tests passed")

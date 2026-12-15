@@ -704,9 +704,8 @@ function Travel.RestoreNormal(quiet, auto)
         end
     end
 
-    if restored > 0 or (#missing == 0 and #failed == 0) then
-        db.wearing = false
-    end
+    -- Keep the remaining slots eligible for the next automatic retry.
+    db.wearing = #missing > 0 or #failed > 0
     local missingKey
     if #missing > 0 then
         local sorted = {}
@@ -722,6 +721,7 @@ function Travel.RestoreNormal(quiet, auto)
         if restored > 0 then
             local msg = string.format("|cff4de6c8Normal gear restored|r (%d %s swapped back).", restored, restored == 1 and "slot" or "slots")
             if #missing > 0 then msg = msg .. " |cffffd240Not in bags:|r " .. table.concat(missing, ", ") end
+            if #failed > 0 then msg = msg .. " |cffff6060Failed:|r " .. table.concat(failed, ", ") end
             FP:Print(msg)
         elseif #missing > 0 then
             FP:Print("|cffffd240Normal gear not found in bags:|r " .. table.concat(missing, ", "))
@@ -1272,7 +1272,7 @@ end)
 ---------------------------------------------------------------------------
 local win, popup
 local activeTab = "travel"
-local tabTravelBtn, tabMacrosBtn, tabRanksBtn
+local tabTravelBtn, tabMacrosBtn, tabRanksBtn, tabButtonsBtn, buttonsPane
 local travelPane, macrosPane, ranksPane
 local pickers = {}
 local libRows = {}
@@ -1442,6 +1442,10 @@ local function build()
     end)
     tabRanksBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    tabButtonsBtn = T.Tab(win, 166, 24, "Floating Buttons")
+    tabButtonsBtn:SetPoint("LEFT", tabRanksBtn, "RIGHT", 4, 0)
+    tabButtonsBtn:SetScript("OnClick", function() activeTab="buttons"; Macros.Update() end)
+
     local tabDiv = T.Divider(win)
     tabDiv:SetPoint("TOPLEFT", 14, -69)
     tabDiv:SetPoint("TOPRIGHT", -14, -69)
@@ -1455,7 +1459,7 @@ local function build()
 
     local tSub = travelPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     tSub:SetPoint("TOPLEFT", 16, -6)
-    tSub:SetWidth(588)
+    tSub:SetWidth(884)
     tSub:SetJustifyH("LEFT")
     tSub:SetText("Auto-equip mount-speed gear when you mount and swap your normal gear back when you dismount (or right after combat). Every Travel item is auto-locked against selling & deleting.")
 
@@ -1518,14 +1522,14 @@ local function build()
     local th1 = travelPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     th1:SetPoint("TOPLEFT", 16, -78)
     th1:SetText("|cff33f29eTRAVEL GEAR SLOTS|r  |cff8a909e(click any slot to pick from bags or equipped)|r")
-    local td1 = T.Divider(travelPane, 588)
+    local td1 = T.Divider(travelPane, 884)
     td1:SetPoint("TOPLEFT", 16, -92)
 
     local ty = -98
     for idx, def in ipairs(TRAVEL_SLOTS) do
         local col = (idx <= 4) and 0 or 1
         local rowIdx = (idx <= 4) and (idx - 1) or (idx - 5)
-        local x = 16 + col * 300
+        local x = 16 + col * 451
         local y = ty - rowIdx * 26
         local lbl = travelPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lbl:SetPoint("TOPLEFT", x, y - 5)
@@ -1533,7 +1537,7 @@ local function build()
         lbl:SetJustifyH("LEFT")
         lbl:SetText(def.name)
 
-        local b = T.Button(travelPane, 196, 21, "", { small = true, align = "LEFT" })
+        local b = T.Button(travelPane, 338, 21, "", { small = true, align = "LEFT" })
         b:SetPoint("TOPLEFT", x + 66, y)
         b.text = b:GetFontString()
         local sNum = def.slot
@@ -1597,7 +1601,7 @@ local function build()
     lockAddBtn:SetPoint("TOPRIGHT", -16, ly + 3)
     lockAddBtn:SetScript("OnClick", function(self) showLockBagPicker(self) end)
 
-    local td2 = T.Divider(travelPane, 588)
+    local td2 = T.Divider(travelPane, 884)
     td2:SetPoint("TOPLEFT", 16, ly - 16)
 
     lockScroll = CreateFrame("ScrollFrame", "EZGGLocksScroll", travelPane, "UIPanelScrollFrameTemplate")
@@ -1605,7 +1609,7 @@ local function build()
     lockScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     if T.StyleScrollBar then T.StyleScrollBar(lockScroll) end
     lockContent = CreateFrame("Frame", nil, lockScroll)
-    lockContent:SetSize(564, 160)
+    lockContent:SetSize(872, 160)
     lockScroll:SetScrollChild(lockContent)
 
     -----------------------------------------------------------------------
@@ -1619,7 +1623,7 @@ local function build()
     local h1 = macrosPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     h1:SetPoint("TOPLEFT", 16, y)
     h1:SetText("|cff33f29eCLASS MACROS|r")
-    local d1 = T.Divider(macrosPane, 588)
+    local d1 = T.Divider(macrosPane, 884)
     d1:SetPoint("TOPLEFT", 16, y - 14)
     y = y - 22
     local _, class = UnitClass("player")
@@ -1632,7 +1636,7 @@ local function build()
     end
     for idx, e in ipairs(entries) do
         local row = CreateFrame("Frame", nil, macrosPane)
-        row:SetSize(588, 36)
+        row:SetSize(884, 36)
         row:SetPoint("TOPLEFT", 16, y)
         if idx % 2 == 0 then
             local rbg = row:CreateTexture(nil, "BACKGROUND")
@@ -1644,7 +1648,7 @@ local function build()
         row.title:SetText(e.title)
         row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         row.desc:SetPoint("TOPLEFT", 4, -17)
-        row.desc:SetWidth(486)
+        row.desc:SetWidth(772)
         row.desc:SetJustifyH("LEFT")
         local btn = T.Button(row, 78, 22, "Install", { small = true, primary = true })
         btn:SetPoint("RIGHT", -4, 0)
@@ -1666,7 +1670,7 @@ local function build()
     local h2 = macrosPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     h2:SetPoint("TOPLEFT", 16, y)
     h2:SetText("|cff33f29eWEAPON SWAP (2H <-> MH + OH)|r")
-    local d2 = T.Divider(macrosPane, 588)
+    local d2 = T.Divider(macrosPane, 884)
     d2:SetPoint("TOPLEFT", 16, y - 14)
     y = y - 24
     for _, def in ipairs({ { "twoH", "Two-hander" }, { "mh", "Main hand" }, { "oh", "Off hand" } }) do
@@ -1687,10 +1691,10 @@ local function build()
 
     win.status = macrosPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     win.status:SetPoint("TOPLEFT", 16, y - 4)
-    win.status:SetWidth(588)
+    win.status:SetWidth(884)
     win.status:SetJustifyH("LEFT")
     win.preview = macrosPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    win.preview:SetWidth(588)
+    win.preview:SetWidth(884)
     win.preview:SetJustifyH("LEFT")
     win.create = T.Button(macrosPane, 174, 24, "Create swap macro", { primary = true })
     win.create:SetScript("OnClick", function()
@@ -1708,7 +1712,7 @@ local function build()
 
     local rSub = ranksPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     rSub:SetPoint("TOPLEFT", 16, -6)
-    rSub:SetWidth(588)
+    rSub:SetWidth(884)
     rSub:SetJustifyH("LEFT")
     rSub:SetText("Scans your action bars & ranked macros for spells below your highest trained rank. Click Upgrade to swap in max rank out of combat, or Ignore for intentional downranks (e.g. Rank 1 Frostbolt / Flash Heal).")
 
@@ -1731,10 +1735,10 @@ local function build()
 
     rankStatusText = ranksPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     rankStatusText:SetPoint("TOPLEFT", 16, -62)
-    rankStatusText:SetWidth(588)
+    rankStatusText:SetWidth(884)
     rankStatusText:SetJustifyH("LEFT")
 
-    local rd1 = T.Divider(ranksPane, 588)
+    local rd1 = T.Divider(ranksPane, 884)
     rd1:SetPoint("TOPLEFT", 16, -78)
 
     rankScroll = CreateFrame("ScrollFrame", "EZGGRanksScroll", ranksPane, "UIPanelScrollFrameTemplate")
@@ -1742,7 +1746,7 @@ local function build()
     rankScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     if T.StyleScrollBar then T.StyleScrollBar(rankScroll) end
     rankContent = CreateFrame("Frame", nil, rankScroll)
-    rankContent:SetSize(564, 340)
+    rankContent:SetSize(872, 340)
     rankScroll:SetScrollChild(rankContent)
 end
 
@@ -1778,10 +1782,10 @@ local function updateRanksPane()
         local r = rankRows[1]
         if not r then
             r = CreateFrame("Frame", nil, rankContent)
-            r:SetSize(560, 28)
+            r:SetSize(866, 28)
             r.text = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             r.text:SetPoint("LEFT", 6, 0)
-            r.text:SetWidth(540)
+            r.text:SetWidth(840)
             r.text:SetJustifyH("LEFT")
             r.upBtn = T.Button(r, 74, 20, "Upgrade", { small = true, primary = true })
             r.upBtn:SetPoint("RIGHT", -76, 0)
@@ -1805,7 +1809,7 @@ local function updateRanksPane()
         local r = rankRows[i]
         if not r then
             r = CreateFrame("Frame", nil, rankContent)
-            r:SetSize(560, 28)
+            r:SetSize(866, 28)
             if i % 2 == 0 then
                 local bg = r:CreateTexture(nil, "BACKGROUND")
                 bg:SetAllPoints()
@@ -1813,7 +1817,7 @@ local function updateRanksPane()
             end
             r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             r.text:SetPoint("LEFT", 6, 0)
-            r.text:SetWidth(396)
+            r.text:SetWidth(692)
             r.text:SetJustifyH("LEFT")
             r.upBtn = T.Button(r, 74, 20, "Upgrade", { small = true, primary = true })
             r.upBtn:SetPoint("RIGHT", -76, 0)
@@ -1852,10 +1856,10 @@ local function updateLocksList()
         local r = lockRows[1]
         if not r then
             r = CreateFrame("Frame", nil, lockContent)
-            r:SetSize(560, 24)
+            r:SetSize(866, 24)
             r.text = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             r.text:SetPoint("LEFT", 4, 0)
-            r.text:SetWidth(460)
+            r.text:SetWidth(764)
             r.text:SetJustifyH("LEFT")
             r.btn = T.Button(r, 70, 19, "Unlock", { small = true })
             r.btn:SetPoint("RIGHT", -4, 0)
@@ -1875,7 +1879,7 @@ local function updateLocksList()
         local r = lockRows[i]
         if not r then
             r = CreateFrame("Frame", nil, lockContent)
-            r:SetSize(560, 24)
+            r:SetSize(866, 24)
             if i % 2 == 0 then
                 local bg = r:CreateTexture(nil, "BACKGROUND")
                 bg:SetAllPoints()
@@ -1883,7 +1887,7 @@ local function updateLocksList()
             end
             r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             r.text:SetPoint("LEFT", 6, 0)
-            r.text:SetWidth(466)
+            r.text:SetWidth(764)
             r.text:SetJustifyH("LEFT")
             r.btn = T.Button(r, 70, 19, "Unlock", { small = true })
             r.btn:SetPoint("RIGHT", -4, 0)
@@ -1922,10 +1926,14 @@ function Macros.Update()
     tabTravelBtn:SetActive(activeTab == "travel")
     tabMacrosBtn:SetActive(activeTab == "macros")
     if tabRanksBtn then tabRanksBtn:SetActive(activeTab == "ranks") end
+    tabButtonsBtn:SetActive(activeTab == "buttons")
+    if activeTab == "buttons" and not buttonsPane then buttonsPane = FP.Buttons.Manager(win) end
+    if buttonsPane then buttonsPane:SetShown(activeTab == "buttons") end
     travelPane:SetShown(activeTab == "travel")
     macrosPane:SetShown(activeTab == "macros")
     if ranksPane then ranksPane:SetShown(activeTab == "ranks") end
 
+    if activeTab == "buttons" then return end
     if activeTab == "ranks" then
         updateRanksPane()
         return

@@ -884,7 +884,8 @@ local function formatQuestSummary(hits)
     return h.title .. prog .. extra, prog
 end
 
-local function playDing()
+local function playDing(kind)
+    if FP.AlertSoundAllowed and not FP.AlertSoundAllowed(kind) then return end
     if not (FP.db and FP.db.sound and PlaySound and SOUNDKIT) then return end
     local snd = SOUNDKIT.MAP_PING or SOUNDKIT.ALARM_CLOCK_WARNING_3 or SOUNDKIT.READY_CHECK or SOUNDKIT.RAID_WARNING
     if snd then pcall(PlaySound, snd, "Master") end
@@ -1045,10 +1046,10 @@ end
 ---------------------------------------------------------------------------
 -- Post-kill "LOOT ...!" reminder (bosses & named single drops): one alert banner
 ---------------------------------------------------------------------------
-local function showScreenAlert(msg, hold)
+local function showScreenAlert(msg, hold, kind)
     if not (msg and FP.db and FP.db.screenAlert) then return end
     if FP.ScreenAlert then
-        FP.ScreenAlert(msg, hold)
+        FP.ScreenAlert(msg, hold, kind or "progress")
     elseif RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         RaidNotice_AddMessage(RaidWarningFrame, msg, ChatTypeInfo["RAID_WARNING"])
     end
@@ -1157,7 +1158,7 @@ function announceLootReminder(guid, displayMob, bossHits)
     local t = now()
     local first = bossHits[1]
     local prog = first.progress and (" (" .. first.progress .. ")") or ""
-    showScreenAlert(string.format("|T%s:0|t LOOT %s! — %s%s", LOOT_ICON, displayMob, first.label, prog), LOOT_ALERT_HOLD)
+    showScreenAlert(string.format("|T%s:0|t LOOT %s! — %s%s", LOOT_ICON, displayMob, first.label, prog), LOOT_ALERT_HOLD, "loot")
     updateTargetBadge()
 
     if cfg().alert then
@@ -1165,7 +1166,7 @@ function announceLootReminder(guid, displayMob, bossHits)
             LOOT_ICON, displayMob, first.label, prog))
         if t - lastLootDing >= LOOT_DING_COOLDOWN then
             lastLootDing = t
-            playDing()
+            playDing("loot")
         end
     end
 end
@@ -1270,7 +1271,7 @@ local function alertObjectPickup(guid, objID, name, hits)
         alertedPickupChat[objKey] = t; pruneOld(alertedPickupChat, PICKUP_CHAT_COOLDOWN)
         FP:Print(string.format("Quest pickup nearby: |T%s:0|t |cffffd200%s|r — %s", LOOT_ICON, display, summary))
     end
-    showScreenAlert(string.format("|T%s:0|t Pickup: %s%s", LOOT_ICON, display, prog))
+    showScreenAlert(string.format("|T%s:0|t Pickup: %s%s", LOOT_ICON, display, prog), nil, h.secret and "discovery" or "progress")
     playDing()
     return true
 end
@@ -1512,7 +1513,7 @@ local function maybeAlertMechanic(guid, name, mech)
     local badge = mech.badge or "TARGET"
     FP:Print(string.format("%s|cffffb020%s SPOTTED:|r |cffffffff%s|r — kill & loot |cff33f29e%s|r!",
         ic, badge, mob, mech.label or "item"))
-    showScreenAlert(string.format("%s%s SPOTTED: %s — Loot %s!", ic, badge, mob, mech.label or "item"))
+    showScreenAlert(string.format("%s%s SPOTTED: %s — Loot %s!", ic, badge, mob, mech.label or "item"), nil, mech.secret and "discovery" or "progress")
     playDing()
 end
 
@@ -2423,8 +2424,10 @@ end
 local dsOverlay, dsToggleBtn, dsLines = nil, nil, {}
 local dsCachedByMap, dsLastMap, dsLastW, dsLastH, dsLastScale, dsDirty = {}, nil, 0, 0, 1, true
 
+local visibleLines = 0
 local function hideDevilsaurLines()
-    for _, line in ipairs(dsLines) do line:Hide() end
+    for i = 1, visibleLines do dsLines[i]:Hide() end
+    visibleLines, dsDirty = 0, true
 end
 
 local function refreshDevilsaurMap()
@@ -2478,7 +2481,8 @@ local function refreshDevilsaurMap()
             line:Show()
         end
     end
-    for i = used + 1, #dsLines do dsLines[i]:Hide() end
+    for i = used + 1, visibleLines do dsLines[i]:Hide() end
+    visibleLines = used
 end
 
 local function ensureDevilsaurOverlay()

@@ -164,10 +164,30 @@ fire("UPDATE_BATTLEFIELD_STATUS", 2)
 -- 9. Dungeon Finder
 LFGDungeonReadyDialog = mock("LFGDungeonReadyDialog"); LFGDungeonReadyDialog.enterButton = mock("lfgEnter")
 function GetLFGProposal() return true, 1, 1, 1, "Ragefire Chasm" end
+local restored, at = 0
+FP.Layout.ApplyHUD=function() restored=restored+1 end
+function EZGGQueueBars:SetPoint(...) at={...} end
 fire("LFG_PROPOSAL_SHOW")
+fails(at and at[1]=="TOP" and at[5]==760, "Timer clears the invite by 16 units")
+function LFGDungeonReadyDialog:GetEffectiveScale() return 1.25 end
+function EZGGQueueBars:GetEffectiveScale() return 0.8 end
+Q.Tick()
+fails(at[5]==(776*1.25-16)/0.8,"Dialog and timer scales are independent")
+LFGDungeonReadyDialog.GetEffectiveScale=nil
+EZGGQueueBars.GetEffectiveScale=nil
+function LFGDungeonReadyDialog:GetTop() return 30 end
+function UIParent:GetHeight() return 900 end
+Q.Tick()
+fails(at[5]==70,"Timer flips above a low invite")
 fails(Q.pops.lfg and Q.rows[1].label.text == "Ragefire Chasm" and Q.rows[1].time.text == "0:40", "Dungeon Finder bar, 40s")
 fails(Q.rows[1].clicker.attrs.clickbutton == LFGDungeonReadyDialog.enterButton, "clicks the dungeon's Enter button")
 fire("LFG_PROPOSAL_SUCCEEDED")
+fails(restored==1,"Restore saved timer placement after invite")
+at=nil
+function LFGDungeonReadyDialog:GetLeft() return 700 end
+fire("LFG_PROPOSAL_SHOW")
+fails(not at,"Leave a clear timer alone")
+fire("LFG_PROPOSAL_FAILED")
 fails(Q.pops.lfg == nil, "gone when the group forms")
 
 -- 10. Turned off: pops are tracked but no bars

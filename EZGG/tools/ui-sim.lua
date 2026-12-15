@@ -5,7 +5,7 @@
 --
 -- Usage:
 --   luajit EZGG/tools/ui-sim.lua <addonDir> <outJson> [windowKey]
---   windowKey: "dungeons" | "dungeons_sets" | "dungeons_attune" | "secrets" | "all"
+--   windowKey: "dungeons" | "dungeons_sets" | "dungeons_attune" | "secrets" | "tracker" | "alerts" | "all"
 
 local dir     = arg[1] or "EZGG/addon/EZGG"
 local outPath = arg[2] or "EZGG/dist/previews/ui-dump.json"
@@ -148,6 +148,10 @@ local function makeWidget(kind, name, parent, template)
     function w:SetSize(width, height) self._w, self._h = width, height end
     function w:SetWidth(width) self._w = width end
     function w:SetHeight(height) self._h = height end
+    -- Absolute edges are unresolved until collectTree computes anchors.
+    function w:GetTop() end
+    function w:GetBottom() end
+    function w:GetRight() end
     function w:GetWidth() return self._w or 0 end
     function w:GetHeight() return self._h or 0 end
     function w:ClearAllPoints() self._points = {} end
@@ -282,6 +286,9 @@ local function makeWidget(kind, name, parent, template)
         self._color = { r or 0, g or 0, b or 0, a == nil and 1 or a }
         self._tex = nil
     end
+    function w:GetTexture() return self._tex end
+    function w:SetAttribute(key,value) self[key]=value end
+    function w:SetDesaturated() end
     function w:SetTexture(tex)
         self._tex = tostring(tex or "")
         self._color = nil
@@ -652,6 +659,37 @@ local function snap(key, label, frame)
     snapshots[#snapshots + 1] = data
 end
 
+if target == "all" or target == "buttons" then
+    assert(loadfile(dir .. "/Macros.lua"))("EZGG",FP)
+    assert(loadfile(dir .. "/Buttons.lua"))("EZGG",FP)
+    FP.db.windowSkin="forged"
+    FP.Buttons.Add()
+    FP.Macros.Show("buttons")
+    snap("buttons","Floating button manager",_G.EZGGMacros)
+    _G.EZGGMacros:Hide()
+end
+
+if target == "all" or target == "raid" then
+    local oldItems,oldInfo=FP.Items,C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant=function(id) return id,nil,nil,nil,nil,6,3 end
+    FP.Items={CountAll=function() return {[13446]=7,[13452]=2,[2516]=900} end,
+        BagIDs=function() return {} end, WantedAmmo=function() return 3 end, AmmoLabel=function() return "Bullets" end}
+    _G.GetInventoryItemID=function(_,slot) if slot~=17 then return slot end end
+    _G.GetInventoryItemLink=function(_,slot) return "item:1:"..(slot%2==0 and "100" or "")..":" end
+    _G.GetInventoryItemDurability=function() return 72,100 end
+    assert(loadfile(dir .. "/Raid.lua"))("EZGG",FP)
+    FP.db.windowSkin="forged"
+    FP.Raid.Toggle()
+    FP.Raid.Update()
+    snap("raid_min","Raid minimum",_G.EZGGRaidPrep)
+    FP.db.raidPrep.full=true
+    FP.Raid.Update()
+    snap("raid","Raid readiness",_G.EZGGRaidPrep)
+    FP.Raid.Toggle()
+    FP.Items,C_Item.GetItemInfoInstant=oldItems,oldInfo
+    _G.GetInventoryItemID,_G.GetInventoryItemLink,_G.GetInventoryItemDurability=nil,nil,nil
+end
+
 if target == "all" or target == "dungeons" then
     FP.db.windowSkin = "forged"
     FP.Dungeons.Show("brd")
@@ -722,6 +760,51 @@ if target == "all" or target == "tweaks" then
         if FP.Theme.ApplyAllWindowSkins then FP.Theme.ApplyAllWindowSkins() end
         snap("tweaks_forged", "Tweaks — Emerald Forged", _G.EZGGTweaks)
     end
+end
+
+if target == "all" or target == "tracker" then
+    FP.Crafting = {
+        Inventory = function() return {}, {} end,
+        TrackerCooldownLines = function()
+            return { "Refined Deeprock Salt" }, { "salt" }, { { section = true } }
+        end,
+    }
+    FP.db.tracker = { size = { 410, 600 }, groupByDest = false }
+    StaticPopupDialogs = {}
+    FP.db.goals = {}
+    FP.db.windowSkin = "forged"
+    local log = {
+        { title = "Alterac Valley", isHeader = true },
+        { title = "Proving Grounds", questID = 9001, level = 60 },
+        { title = "The Battle for Alterac", questID = 9002, level = 60 },
+        { title = "Arathi Basin", isHeader = true },
+        { title = "The Battle for Arathi Basin", questID = 9003, level = 60 },
+    }
+    qObjs[9001] = { { text = "Frostwolf Banner: 0/1", finished = false } }
+    qObjs[9002] = { { text = "Defeat Vanndar Stormpike.", finished = false } }
+    C_QuestLog.GetNumQuestLogEntries = function() return #log, 3 end
+    C_QuestLog.GetInfo = function(i) return log[i] end
+    GetRealZoneText = function() return "Alterac Valley" end
+    IsInInstance = function() return true, "pvp" end
+    assert(loadfile(dir .. "/Goals.lua"))("EZGG", FP)
+    FP.Goals.Update()
+    snap("tracker_pvp", "Obsidian tracker — battleground focus", _G.EZGGGoalTracker)
+end
+
+if target == "all" or target == "alerts" then
+    local before = GetTime
+    local tick = 100
+    GetTime = function() return tick end
+    FP.db.alertStyle = "banner"
+    FP.Theme.TestAlert()
+    tick = tick + 0.25
+    local banner = EZGGAlertBanner
+    banner:GetScript("OnUpdate")(banner)
+    snap("alert_quest", "Quest turn-in", banner)
+    FP.ScreenAlert("Mooncloth is ready to craft", nil, "craft")
+    FP.ScreenAlert("Loot the supply chest", 10, "loot")
+    snap("alert_stack", "Priority and grouping", banner)
+    GetTime = before
 end
 
 local f = assert(io.open(outPath, "w"))

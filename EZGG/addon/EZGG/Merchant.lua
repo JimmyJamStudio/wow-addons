@@ -7,6 +7,7 @@ local MAX_ROWS = 8
 local panel, rows
 local open = false
 local autoBoughtThisVisit = false
+local shiftAtOpen = false
 local autoBuyRetried = false
 local justBought = {}
 
@@ -378,16 +379,19 @@ function M.AutoBuy(offers)
     if not (ab and ab.enabled) then return {}, {} end
     offers = offers or M.Offers()
     local bought, skipped = {}, {}
-    local totalCost = 0
+    -- Apply category restrictions before merging overlapping targets.
+    local plan, byID = {}, {}
     for _, o in ipairs(offers) do
         local ok, reason = M.CanAutoBuy(o)
         if ok then
-            buy(o)
-            local qty = o.buys * o.per
-            local name = o.info.name or FP.Items.Name(o.id)
-            bought[#bought + 1] = { name = name, qty = qty, cost = o.cost, id = o.id, key = o.row and o.row.key }
-            totalCost = totalCost + (o.cost or 0)
-            justBought[o.goal and ("goal:" .. o.id) or (o.row and o.row.key or o.id)] = true
+            local entry = byID[o.id]
+            if not entry then
+                entry = { offer = o, keys = {} }
+                plan[#plan + 1], byID[o.id] = entry, entry
+            elseif o.buys * o.per > entry.offer.buys * entry.offer.per then
+                entry.offer = o
+            end
+            table.insert(entry.keys, o.goal and ("goal:" .. o.id) or o.row.key)
         elseif reason == "below-best" then
             skipped[#skipped + 1] = string.format("%s (only %s; you can use %s)",
                 o.row.label, rankText(o.row.key, o.rank), rankText(o.row.key, o.expectedRank))
@@ -396,12 +400,25 @@ function M.AutoBuy(offers)
                 o.row.label, FP.Items.Name(o.row.cfg.prefer))
         end
     end
+    local budget, totalCost = GetMoney(), 0
+    for _, entry in ipairs(plan) do
+        local o = entry.offer
+        local lots = math.min(o.buys, math.floor(budget / o.info.price))
+        if lots > 0 then
+            local cost = lots * o.info.price
+            buy({ index = o.index, per = o.per, buys = lots })
+            budget, totalCost = budget - cost, totalCost + cost
+            bought[#bought + 1] = { name = o.info.name or FP.Items.Name(o.id),
+                qty = lots * o.per, cost = cost, id = o.id, key = o.row.key }
+            for _, key in ipairs(entry.keys) do justBought[key] = true end
+        end
+    end
     if #bought > 0 then
         local parts = {}
         for _, b in ipairs(bought) do
             parts[#parts + 1] = string.format("%d %s", b.qty, b.name)
         end
-        FP:Print(string.format("Auto-bought %s (%s).", table.concat(parts, ", "), FP.Money(totalCost)))
+        FP:Print(string.format("Auto-buy requested %s (estimated %s).", table.concat(parts, ", "), FP.Money(totalCost)))
     end
     if #skipped > 0 then
         FP:Print("|cffffa94dSkipped auto-buy:|r " .. table.concat(skipped, "; ") .. ".")
@@ -589,7 +606,7 @@ local function onMerchantReady()
     if not open then return end
     local ab = FP.db and FP.db.autoBuy
     if ab and ab.enabled and not autoBoughtThisVisit then
-        if IsShiftKeyDown and IsShiftKeyDown() then
+        if shiftAtOpen or (IsShiftKeyDown and IsShiftKeyDown()) then
             autoBoughtThisVisit = true
             FP:Print("Auto-buy skipped (Shift held).")
         else
@@ -615,6 +632,7 @@ end
 
 FP:On("MERCHANT_SHOW", function()
     open = true
+    shiftAtOpen = IsShiftKeyDown and IsShiftKeyDown()
     autoBoughtThisVisit = false
     autoBuyRetried = false
     justBought = {}

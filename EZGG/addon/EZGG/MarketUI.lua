@@ -434,10 +434,10 @@ local function buildWindow()
     end)
 
     local tabDefs = {
-        { key = "movers", label = "Movers", w = 72 },
-        { key = "sell",   label = "Bags",   w = 58 },
-        { key = "watch",  label = "Watch",  w = 68 },
-        { key = "all",    label = "All",    w = 66 },
+        { key = "movers", label = "Movers", w = 72, tip = "Items whose price dropped or rose the most against their usual price (needs 2+ days of scans)." },
+        { key = "sell",   label = "Bags",   w = 58, tip = "What's in your bags and what it sells for." },
+        { key = "watch",  label = "Watch",  w = 68, tip = "Items on your watchlist." },
+        { key = "all",    label = "All",    w = 66, tip = "Every item from your last Auction House scan." },
     }
     win.tabBtns = {}
     local tx = 12
@@ -446,6 +446,13 @@ local function buildWindow()
         tb:SetPoint("TOPLEFT", tx, -70)
         tb._tkey = td.key
         local tk = td.key
+        tb:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(td.label .. (self._count and string.format("  |cffffffff(%d)|r", self._count) or ""), 0.2, 0.95, 0.62)
+            GameTooltip:AddLine(td.tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        tb:SetScript("OnLeave", function() GameTooltip:Hide() end)
         tb:SetScript("OnClick", function()
             activeTab = tk
             userPickedTab = true
@@ -774,11 +781,37 @@ function UI.Update()
         if n >= 1000 then return string.format("%.1fk", n / 1000) end
         return tostring(n)
     end
-    for _, tb in ipairs(win.tabBtns) do
+    -- Each tab is sized to its label. When the labels with counts don't all fit
+    -- across the side panel, the counts move into the tabs' tooltips instead.
+    local function layoutTabs(withCounts)
+        local widths, total = {}, 0
+        for i, tb in ipairs(win.tabBtns) do
+            local k = tb._tkey
+            local n = tabCounts[k] or 0
+            local text = (withCounts and n > 0) and string.format("%s (%s)", tabBase[k], fmtTabCount(n)) or tabBase[k]
+            tb:SetText(text)
+            local fs = tb.GetFontString and tb:GetFontString()
+            local textW = fs and fs.GetStringWidth and fs:GetStringWidth() or (#text * 6)
+            widths[i] = math.max(44, math.ceil(textW) + 18)
+            total = total + widths[i] + (i > 1 and 4 or 0)
+        end
+        return widths, total
+    end
+    local widths, total = layoutTabs(true)
+    local countsShown = true
+    if total > SIDE_W then
+        widths = layoutTabs(false)
+        countsShown = false
+    end
+    local tx = 12
+    for i, tb in ipairs(win.tabBtns) do
         local k = tb._tkey
         tb:SetActive(k == activeTab)
-        local n = tabCounts[k] or 0
-        tb:SetText(n > 0 and string.format("%s (%s)", tabBase[k], fmtTabCount(n)) or tabBase[k])
+        tb:SetWidth(widths[i])
+        tb:ClearAllPoints()
+        tb:SetPoint("TOPLEFT", tx, -70)
+        tx = tx + widths[i] + 4
+        tb._count = (not countsShown) and (tabCounts[k] or 0) or nil
     end
 
     local isMovers = (activeTab == "movers")
@@ -1044,12 +1077,15 @@ function UI.Update()
 
     renderChart(win.canvas, sel)
 
-    local trendBadge = (sel.trend == "UP" and "|cff33f29eTrending UP|r")
-        or (sel.trend == "DOWN" and "|cffff6b6bTrending DOWN|r")
-        or "|cff8a909eSteady|r"
+    local trendBadge = sel.stale and "Scan needed" or sel.days < 2 and "First scan"
+        or sel.pctVsAvg < 0 and "|cff33f29eBelow average|r"
+        or sel.pctVsAvg > 0 and "|cffffd240Above average|r"
+        or "|cff8a909eAt average|r"
     win.insight.hdr:SetText("|cff33f29eMARKET INSIGHT|r  ·  " .. trendBadge)
     win.insight.body:SetText(sel.advice or "")
-    win.insight.sub:SetText("Live EZGG Market prices automatically feed your Crafting Goals, Shopping List, and Item Tooltips.")
+    win.insight.sub:SetText(sel.days < 2 and "Scan again on another day for a comparison."
+        or sel.baselineDays == 30 and "Compared with the 30-day average. No earlier scans in the past 14 days."
+        or "Compared with earlier daily lows from the past 14 days. The 7-day average includes the latest scan.")
 end
 
 function UI.Show(itemID)
@@ -1290,7 +1326,10 @@ function UI.UpdateShopping()
         if qb.stage == "confirm" and qb.buyQty > 0 then
             shopDrawer.buyBtn:SetEnabled(true)
             shopDrawer.buyBtn:SetWarning(true)
-            shopDrawer.buyBtn:SetText(string.format("CONFIRM x%d (%s)", qb.buyQty, Mk.FormatGold(qb.totalPrice, true)))
+            shopDrawer.buyBtn:SetText(string.format("CONFIRM x%d (%s)", qb.buyQty, Mk.ExactGold(qb.totalPrice)))
+        elseif qb.stage == "pending" then
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("Waiting for purchase...")
         elseif qb.stage == "locking" then
             shopDrawer.buyBtn:SetEnabled(false)
             shopDrawer.buyBtn:SetText("Locking live price...")

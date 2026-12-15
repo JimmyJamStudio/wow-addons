@@ -298,7 +298,7 @@ FP.ScreenAlert("Should not show")
 fails(not _G.EZGGAlertBanner or not _G.EZGGAlertBanner:IsShown(), "alertStyle='chat' suppresses on-screen alert banner")
 FP.db.alertStyle = "minimal"
 FP.ScreenAlert("Floating alert test")
-fails(_G.EZGGAlertBanner and _G.EZGGAlertBanner:IsShown() and _G.EZGGAlertBanner._fpBg._color[4] == 0,
+fails(_G.EZGGAlertBanner and _G.EZGGAlertBanner:IsShown() and _G.EZGGAlertBanner.card._fpBg._color[4] == 0,
     "alertStyle='minimal' shows transparent floating alert banner")
 
 -- 3b. Alert banner fade: per frame only alpha changes; text/size rebuild only when the set of alerts changes.
@@ -344,6 +344,62 @@ do
     nowTime = start
 end
 
+-- 3c. Category styling, timing, duplicate suppression and quiet combat.
+do
+    local f = EZGGAlertBanner
+    local start, wasCombat, oldPlay, oldKit = nowTime, InCombatLockdown, PlaySound, SOUNDKIT
+    local oldTitle, chimes = C_QuestLog.GetTitleForQuestID, 0
+    C_QuestLog.GetTitleForQuestID = function() return "Proving Grounds" end
+    FP.db.alertStyle, FP.db.alertDuration = "banner", 2
+    FP.db.sound, FP.db.alertChime = true, true
+    SOUNDKIT = { MAP_PING = 1 }
+    PlaySound = function() chimes = chimes + 1 end
+    FP:Fire("QUEST_TURNED_IN", 5001, 620, 72)
+    local update = f._scripts.OnUpdate
+    fails(f.card.heading._text == "QUEST COMPLETE" and f.text._text:find("Proving Grounds")
+        and f.text._text:find("620 XP"), "Quest title and actual XP")
+    fails(f.card.offset == 10 and f._alpha == 0, "Entrance starts offset from saved anchor")
+    nowTime = start + 0.2
+    update()
+    fails(f.card.offset == 0 and f._alpha == 1, "Settles into saved position")
+    FP:Fire("QUEST_TURNED_IN", 5001, 620, 72)
+    fails(chimes == 1 and not f.text._text:find("Grounds.*Grounds"), "No duplicate row or chime")
+    nowTime = start + 2.9
+    update()
+    fails(not f:IsShown(), "Two-second duration respected")
+    FP:Fire("QUEST_TURNED_IN", 5002, 0)
+    fails(not f.text._text:find("XP"), "No XP text when none awarded")
+    FP.ScreenAlert("Time-sensitive loot", 10, "loot")
+    FP.ScreenAlert("Mooncloth", nil, "craft")
+    FP.ScreenAlert("Nearby node", nil, "discovery")
+    fails(f.card.heading._text == "LOOT REMINDER" and not f.text._text:find("Nearby node"), "Priority protects timed messages")
+    FP.db.alertQuietCombat = true
+    InCombatLockdown = function() return true end
+    update()
+    fails(f.text._text == "Time-sensitive loot", "Quiet mode drops routine alerts only")
+    FP.ScreenAlert("Restock", nil, "restock")
+    FP.ScreenAlert("Delete blocked", nil, "warning")
+    fails(f.card.heading._text == "ITEM PROTECTION" and not f.text._text:find("Restock"), "Protection remains visible in combat")
+    nowTime = start + 15
+    update()
+    fails(not f:IsShown() and not f._scripts.OnUpdate, "No idle updates")
+    FP.db.alertQuietCombat, FP.db.alertDuration, FP.db.alertChime, FP.db.sound = nil, nil, nil, nil
+    InCombatLockdown, PlaySound, SOUNDKIT = wasCombat, oldPlay, oldKit
+    FP.db.alertQuests = false
+    FP:Fire("QUEST_TURNED_IN", 5001, 620)
+    fails(not f:IsShown(), "Turn-ins can be disabled")
+    FP.db.alertQuests = nil
+    FP.db.alertStyle = "compact"
+    FP:Fire("QUEST_TURNED_IN", 5001, 620)
+    fails(not f.card.icon:IsShown() and not f.card.heading:IsShown() and f.text._text:find("620 XP"),
+        "Compact keeps the reward inline")
+    FP.db.alertStyle = "chat"
+    update()
+    fails(not f:IsShown() and not f._scripts.OnUpdate, "Changing to chat clears active alerts")
+    FP.db.alertStyle = "banner"
+    C_QuestLog.GetTitleForQuestID, nowTime = oldTitle, start
+end
+
 -- 4. Zone Quest Tracker: cross-zone promotion, de-dup, prereq tags, [52D] tag, auto-collapse other zones!
 FP.db.hudStyle, FP.db.hudFont, FP.db.hudFontSize = "glass", "sans", "normal"
 G.Update()
@@ -366,11 +422,132 @@ for _, row in ipairs(out) do
     if row.section and row.text:find("Burning Steppes") and row.secCollapsed then sawBurningHdr = true end
     if row.text:find("Disharmony of Flame") then sawPreHidden = false end
 end
+local function focusVisible(id)
+    for _, r in ipairs(tracker.rows) do
+        if r.hit:IsShown() and r.hit.questID == id and r.focusBand:IsShown() then return true end
+    end
+end
+fails(focusVisible(5002), "Turn-in has a highlight")
+FP.db.hudStyle = "minimal"
+G.Update()
+fails(not focusVisible(5002), "Minimal mode clears reused highlight")
+FP.db.hudStyle = "glass"
+G.Update()
 fails(sawCaught, "Completed native Searing Gorge quest shows 'Turn in here'")
 fails(sawPromoted, "Cross-zone quest from Orgrimmar with Searing Gorge objective promotes into Searing Gorge with [52+] & '(from Orgrimmar)'")
 fails(not sawDupMain, "Tracked dungeon main quest A Taste of Flame is de-duped from Zone Quests")
 fails(not sawDupAttune, "Tracked attunement quest What the Wind Carries is de-duped from Zone Quests")
 fails(sawBurningHdr and sawPreHidden, "Non-current zone Burning Steppes auto-collapses by default")
+
+-- Instance views use temporary collapse state and preserve the normal HUD.
+do
+    local kind, resting = "pvp", false
+    function IsInInstance() return kind ~= "none", kind end
+    function IsResting() return resting end
+    local config, oldLines = FP.db.tracker, FP.Dungeons.TrackerLines
+    local size, collapsed = config.size, config.collapsedSections
+    config.size, config.collapsedSections = {410, 600}, {["dg:sample"]=true}
+    FP.Crafting.TrackerCooldownLines = function()
+        return {"Salt"}, {"salt"}, {{section=true}}
+    end
+    FP.Dungeons.LIST = {{key="sample", name=currentZone}}
+    FP.Dungeons.TrackerLines = function()
+        return {"Dungeon", "Caught!"}, {"sample"}, {{section=true}, {questID=5002}}
+    end
+    local function findRow(key)
+        for _, row in ipairs(tracker._out) do
+            if row.secKey == key or row.text:find(key, 1, true) then return row end
+        end
+    end
+    FP:Fire("PLAYER_ENTERING_WORLD")
+    fails(tracker._out[1].secIsCurZone and findRow("Caught!"), "PvP floats current objectives")
+    fails(not tracker._out[1].text:find("here"), "Focused header omits redundant location tag")
+    fails(not findRow("cd:salt") and not findRow("dg:sample"), "Unrelated sections folded")
+    fails(tracker:GetHeight() < 600 and config.size[2] == 600, "Focus shrinks without overwriting height")
+    config.size[1] = 190
+    G.Update()
+    fails(tracker.hdrTitle:GetText():find("/40") and not tracker.hdrTitle:GetText():find("Battleground"),
+        "Narrow header preserves log count")
+    config.size[1] = 410
+    findRow("Professions").onClick()
+    fails(findRow("cd:salt") and not findRow("dg:sample"), "Only clicked group opens")
+    tracker._out[1].onClick()
+    fails(not findRow("Caught!"), "Focused zone can still collapse")
+    for _, instance in ipairs({"party", "raid"}) do
+        kind = instance
+        G.Update()
+        fails(tracker._out[1].secKey == "dg:sample" and not tracker._out[1].secCollapsed, "Local dungeon expanded")
+        local copies = 0
+        for _, row in ipairs(tracker._out) do if row.questID == 5002 then copies = copies+1 end end
+        fails(copies == 1, "No duplicate local dungeon quest")
+    end
+    kind = "none"
+    FP:Fire("PLAYER_ENTERING_WORLD")
+    fails(tracker._out[1].secKey == "cd:salt" and findRow("dg:sample").secCollapsed and findRow("Caught!"),
+        "Normal ordering and collapse state restored")
+    fails(tracker:GetHeight() == 600, "Saved height restored")
+    config.worldFocus = true
+    G.Update()
+    fails(tracker._out[1].secIsCurZone, "Optional open-world focus")
+    resting, config.restFocus = true, true
+    FP:Fire("PLAYER_UPDATE_RESTING")
+    fails(tracker._out[1].secKey == "cd:salt" and findRow("Other quests"), "Resting prioritizes professions")
+    kind, config.instanceFocus = "pvp", false
+    G.Update()
+    fails(not findRow("Other quests") and findRow("cd:salt"), "Instance focus can be disabled")
+    config.worldFocus, config.restFocus, config.instanceFocus = nil, nil, nil
+    config.size, config.collapsedSections = size, collapsed
+    FP.Crafting.TrackerCooldownLines, FP.Dungeons.LIST, FP.Dungeons.TrackerLines = nil, nil, oldLines
+    IsInInstance, IsResting = nil, nil
+    G.Update()
+end
+
+-- For Great Honor follows only the unfinished mark for this battleground.
+do
+    local oldZone, oldCount = currentZone, GetItemCount
+    local kind = "pvp"
+    function IsInInstance() return kind == "pvp", kind end
+    local q = {questID = 8367, title = "For Great Honor", level = 60}
+    table.insert(questLogEntries, 2, q) -- Orgrimmar
+    local function location()
+        G.Update()
+        local section, found, detail
+        for _, row in ipairs(tracker._raw) do
+            if row.section then section = row.secKey end
+            if row.questID == q.questID then
+                fails(not found, "Only one honor quest row")
+                found, detail = section, row.sub
+            end
+        end
+        return found, detail
+    end
+    for _, id in ipairs({8367, 8388}) do
+        q.questID = id
+        for _, zone in ipairs({"Alterac Valley", "Arathi Basin", "Warsong Gulch", "Darkspear Islands"}) do
+            currentZone = zone
+            local mark = {text = zone .. " Mark of Honor: 1/3", finished = false}
+            questObjs[id] = {{text = "Other mark: 0/3"}, mark}
+            local where, detail = location()
+            fails(where == "zone:" .. zone and detail:find(zone) and not detail:find("Other mark"), "Focus " .. zone)
+            mark.finished = true
+            fails(location() == "zone:Orgrimmar", "Local marks finished")
+            mark.finished, mark.numFulfilled, mark.numRequired = false, 3, 3
+            fails(location() == "zone:Orgrimmar", "Completed counts override stale flags")
+        end
+        questObjs[id] = nil
+    end
+    function GetItemCount(id) if id == 274895 then return 2 end end
+    fails(location() == "zone:Darkspear Islands", "Missing objective uses Darkspear bag count")
+    questComplete[q.questID] = true
+    fails(location() == "zone:Orgrimmar", "Ready to turn in stays with warbringer")
+    questComplete[q.questID] = nil
+    kind = "none"
+    currentZone = oldZone
+    fails(location() == "zone:Orgrimmar", "Leaving restores log placement")
+    table.remove(questLogEntries, 2)
+    IsInInstance, GetItemCount = nil, oldCount
+    G.Update()
+end
 
 -- Left-click Burning Steppes header to expand it -> Disharmony of Flame shows with [52D] and [Blackrock Depths pre]!
 for _, row in ipairs(out) do
@@ -491,6 +668,7 @@ fails(sawFailed, "Failed quest shows red [FAILED] badge and failed rail")
 local sentAddon = {}
 local pushedQuests = {}
 local inParty = true
+function GetNormalizedRealmName() return "Cannons" end
 function IsInGroup() return inParty end
 function IsInRaid() return false end
 function UnitName(u)
@@ -512,7 +690,10 @@ function QuestLogPushQuest() pushedQuests[#pushedQuests + 1] = selectedQuest end
 
 local PS = FP.PartySync
 fails(PS ~= nil, "FP.PartySync module loaded")
-PS.OnMessage("B:1/1:5002=0:0/1;5001=1:", "Bob-Cannons")
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "Q:5002=1:", "WHISPER", "Bob-Cannons")
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "Q:5002=1:", "PARTY", "Bob-Elsewhere")
+fails(PS.PeerCount() == 0, "Ignore wrong channel and non-members")
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "B:1/1:5002=0:0/1;5001=1:", "PARTY", "Bob")
 PS.OnMessage("B:1/1:5002=1:1/1", "Alice-Cannons")
 fails(PS.PeerCount() == 2, "PartySync tracks 2 synced teammates (Bob & Alice)")
 
@@ -545,6 +726,15 @@ fails(sharedN == 1 and pushedQuests[1] == 5001, "ShareMissing shares only the mi
 -- Removal packet R:5001 clears Bob's quest; leaving group prunes all peers
 PS.OnMessage("R:5001", "Bob-Cannons")
 fails(PS.FormatPartyLine(5001) == nil, "Removal packet R:5001 clears Bob's quest")
+local originalName = UnitName
+function UnitFullName(u)
+    if u == "party2" then return "Bob", "Elsewhere" end
+    return originalName(u)
+end
+FP:Fire("GROUP_ROSTER_UPDATE")
+PS.OnMessage("Q:5002=1:", "Bob-Elsewhere")
+fails(PS.Peers()["Bob-Cannons"] and PS.Peers()["Bob-Elsewhere"], "Same name on two realms")
+UnitFullName = nil
 inParty = false
 FP:Fire("GROUP_ROSTER_UPDATE")
 fails(PS.PeerCount() == 0, "Leaving group prunes all synced party peers")

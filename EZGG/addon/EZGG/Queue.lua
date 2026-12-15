@@ -324,6 +324,46 @@ local function paintRow(r, p, t)
     end
 end
 
+-- Temporarily clear the ready dialog without anchoring to a Blizzard
+-- frame or overwriting the player's HUD placement. Dialog geometry can
+-- arrive a frame after LFG_PROPOSAL_SHOW.
+local displaced
+local function avoidReadyDialog(count)
+    local d = LFGDungeonReadyDialog
+    if count == 0 or not pops.lfg or not d or not d:IsShown() or (FP.Layout and FP.Layout.active) then
+        if displaced then
+            displaced = nil
+            if FP.Layout then FP.Layout.ApplyHUD("queueBars",holder)
+            else holder:ClearAllPoints(); holder:SetPoint("TOP",UIParent,"TOP",0,-320) end
+        end
+        return
+    end
+    local x,y = d:GetLeft(),d:GetTop()
+    local l,t = holder:GetLeft(),holder:GetTop()
+    if not (x and y and l and t) then return end
+    local parent = UIParent:GetEffectiveScale()
+    local ds,hs = d:GetEffectiveScale()/parent, holder:GetEffectiveScale()/parent
+    x,y,l,t = x*ds,y*ds,l*hs,t*hs
+    local w,h = d:GetWidth()*ds,d:GetHeight()*ds
+    local width,height = ROW_W*hs,holder:GetHeight()*hs
+    local gap = 16
+    if not displaced and (l+width <= x-gap or l >= x+w+gap or t <= y-h-gap
+        or t-(math.min(count,MAX_ROWS)*(ROW_H+ROW_GAP)-ROW_GAP)*hs >= y+gap) then return end
+    local cx,top = x+w/2,y-h-gap
+    if top < height then
+        top = y+gap+height
+        if top > UIParent:GetHeight() then
+            cx = x+w+gap+width/2
+            if cx+width/2 > UIParent:GetWidth() then cx=x-gap-width/2 end
+            top = y
+        end
+    end
+    if displaced and displaced.x==cx and displaced.y==top and displaced.scale==hs then return end
+    displaced = {x=cx,y=top,scale=hs}
+    holder:ClearAllPoints()
+    holder:SetPoint("TOP",UIParent,"BOTTOMLEFT",cx/hs,top/hs)
+end
+
 function Q.Tick()
     local t = now()
     local list = Q.Sorted()
@@ -343,6 +383,7 @@ function Q.Tick()
     -- Show the holder first: the click buttons need the bars' screen positions.
     if holder then
         if #visible > 0 then holder:Show() else holder:Hide() end
+        avoidReadyDialog(#visible)
     end
     for n = 1, MAX_ROWS do
         local p = visible[n]

@@ -358,11 +358,21 @@ end
 ---------------------------------------------------------------------------
 -- Built-In AH Shopping List (Crafting Queue Mats + Custom Items + 1-Click Buy)
 ---------------------------------------------------------------------------
+-- Confirmation and receipts must include even a single copper.
+function M.ExactGold(copper)
+    local amount = math.floor(tonumber(copper) or 0)
+    local text = M.FormatGold(amount)
+    if amount >= 10000 and amount % 100 > 0 then
+        text = text .. " " .. M.FormatGold(amount % 100)
+    end
+    return text
+end
+
 local boughtSession = {}    -- [key] = manual "bought" marks for rows without an itemID (session only)
 local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
 local pendingPrefill = nil  -- { id = itemID, qty = quantity } for auto-filling AH qty box
 local quickBuy = {          -- live 2-click commodity buy helper inside the EZGG Shopping Drawer
-    stage      = "idle",    -- "idle" | "searching" | "ready" | "locking" | "confirm"
+    stage      = "idle",    -- "idle" | "searching" | "ready" | "locking" | "confirm" | "pending"
     id         = nil,
     name       = nil,
     wantQty    = 0,
@@ -425,7 +435,12 @@ function M.ExecuteQuickBuyClick()
         quickBuy.quotedUnit = quickBuy.unitPrice
         quickBuy.confirmReadyAt = nil
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
-        pcall(C_AuctionHouse.StartCommoditiesPurchase, quickBuy.id, quickBuy.buyQty)
+        local ok, result = pcall(C_AuctionHouse.StartCommoditiesPurchase, quickBuy.id, quickBuy.buyQty)
+        if not ok or result == false then
+            M.CancelQuickBuy()
+            FP:Print("Unable to lock the price. Select the item again.")
+            return false
+        end
         return true
     elseif quickBuy.stage == "confirm" and quickBuy.id and quickBuy.buyQty > 0 then
         if not C_AuctionHouse.ConfirmCommoditiesPurchase then return false end
@@ -434,7 +449,15 @@ function M.ExecuteQuickBuyClick()
         if GetTime and quickBuy.confirmReadyAt and GetTime() < quickBuy.confirmReadyAt then return false end
         local id, qty = quickBuy.id, quickBuy.buyQty
         pendingPurchase = { id = id, qty = qty, name = quickBuy.name, total = quickBuy.totalPrice }
-        pcall(C_AuctionHouse.ConfirmCommoditiesPurchase, id, qty)
+        quickBuy.stage = "pending"
+        local ok, result = pcall(C_AuctionHouse.ConfirmCommoditiesPurchase, id, qty)
+        if not ok or result == false then
+            pendingPurchase = nil
+            M.CancelQuickBuy()
+            FP:Print("Confirmation failed. Check your purchases before trying again.")
+            return false
+        end
+        if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
         return true
     end
     return false
@@ -1005,6 +1028,7 @@ end
 
 -- 1-Click AH Search & Buy: jumps Blizzard's Auction House straight to the item + prefills qty!
 function M.SearchOnAH(entry)
+    if quickBuy.stage == "pending" then return false end
     if not entry then return false end
     if not M.IsAHOpen() then
         FP:Print("|cffffd240Open the Auction House first|r to search for " .. tostring(entry.name or "this item") .. ".")
@@ -1135,6 +1159,7 @@ local function analyzeCore(itemID)
     local pctVsAvg = 0
     if baseline and baseline > 0 and n >= 2 then
         pctVsAvg = math.floor(((curMin - baseline) / baseline) * 100 + 0.5)
+        if curMin > 0 then pctVsAvg = math.max(-99, pctVsAvg) end
     end
 
     -- Trend: compare recent 3-day average vs earlier window
@@ -1164,11 +1189,11 @@ local function analyzeCore(itemID)
         advice = "Baseline recorded! Scan the AH again on another day/session to unlock price trends and Buy/Sell alerts."
     elseif pctVsAvg <= -22 and avgVol >= 2 then
         signal = "BUY"
-        advice = string.format("Down %d%% below its recent average (%s) with %d listed — notable price drop.",
+        advice = string.format("%d%% below its recent average (%s) with %d listed — notable price drop.",
             math.abs(pctVsAvg), M.FormatGold(math.floor(baseline + 0.5), true), volNow)
     elseif pctVsAvg >= 20 then
         signal = "SELL"
-        advice = string.format("Up +%d%% above its recent average (%s) — surging price (good candidate to farm or sell!).",
+        advice = string.format("%d%% above its recent average (%s) — surging price (good candidate to farm or sell!).",
             pctVsAvg, M.FormatGold(math.floor(baseline + 0.5), true))
     elseif volNow > 0 and avgVol >= 4 and volNow <= avgVol * 0.45 then
         signal = "LOW_SUPPLY"
@@ -1227,6 +1252,7 @@ local function analyzeCore(itemID)
         volNow    = volNow,
         avgVol    = avgVol,
         cnt       = rec.cnt or 0,
+        baselineDays = baseCnt > 0 and 14 or 30,
         pctVsAvg  = pctVsAvg,
         trend     = trend,
         signal    = signal,
@@ -1909,7 +1935,7 @@ FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
         addToLedger(pendingPurchase.id, qty)
         if pendingPurchase.name then
             local costTxt = (pendingPurchase.total and pendingPurchase.total > 0)
-                and (" for " .. M.FormatGold(pendingPurchase.total)) or ""
+                and (" for " .. M.ExactGold(pendingPurchase.total)) or ""
             FP:Print(string.format("|cff33f29eBought %dx %s|r%s (check your mailbox!).", qty, pendingPurchase.name, costTxt))
         end
         pendingPurchase = nil
@@ -1921,7 +1947,7 @@ end)
 
 FP:On("COMMODITY_PURCHASE_FAILED", function()
     pendingPurchase = nil
-    if quickBuy.stage == "confirm" or quickBuy.stage == "locking" then
+    if quickBuy.stage == "pending" or quickBuy.stage == "confirm" or quickBuy.stage == "locking" then
         quickBuy.stage = "ready"
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
     end

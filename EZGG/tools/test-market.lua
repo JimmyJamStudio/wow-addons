@@ -233,6 +233,13 @@ assert(loadfile(dir .. "/MarketUI.lua"))("EZGG", FP)
 FP.MarketUI.Show(13466)
 fails(_G.EZGGMarketFrame and _G.EZGGMarketFrame:IsShown(), "MarketUI + Stock Chart builds and opens cleanly")
 
+local insight = EZGGMarketFrame.insight
+fails(insight.hdr:GetText():find("Below average") and insight.sub:GetText():find("14 days"),
+    "Market insight uses the same comparison as the drop badge")
+FP.MarketUI.Show(13468)
+fails(insight.hdr:GetText():find("Above average"), "Rising price agrees with the insight")
+FP.MarketUI.Show(13466)
+
 -- Typing in the search box filters through a short debounce, not once per keystroke.
 do
     local search = _G.EZGGMarketFrame.search
@@ -425,10 +432,18 @@ fails(prefilledQty == 2, "1-click automatically prefills exact remaining quantit
 fails(M.QuickBuyState().stage == "ready" and M.QuickBuyState().totalPrice == 820000,
     "Quick Buy quotes exact multi-lot total (40g + 42g = 82g) for 2 Black Lotus")
 
+-- A synchronous auction API failure must leave the drawer usable.
+local realStart = C_AuctionHouse.StartCommoditiesPurchase
+C_AuctionHouse.StartCommoditiesPurchase = function() error("unavailable") end
+fails(not M.ExecuteQuickBuyClick() and M.QuickBuyState().stage == "idle", "Start exception resets lock")
+C_AuctionHouse.StartCommoditiesPurchase = realStart
+_G.EZGGShopDrawer.nextBtn._scripts.OnClick(_G.EZGGShopDrawer.nextBtn)
+
 -- Click Quick Buy ("Buy x2") -> StartCommoditiesPurchase -> COMMODITY_PRICE_UPDATED -> Click CONFIRM -> Purchased!
 _G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
 fails(startBuyCalls == 1 and M.QuickBuyState().stage == "locking", "Quick Buy click 1 locks live price via StartCommoditiesPurchase")
-fire("COMMODITY_PRICE_UPDATED", 410000, 820000)
+fire("COMMODITY_PRICE_UPDATED", 505000, 1009999)
+fails(_G.EZGGShopDrawer.buyBtn:GetText():find("100g.*99s.*99c"), "Confirmation includes every coin")
 fails(M.QuickBuyState().stage == "confirm" and _G.EZGGShopDrawer.buyBtn:GetText():find("CONFIRM x2", 1, true),
     "Price lock flips Quick Buy button to glowing gold CONFIRM x2")
 -- The second half of a double-click (same instant as the price lock) must not confirm an unseen total.
@@ -436,7 +451,16 @@ _G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
 fails(confirmBuyCalls == 0, "A click right as the price locks is ignored (no double-click confirm)")
 nowGT = nowGT + 1
 _G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
-fails(confirmBuyCalls == 1, "Quick Buy click 2 calls ConfirmCommoditiesPurchase")
+fails(confirmBuyCalls == 1 and M.QuickBuyState().stage == "pending", "Waiting for server")
+fails(not M.ExecuteQuickBuyClick() and confirmBuyCalls == 1, "Double confirm blocked")
+fails(not M.SearchOnAH({id=13468}), "Other searches cannot replace pending purchase")
+fire("COMMODITY_PURCHASE_FAILED")
+fails(M.QuickBuyState().stage == "ready", "Failure requires a new price lock")
+M.ExecuteQuickBuyClick()
+fire("COMMODITY_PRICE_UPDATED", 410000, 820000)
+nowGT = nowGT + 1
+M.ExecuteQuickBuyClick()
+fails(confirmBuyCalls == 2, "Can confirm again after failure and fresh quote")
 fire("COMMODITY_PURCHASE_SUCCEEDED")
 local _, sRemainAfter = M.ShoppingItems()
 fails(sRemainAfter == 3, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 3 items remaining!")

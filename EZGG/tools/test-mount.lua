@@ -30,8 +30,10 @@ local function makeRegion(kind)
     function r:GetStringHeight() return 12 end
     function r:SetColorTexture(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
     function r:SetTexture(t) self._tex = t end
+    function r:GetTexture() return self._tex end
     function r:SetTexCoord() end
     function r:SetVertexColor() end
+    function r:SetDesaturated(v) self._grey = v end
     function r:SetText(t) self._text = t or "" end
     function r:GetText() return self._text end
     function r:SetTextColor() end
@@ -382,19 +384,20 @@ fails(pb1:GetAttribute("type1") == "item" and pb1:GetAttribute("type2") == "item
 FP.db.potionBar.useClick = "right"
 UI.UpdatePotionBar()
 
--- Default max cap is 8, with empty slots 5-8 auto-collapsed and the slim '+' button shown!
-local pb5, pb8, addBtn = _G.EZGGPotionBtn5, _G.EZGGPotionBtn8, _G.EZGGPotionAddBtn
-fails(not pb5:IsShown() and not pb8:IsShown() and addBtn and addBtn:IsShown(),
-    "Empty slots 5-8 auto-collapse by default and show the slim + expand button")
+-- Default max cap is 8: slot 5 is the water slot (mana users), empty 6-8 collapse behind '+'.
+local pb5, pb6, pb8, addBtn = _G.EZGGPotionBtn5, _G.EZGGPotionBtn6, _G.EZGGPotionBtn8, _G.EZGGPotionAddBtn
+fails(FP.db.potionBar.slots[5] and FP.db.potionBar.slots[5].auto == "water", "New bars for mana users get a water slot")
+fails(pb5:IsShown() and not pb6:IsShown() and not pb8:IsShown() and addBtn and addBtn:IsShown(),
+    "Empty slots 6-8 auto-collapse by default and show the slim + expand button")
 
--- Assigning an item to Slot 5 automatically expands the bar to show Slot 5 (keeping 6-8 collapsed)!
-FP.db.potionBar.slots[5] = { kind = "item", id = 13445 }
+-- Assigning an item to Slot 6 automatically expands the bar to show Slot 6 (keeping 7-8 collapsed)!
+FP.db.potionBar.slots[6] = { kind = "item", id = 13445 }
 UI.UpdatePotionBar()
-fails(pb5:IsShown() and not pb8:IsShown() and addBtn:IsShown(),
-    "Adding an item to Slot 5 expands Slot 5 automatically while keeping 6-8 collapsed")
-FP.db.potionBar.slots[5] = nil
+fails(pb6:IsShown() and not pb8:IsShown() and addBtn:IsShown(),
+    "Adding an item to Slot 6 expands Slot 6 automatically while keeping 7-8 collapsed")
+FP.db.potionBar.slots[6] = nil
 UI.UpdatePotionBar()
-fails(not pb5:IsShown(), "Clearing Slot 5 collapses it cleanly back to 4 slots")
+fails(not pb6:IsShown(), "Clearing Slot 6 collapses it cleanly")
 
 -- Unchecking collapseExtra shows all 8 slots in 2-Row Grid (4x2 block)!
 FP.db.potionBar.collapseExtra = false
@@ -418,6 +421,33 @@ FP.db.potionBar.layout = "col"
 FP.db.potionBar.vertical = true
 UI.UpdatePotionBar()
 fails(pb:GetHeight() > pb:GetWidth(), "Vertical layout makes bar taller than wide")
+
+-- 10 slots: a 2-row grid of 5 x 2.
+FP.db.potionBar.count = 10
+FP.db.potionBar.collapseExtra = false
+FP.db.potionBar.layout = "grid"
+FP.db.potionBar.vertical = false
+UI.UpdatePotionBar()
+local pb10 = _G.EZGGPotionBtn10
+fails(pb10 and pb10:IsShown() and FP.db.potionBar.count == 10, "10-slot bar shows slot 10")
+fails(math.abs(pb:GetWidth() - (6 * 2 + 40 * 5 + 4 * 4)) < 1, "10 slots make a 5-wide grid, got " .. tostring(pb:GetWidth()))
+FP.db.potionBar.count = 12
+UI.UpdatePotionBar()
+fails(FP.db.potionBar.count == 8, "An invalid count falls back to 8")
+
+-- A bar saved before the water slot existed gets water once, in its first empty slot.
+local savedBar = FP.db.potionBar
+FP.db.potionBar = { slots = {
+    [1] = { kind = "auto", auto = "heal" }, [2] = { kind = "auto", auto = "mana" },
+    [3] = { kind = "item", id = 13445 },
+} }
+UI.UpdatePotionBar()
+fails(FP.db.potionBar.slots[4] and FP.db.potionBar.slots[4].auto == "water", "Existing bar gains water in its first empty slot")
+FP.db.potionBar.slots[4] = nil
+UI.UpdatePotionBar()
+fails(FP.db.potionBar.slots[4] == nil, "Removing the water slot sticks")
+FP.db.potionBar = savedBar
+UI.UpdatePotionBar()
 
 -- Auto-Best Food is class-aware AND beats higher-ilvl plain food (Alterac Swiss) & ignores pure drinks!
 FP.Crafting = {
@@ -454,6 +484,30 @@ fails(UI._ResolveAutoPotion("food", richFood, {}).id == 20452, "Warrior picks Sm
 UnitClass = function() return "Priest", "PRIEST" end
 fails(UI._ResolveAutoPotion("food", richFood, {}).id == 13931, "Priest picks Nightfin Soup (+8 MP5)")
 UnitClass = origUnitClass
+
+-- Auto water: the best drink your level can use, never a mana potion or plain food.
+itemMeta[8079] = { name = "Conjured Crystal Water", classID = 0, subClassID = 5, minLvl = 55 }
+itemMeta[1645] = { name = "Moonberry Juice", classID = 0, subClassID = 5, minLvl = 35 }
+itemMeta[159]  = { name = "Refreshing Spring Water", classID = 0, subClassID = 5, minLvl = 1 }
+local drinks = {
+    { id = 8079, name = "Conjured Crystal Water", classID = 0, subClassID = 5, ilvl = 65, count = 20 },
+    { id = 1645, name = "Moonberry Juice", classID = 0, subClassID = 5, ilvl = 45, count = 10 },
+    { id = 159,  name = "Refreshing Spring Water", classID = 0, subClassID = 5, ilvl = 5, count = 5 },
+    { id = 13444, name = "Major Mana Potion", classID = 0, subClassID = 1, ilvl = 59, count = 3 },
+}
+local drinkByID = {}
+for _, d in ipairs(drinks) do drinkByID[d.id] = d end
+playerLevel = 60
+fails(UI._ResolveAutoPotion("water", drinks, drinkByID).id == 8079, "Level 60 drinks Conjured Crystal Water")
+playerLevel = 40
+fails(UI._ResolveAutoPotion("water", drinks, drinkByID).id == 1645, "Level 40 skips level-55 water for Moonberry Juice")
+playerLevel = 9
+fails(UI._ResolveAutoPotion("water", drinks, drinkByID).id == 159, "Level 9 drinks Refreshing Spring Water")
+fails(UI._ResolveAutoPotion("water", { drinks[4] }, { [13444] = drinks[4] }) == nil, "A mana potion is not water")
+local forever = { { id = 990001, name = "Fizzy Faire Drink", classID = 0, subClassID = 5, ilvl = 30, count = 4 } }
+FP.Crafting.ItemSummary = function(id) if id == 990001 then return "1344 Mana" end end
+fails(UI._ResolveAutoPotion("water", forever, {}).id == 990001, "A drink outside the list is found by its mana restore")
+playerLevel = 40
 
 -- 7. Status Bar Undermine Reals integration (auto-shows when > 0, hides cleanly when unchecked!)
 C_CurrencyInfo = {
@@ -871,5 +925,153 @@ fails(FP.db.potionBar.slots[2].id == before, "Drops are ignored in combat")
 InCombatLockdown = function() return false end
 cursor = nil
 _G.GetTime = origGetTime
+
+-- 14. Dock the actual three widgets, exercise relative anchors and independent scaling.
+do
+    function GameTooltip:IsOwned() return false end
+    assert(loadfile(dir .. "/Dawn.lua"))("EZGG", FP)
+    local L, dawn = FP.Layout, FP.Dawn
+    local carrying = true
+    dawn.Equipped = function() end
+    dawn.InBags = function() if carrying then return 12846 end end
+    dawn.InDawnZone = function() return false end
+    pb:Show()
+    mb:Show()
+    dawn.Update()
+    local db = EZGGDawnButton
+    local function geometry(f, x, y)
+        f._x, f._y = x, y
+        function f:GetLeft() return self._x end
+        function f:GetBottom() return self._y end
+        function f:SetPoint(...) self.at = {...} end
+        function f:GetPoint() return unpack(self.at) end
+        function f:ClearAllPoints() self.at = nil end
+    end
+    geometry(pb, 500, 100)
+    geometry(mb, 0, 0)
+    geometry(db, 0, 0)
+    L.SetUtilityDock(false)
+    mb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 150, 300)
+    L.SaveHUD("mountBtn", mb)
+    L.SetUtilityDock(true)
+    fails(db.at[2] == pb and db.at[4] == -4 and mb.at[4] == -60, "Buttons align left of the bar")
+    L.SetHUDScale("dawnBtn", db, 1.5)
+    fails(mb.at[4] == -86, "Reserve scaled width without overlap")
+    carrying = false
+    dawn.Update()
+    fails(mb.at[4] == -4, "Hide Dawn without leaving a gap")
+    carrying = true
+    dawn.Update()
+    L.SetHUDScale("dawnBtn", db, 1)
+    pb._x = 10
+    L.RefreshUtilityDock()
+    fails(mb.at[1] == "BOTTOMLEFT" and mb.at[4] == 60, "Dock flips at left edge")
+    pb._x = 500
+    L.RefreshUtilityDock()
+    mb._x, mb._y = 180, 240
+    mb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 180, 240)
+    L.SaveHUD("mountBtn", mb)
+    fails(mb.at[2] == UIParent and db.at[2] == pb, "Dragging away detaches just Mount")
+    mb._x, mb._y = 390, 103
+    mb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 390, 103)
+    L.SaveHUD("mountBtn", mb)
+    fails(mb.at[2] == pb and mb.at[4] == -60, "Drop near dock to snap back")
+    pb:Hide()
+    L.RefreshUtilityDock()
+    fails(mb.at[2] == UIParent and mb.at[4] == 180, "Hidden bar restores saved free position")
+    pb:Show()
+    L.RefreshUtilityDock()
+    InCombatLockdown = function() return true end
+    local stopped = 0
+    function mb:StopMovingOrSizing() stopped = stopped + 1 end
+    mb._dragging = true
+    mb._scripts.OnDragStop(mb)
+    fails(stopped == 0, "Interrupted drag avoids protected movement")
+    L.SetUtilityDock(false)
+    fails(mb.at[2] == pb and db.at[2] == pb, "No movement in combat")
+    InCombatLockdown = function() return false end
+    fire("PLAYER_REGEN_ENABLED")
+    fails(stopped == 1, "Interrupted drag stopped after combat")
+    fails(mb.at[2] == UIParent and mb.at[4] == 180 and db.at[2] == UIParent, "Undock after combat")
+
+    assert(loadfile(dir.."/Buttons.lua"))("EZGG",FP)
+    local a,b = FP.Buttons.Add(), FP.Buttons.Add()
+    geometry(a,236,240)
+    geometry(b,236,296)
+    local function place(f,x,y)
+        f._x,f._y=x,y
+        f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x,y)
+        L.SaveHUD(f.key,f)
+    end
+    mb._x,mb._y=180,240
+    place(a,236,240)
+    fails(a.at[2]==mb and a.at[1]=="LEFT","Snap to right of Mount")
+    place(b,236,240)
+    fails(b.at[2]==a and b.at[1]=="LEFT","Occupied edge extends the row")
+    place(b,236,296)
+    fails(b.at[2]==a and b.at[1]=="BOTTOM","Snap above another floating button")
+    place(a,236,240)
+    fails(a.at[2]~=b,"Can't snap a parent to its descendant")
+    L.SetHUDScale(b.key,b,1.25)
+    fails(b.at[4]==0 and b.at[5]==3.2,"Scaled gap")
+    L.SetHUDScale(b.key,b,1)
+    place(b,236,184)
+    fails(b.at[1]=="TOP" and b.at[2]==a,"Snap below")
+    place(b,124,240)
+    fails(b.at[1]=="RIGHT" and b.at[2]==mb,"Snap left")
+    IsAltKeyDown=function() return true end
+    place(b,124,240)
+    fails(b.at[2]==UIParent and not L.GetHUD(b.key).snap,"Alt skips snap")
+    IsAltKeyDown=nil
+    place(b,236,296)
+    local oldCursor,oldClear,oldPick = GetCursorInfo,ClearCursor,FP.UI.PickList
+    GetCursorInfo=function() return "item",13446 end
+    ClearCursor=function() end
+    a._scripts.OnReceiveDrag(a)
+    fails(a:GetAttribute("item1")=="item:13446" and a:GetAttribute("type1")=="item","Bag drop")
+    GetCursorInfo=function() return "spell",1,"spell",455 end
+    a._scripts.OnReceiveDrag(a)
+    fails(a:GetAttribute("spell1")==455 and not a:GetAttribute("item1"),"Spell ID replaces item")
+    local menu
+    FP.UI.PickList=function(_,entries) menu=entries end
+    a._scripts.PostClick(a,"RightButton")
+    InCombatLockdown=function() return true end
+    menu[#menu].value()
+    fails(a:IsShown() and not FP.Buttons.Add(),"No combat removal or creation")
+    InCombatLockdown=function() return false end
+    menu[#menu].value()
+    fails(not a:IsShown() and b.at[2]==UIParent and not L.GetHUD(b.key).snap,"Removing middle preserves branch")
+    fails(FP.Buttons.Add()==a and not a:GetAttribute("type1"),"Clean slot reuse")
+    for i=3,12 do fails(FP.Buttons.Add(),"Add button "..i) end
+    fails(not FP.Buttons.Add(),"Per-character cap")
+    local panel=FP.Buttons.Manager(makeFrame("Frame"))
+    a._scripts.PostClick(a,"RightButton")
+    menu[4].value()
+    fails(FP.db.floatingButtons[1].id=="Hub","Manager reflects an EZGG shortcut")
+    menu[#menu].value()
+    fails(not FP.db.floatingButtons[1],"Remove with manager open")
+    panel:Hide()
+    GetCursorInfo,ClearCursor,FP.UI.PickList=oldCursor,oldClear,oldPick
+end
+
+-- Both HUD menus share the same duration and suppression options.
+do
+    local picker, entries = UI.PickList
+    UI.PickList = function(_, list) entries = list end
+    local anchor = makeFrame("Button")
+    UI.ShowAlertOptions(anchor)
+    local function choose(label)
+        for _, item in ipairs(entries) do
+            if item.text and item.text:find(label, 1, true) then item.value(); return end
+        end
+        fails(false, "Missing alert option " .. label)
+    end
+    choose("6 seconds")
+    choose("Quiet in combat")
+    choose("Quest and profession chime")
+    choose("Waypoint arrivals")
+    fails(FP.db.alertDuration == 6 and FP.db.alertQuietCombat and FP.db.alertChime and FP.db.alertArrivals, "Alert menu updates saved settings")
+    UI.PickList = picker
+end
 
 print("OK mount & counter & potions")

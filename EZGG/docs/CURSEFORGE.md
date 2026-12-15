@@ -32,8 +32,8 @@ Use this document when updating the **EZGG** project on **CurseForge** (and GitH
 
 **EZGG** is built to shrink your addon list down as close to **1** as possible — packing your Quest Tracker, 3D Waypoint Arrow, Auction House Scanner & 1-Click Shopping List, All 28 Dungeon Quest Checklists, Auto Mount-Speed Gear Swapper, Action-Bar Spell Rank Upgrader, Quick Potion & Trinket Bar, Crafting Planner, Item Protection, and WoW: Forever Secrets into **one fast, cohesive, zero-dependency addon** built specifically for **WoW: Forever 1.60.1 (`Interface: 16001`)**.
 
-Everything lives behind a single **8-Tab Unified Hub** (open via the sculpted **EZ GG Minimap button**, Tracker logo, Status Bar, Addon Compartment, or `/ezgg`):
-**Dungeons · Attunements · Secrets · Crafting · Market · Gear & Macros · Tweaks · Settings**
+Everything lives behind a single **9-Tab Unified Hub** (open via the sculpted **EZ GG Minimap button**, Tracker logo, Status Bar, Addon Compartment, or `/ezgg`):
+**Dungeons · Raids · Attunements · Secrets · Crafting · Market · Gear & Macros · Tweaks · Settings**
 
 And you choose how it looks — switch live in 1 click between **4 Window & HUD Skins**:
 - **Emerald Forged** *(default)* — handcrafted bronze-and-emerald corner trim, overlapping EZ GG crest medallion, 3D beveled buttons, and per-tab painted Warcraft backdrops.
@@ -51,6 +51,7 @@ These are the little things you used to need 5 separate addons for — EZGG hand
   1-click **Auto-Detect** finds *Carrot on a Stick*, *Mithril Spurs* boots, *Riding Skill* gloves, and custom WoW: Forever mount-speed gear/enchants in your bags. Mount up → equips your speed gear. Dismount → puts your combat gear right back on. Get dazed or pull straight off your mount into combat? EZGG safely restores your real combat gear the instant combat ends — and **auto-locks** every swapped piece so you can never vendor or delete it by accident.
 - **Automatic Spell Rank Checker & 1-Click Bar Upgrader (`/ezgg ranks`):**
   Visit your class trainer, learn new spells, and EZGG automatically scans your action bars **and** ranked macros for outdated ranks — popping up a clean **`Upgrade All (N)`** button out of combat so you never accidentally raid or level using Rank 3 *Arcane Shot* or *Frostbolt*. Want to keep *Frostbolt Rank 1* or *Flash Heal Rank 1*? Hit **Ignore** once and EZGG remembers forever.
+- **Utility dock** — Group Mount and Argent Dawn with the potion bar. Shift-drag either button away or use `/ezgg dock off` to restore individual positions. Run `/ezgg dock on` to bring them together.
 - **Quick Potion & Auto-Swap Trinket Bar (`/ezgg potions`):**
   Compact, combat-safe **2–8 slot** bar (unused slots 5–8 auto-collapse behind a slim `+` tab) with bag-style Right-click use, **class-aware Best Buff Food**, bandages, and potions. Drop an equippable gadget like **Luffa**, **Nifty Stopwatch**, or **Tidal Charm** onto the bar: click once to equip, click again to use, and EZGG **automatically swaps your real trinket back on** and returns the gadget to your bag (even if you used it mid-combat!).
 - **Hard Item Locking & Future-Quest Protection (`/ezgg lock`, `/ezgg keep`):**
@@ -60,8 +61,8 @@ These are the little things you used to need 5 separate addons for — EZGG hand
 
 ---
 
-## Built-In 64-Angle 3D Waypoint Arrow (`/way`) — No TomTom Needed
-- **Smooth 3D-Perspective Emerald Arrow:** True 64-angle (`8×8` sprite sheet) directional arrow with live yard distance, smoothed ETA, arrival chime, and automatic next-waypoint queue advancement.
+## Built-In 128-Angle 3D Waypoint Arrow (`/way`) — No TomTom Needed
+- **Smooth 3D-Perspective Emerald Arrow:** True 128-angle gold-rimmed directional arrow with live yard distance, smoothed ETA, arrival chime, and automatic next-waypoint queue advancement.
 - **Native `/way` & Map Integration:** Supports `/way 45.2 61.8 Note`, `/way Elwynn Forest 42 65`, `/ezgg way`, native Blizzard map pin sync, and optional TomTom handoff if you still prefer TomTom.
 - **Wired Into Everything:** 1-click arrows from Dungeons, Raid Attunements, Secrets, Writs, and Undermine Reals.
 
@@ -152,7 +153,7 @@ EZGG is built from scratch in Lua for **WoW: Forever**, and stands on the should
   - **Emerald Forged (Default):** Handcrafted bronze-and-emerald corner brackets, overlapping circular `EZ GG` crest medallion, 3D beveled buttons, and per-tab Warcraft backdrop art.
   - **Warcraft Classic:** Blends natively into Blizzard's Classic UI with warm dark-oak stone, burnished gold borders & titles, classic crimson-red Warcraft buttons, and a gold minimap ring.
   - **Atmospheric Glass** & **Clean Slate** also available with instant 1-click live switching.
-- **Built-In 64-Angle 3D Waypoint Arrow (`/way` & `/ezgg way`):** True 3D-perspective emerald directional arrow with live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and native Blizzard pin sync — zero TomTom required!
+- **Built-In 128-Angle 3D Waypoint Arrow (`/way` & `/ezgg way`):** True 3D-perspective emerald directional arrow with live yard distance, smoothed ETA, multi-waypoint auto-advance queue, and native Blizzard pin sync — zero TomTom required!
 - **Built-In AH Market Analytics, Stock Charts & 1-Click Shopping List (`/ezgg market`):**
   - Full Modern `C_AuctionHouse` scan right from the docked **`EZGG Market | Scan AH | Shop (N)`** bar (scans in place without opening the Hub, zero 15-min cooldown, plus passive browse capture).
   - 45-day daily price & supply volume stock charts, Buy Low (`≤ -22%`) Deals, Sell High (`≥ +20%`) Bag Alerts, Watchlist, and live prices in item tooltips & Crafting Goals.

@@ -9,6 +9,7 @@ from collections import deque
 from pathlib import Path
 import math
 import os
+import sys
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 BRAIN_DIR = Path(os.environ.get("EZGG_ART_DIR", "."))
@@ -346,156 +347,95 @@ def build_procedural():
 
 
 def build_arrow3d():
-    """Render a true 3D-projected, Phong-lit 64-frame (8x8 = 512x512) perspective arrow sprite sheet!
-    Frame idx = 0..63 corresponds to relative bearing angle = idx * 2*pi/64 CCW from straight ahead
-    (0 = pointing straight forward/away into the distance, 16 = left, 32 = toward viewer, 48 = right).
-    White/silver neutral metal shading so WoW SetVertexColor() tints cleanly to Emerald/Gold/Coral!"""
-    # 3D Arrow mesh in local space: +z = tip (forward), +x = right, +y = up
-    # Vertices:
-    #   0: tip front point       ( 0.00,  0.02,  1.08)
-    #   1: ridge peak mid        ( 0.00,  0.26,  0.08)
-    #   2: tail inner notch top  ( 0.00,  0.14, -0.56)
-    #   3: right wing tip top    ( 0.78,  0.05, -0.78)
-    #   4: left wing tip top     (-0.78,  0.05, -0.78)
-    #   5: tip bottom            ( 0.00, -0.10,  0.96)
-    #   6: tail notch bottom     ( 0.00, -0.16, -0.52)
-    #   7: right wing tip bottom ( 0.74, -0.15, -0.74)
-    #   8: left wing tip bottom  (-0.74, -0.15, -0.74)
-    #   9: shaft center ridge    ( 0.00,  0.18, -0.22)
-    verts = [
-        ( 0.00,  0.03,  1.08),  # 0 tip
-        ( 0.00,  0.27,  0.10),  # 1 high spine peak
-        ( 0.00,  0.13, -0.50),  # 2 inner tail notch top
-        ( 0.80,  0.04, -0.82),  # 3 right wing top
-        (-0.80,  0.04, -0.82),  # 4 left wing top
-        ( 0.00, -0.11,  0.96),  # 5 tip bottom
-        ( 0.00, -0.16, -0.46),  # 6 tail notch bottom
-        ( 0.76, -0.16, -0.78),  # 7 right wing bottom
-        (-0.76, -0.16, -0.78),  # 8 left wing bottom
-    ]
-    # Counter-clockwise outward-facing triangles (indices into verts) + surface brightness tint
-    faces = [
-        # Top beveled facets (bright metallic white/silver)
-        ((0, 1, 3), 1.00),  # front-right top slope
-        ((0, 4, 1), 1.00),  # front-left top slope
-        ((1, 2, 3), 0.94),  # rear-right top slope
-        ((1, 4, 2), 0.94),  # rear-left top slope
-        # Extruded forged side walls (slightly darker metallic bevel)
-        ((0, 3, 7), 0.72),
-        ((0, 7, 5), 0.72),
-        ((0, 5, 8), 0.72),
-        ((0, 8, 4), 0.72),
-        # Rear notch side walls
-        ((3, 2, 6), 0.65),
-        ((3, 6, 7), 0.65),
-        ((2, 4, 8), 0.65),
-        ((2, 8, 6), 0.65),
-        # Underside
-        ((5, 7, 6), 0.45),
-        ((5, 6, 8), 0.45),
-    ]
-
-    # Camera pitched down 38 deg looking at origin so +z (forward) projects UP into the distance!
-    pitch = math.radians(38.0)
+    """128 headings, counterclockwise from forward. Gold settings occupy the
+    top half of the atlas and independently tintable crystal faces the bottom.
+    Run alone with python EZGG/tools/build-media.py --arrow.
+    """
+    size, ss = 64, 6
+    sheet = Image.new("RGBA", (16 * size, 16 * size))
+    pitch = math.radians(52)
     cp, sp = math.cos(pitch), math.sin(pitch)
-    cam_dist = 4.2
-    focal = 186.0
 
-    # Key light from upper-left-front + bright top fill so neutral silver is bright (215-255) for crisp SetVertexColor!
-    def norm3(v):
-        l = math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]) or 1.0
-        return (v[0]/l, v[1]/l, v[2]/l)
-    L1 = norm3((-0.38, 0.88, -0.30))
-    L2 = norm3(( 0.48, 0.72,  0.50))
+    for idx in range(128):
+        yaw = math.tau * idx / 128
+        c, s = math.cos(yaw), math.sin(yaw)
 
-    sheet = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    cell_hi = 128
+        def point(x, z, h=0):
+            # Perspective projection in pixel units, with height above the rim.
+            u, v = x*c - z*s, x*s + z*c
+            scale = 170 / (170 + v*cp - h*sp)
+            return (round(ss * (32 + u*scale)), round(ss * (32 - (v*sp + h*cp)*scale)))
 
-    for idx in range(64):
-        # idx=0: straight ahead (+z -> UP!), idx=16: left (-x), idx=32: toward viewer (-z -> DOWN!), idx=48: right (+x)
-        yaw = (idx / 64.0) * (2.0 * math.pi)
-        cy, sy = math.cos(yaw), math.sin(yaw)
+        def outline(h):
+            return [point(x, z, h) for x, z in [(0, 29), (19, -19), (0, -10), (-19, -19)]]
 
-        wverts = []
-        cverts = []
-        pverts = []
-        sverts = []
-        for (vx, vy, vz) in verts:
-            rx = vx * cy - vz * sy
-            ry = vy
-            rz = vx * sy + vz * cy
-            wverts.append((rx, ry, rz))
+        def stroke(draw, path, color, width):
+            draw.line(path, fill=color, width=round(ss*width), joint="curve")
 
-            # Pitch camera: +z (farther away) projects HIGHER on screen (+cy_c) and slightly smaller (+cz_c)
-            cx = rx
-            cy_c = ry * cp + rz * sp
-            cz_c = -ry * sp + rz * cp + cam_dist
-            cverts.append((cx, cy_c, cz_c))
-            sc = focal / max(cz_c, 0.5)
-            pverts.append((cell_hi * 0.5 + cx * sc, cell_hi * 0.50 - cy_c * sc))
+        def closed(path):
+            return path + path[:1]
 
-            sy_c = (-0.40) * cp + rz * sp
-            sz_c = -(-0.40) * sp + rz * cp + cam_dist
-            ssc = focal / max(sz_c, 0.5)
-            sverts.append((cell_hi * 0.5 + rx * ssc, cell_hi * 0.50 - sy_c * ssc))
+        metal = Image.new("RGBA", (size*ss, size*ss))
+        draw = ImageDraw.Draw(metal)
+        draw.polygon(outline(-6), fill=(0, 0, 0, 180))
+        metal = metal.filter(ImageFilter.GaussianBlur(2*ss))
+        draw = ImageDraw.Draw(metal)
+        # Stack thin profiles to give the underside a continuous dark lip.
+        for step in range(10):
+            path = outline(-3 + step/3)
+            draw.polygon(path, fill="#754224" if step < 6 else "#d8933b")
+            stroke(draw, closed(path), "#160f11", 2.6)
+        outer = outline(0)
+        inner = [point(x, z, 0.6) for x, z in [(0, 21), (14, -14), (0, -7), (-14, -14)]]
+        draw.polygon(inner, fill="#171821")
+        # Vary reflections with the screen-space edge normal under fixed light.
+        for i, a in enumerate(outer):
+            b = outer[i-1]
+            dx, dy = a[0]-b[0], a[1]-b[1]
+            light = (0.8*dx - 0.6*dy) / math.hypot(dx, dy)
+            t = (light+1)/2
+            gold = (int(163+92*t), int(86+145*t), int(30+118*t))
+            draw.polygon([b, a, inner[i], inner[i-1]], fill=gold)
+            stroke(draw, [b, a], "#fff4c3" if light > -0.2 else "#efae55", 0.85)
+        stroke(draw, closed(inner), "#522a16", 1.5)
+        stroke(draw, [inner[0], inner[2]], "#fff3b2", 1.4)
 
-        sh_img = Image.new("RGBA", (cell_hi, cell_hi), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(sh_img)
-        sd.polygon([sverts[0], sverts[3], sverts[2], sverts[4]], fill=(0, 0, 0, 140))
-        sh_img = sh_img.filter(ImageFilter.GaussianBlur(radius=4.5))
+        crystal = Image.new("RGBA", metal.size)
+        draw = ImageDraw.Draw(crystal)
+        for side in (-1, 1):
+            tip = point(side*0.45, 20, 0.7)
+            wing = point(side*13.8, -13.8, 0.7)
+            root = point(side*0.45, -6.9, 0.7)
+            peak = point(side*3.8, -1, 4)
+            light = (-c*0.8 + s*0.6)*side
+            def facet(vertices, value):
+                shade = round(value)
+                draw.polygon(vertices, fill=(shade, shade, shade))
+            facet([tip, wing, peak], 199 + 50*light)
+            facet([root, peak, wing], 114 - 45*light)
+            facet([tip, peak, root], 222 - 31*light)
+            stroke(draw, [tip, wing], "#ffffff", 1.1)
+            stroke(draw, [wing, peak], "#efffff", 0.65)
 
-        cell = Image.new("RGBA", (cell_hi, cell_hi), (0, 0, 0, 0))
-        cell = Image.alpha_composite(cell, sh_img)
-        draw = ImageDraw.Draw(cell)
-
-        draw_list = []
-        for (i0, i1, i2), base_tint in faces:
-            v0, v1, v2 = wverts[i0], wverts[i1], wverts[i2]
-            e1 = (v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2])
-            e2 = (v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2])
-            nx = e1[1]*e2[2] - e1[2]*e2[1]
-            ny = e1[2]*e2[0] - e1[0]*e2[2]
-            nz = e1[0]*e2[1] - e1[1]*e2[0]
-            p0, p1, p2 = pverts[i0], pverts[i1], pverts[i2]
-            # Verify camera-facing via dot product of world normal with vector from face to camera (0, camY, -camZ)
-            fcx, fcy, fcz = (v0[0]+v1[0]+v2[0])/3.0, (v0[1]+v1[1]+v2[1])/3.0, (v0[2]+v1[2]+v2[2])/3.0
-            vx_c, vy_c, vz_c = -fcx, cam_dist * sp - fcy, -cam_dist * cp - fcz
-            if (nx * vx_c + ny * vy_c + nz * vz_c) <= 0:
-                continue
-            n = norm3((nx, ny, nz))
-            avg_z = (cverts[i0][2] + cverts[i1][2] + cverts[i2][2]) / 3.0
-            d1 = max(0.0, n[0]*L1[0] + n[1]*L1[1] + n[2]*L1[2])
-            d2 = max(0.0, n[0]*L2[0] + n[1]*L2[1] + n[2]*L2[2])
-            hvec = norm3((L1[0], L1[1] + 0.65, L1[2] - 0.55))
-            spec = max(0.0, n[0]*hvec[0] + n[1]*hvec[1] + n[2]*hvec[2]) ** 8
-            # Bright metallic neutral white/silver so SetVertexColor produces vivid glowing Emerald/Gold/Coral!
-            lum = base_tint * (0.58 + 0.34 * d1 + 0.18 * d2) + 0.24 * spec
-            lum = max(0.38, min(1.0, lum))
-            r = int(round(min(255, 248 * lum + 12 * spec)))
-            g = int(round(min(255, 253 * lum + 12 * spec)))
-            b = int(round(min(255, 255 * lum + 12 * spec)))
-            draw_list.append((avg_z, [p0, p1, p2], (r, g, b, 255)))
-
-        draw_list.sort(key=lambda item: item[0], reverse=True)
-        for _, poly, col in draw_list:
-            draw.polygon(poly, fill=col)
-
-        # Crisp dark metallic outline around outer silhouette edges + bright center spine ridge
-        outline_edges = [(0, 3), (3, 2), (2, 4), (4, 0), (0, 1), (1, 2)]
-        for a, b in outline_edges[:4]:
-            draw.line([pverts[a], pverts[b]], fill=(18, 26, 34, 225), width=2)
-        draw.line([pverts[0], pverts[1]], fill=(255, 255, 255, 210), width=2)
-        draw.line([pverts[1], pverts[2]], fill=(235, 245, 250, 175), width=2)
-
-        tile = cell.resize((64, 64), Image.LANCZOS)
-        gx, gy = (idx % 8) * 64, (idx // 8) * 64
-        sheet.paste(tile, (gx, gy))
+        for row, layer in [(0, metal), (8, crystal)]:
+            tile = layer.resize((size, size), Image.LANCZOS)
+            sheet.paste(tile, ((idx % 16)*size, (row + idx//16)*size))
 
     save_tga(sheet, "arrow3d.tga")
-    # Save a quick preview PNG so we can inspect the 64-angle 3D sprite sheet visually!
+    # Radial falloff and a soft-edged annulus, reusable at any HUD scale.
+    masks = Image.new("RGBA", (256, 128))
+    for y in range(128):
+        for x in range(128):
+            radius = math.hypot(x - 63.5, y - 63.5)
+            glow = max(0, 1 - (radius / 62)**2)**3
+            ring = math.exp(-((radius - 55) / 2.4)**2)
+            masks.putpixel((x, y), (255, 255, 255, round(255 * glow)))
+            masks.putpixel((x+128, y), (255, 255, 255, round(255 * ring)))
+    save_tga(masks, "waypoint-fx.tga")
     prev_dir = MEDIA_DIR.parent.parent.parent / "dist" / "previews"
     prev_dir.mkdir(parents=True, exist_ok=True)
     sheet.save(prev_dir / "_arrow3d_sheet.png")
+
 
 
 def main():
@@ -515,4 +455,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    build_arrow3d() if sys.argv[1:] == ["--arrow"] else main()

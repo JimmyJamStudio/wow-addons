@@ -946,7 +946,7 @@ function A.VisibleList()
     return out
 end
 
-local WIDTH, ROW_H = 700, 42
+local WIDTH, ROW_H = (FP.Theme and FP.Theme.HUB_W) or 926, 42
 local win, scroll, content, trackBox, hideDoneBox, upcomingBox, header, rewardText, progBar
 local tabs, rows = {}, {}
 local selectedKey = "onyxia"
@@ -1035,14 +1035,14 @@ local function getRow(i)
     r.state:SetShadowOffset(1, -1)
     r.title = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.title:SetPoint("TOPLEFT", 68, -7)
-    r.title:SetWidth(308)
+    r.title:SetWidth(410)
     r.title:SetJustifyH("LEFT")
     r.title:SetWordWrap(true)
     r.title:SetShadowColor(0, 0, 0, 0.9)
     r.title:SetShadowOffset(1, -1)
     r.where = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.where:SetPoint("TOPRIGHT", -10, -8)
-    r.where:SetWidth(244)
+    r.where:SetWidth(348)
     r.where:SetJustifyH("RIGHT")
     r.where:SetWordWrap(true)
     r.where:SetShadowColor(0, 0, 0, 0.9)
