@@ -4,6 +4,12 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.36] - 2026-12-15
+
+### Added
+
+- Quest tracker: holiday quests (Feast of Winter Veil, Hallow's End, Lunar Festival and the rest) now share one section at the top of the tracker instead of scattering across the zones they send you to. Each quest still shows where to go. Turn it off in the tracker menu: Holiday quests together.
+
 ## [0.3.35] - 2026-12-15
 
 ### Changed

@@ -962,6 +962,60 @@ do
     C_Container.GetItemCooldown = nil
 end
 
+-- 14b. Holiday quests: one section at the top, whatever zone they send you to.
+do
+    local HF = G.HolidayFor
+    fails(HF("Seasonal", "Metzen the Reindeer") == "Feast of Winter Veil", "Seasonal + Metzen = Winter Veil")
+    fails(HF("Seasonal", "Treats for Great-father Winter") == "Feast of Winter Veil", "hyphenated Great-father")
+    fails(HF("Seasonal", "Some Odd Quest") == "Holiday Event", "unknown seasonal quest still a holiday")
+    fails(HF("Orgrimmar", "Stolen Winter Veil Treats") == "Feast of Winter Veil", "title alone finds Winter Veil")
+    fails(HF("Hallow\226\128\153s End", "x") == "Hallow's End", "curly apostrophe header")
+    fails(HF("Orgrimmar", "Cross-Zone Golems") == nil, "ordinary quest is not a holiday")
+
+    local n = #questLogEntries
+    questLogEntries[n + 1] = { isHeader = true, title = "Seasonal" }
+    questLogEntries[n + 2] = { isHeader = false, questID = 79495, title = "Metzen the Reindeer", level = 60, suggestedGroup = 0 }
+    questLogEntries[n + 3] = { isHeader = false, questID = 79496, title = "Treats for Great-father Winter", level = 60, suggestedGroup = 0 }
+    questObjs[79495] = { { text = "0/1 Find Metzen the Reindeer and rescue him", finished = false } }
+    local oldObjectives = LibQuestieDB.Quest.objectives
+    LibQuestieDB.Quest.objectives = function(id)
+        if id == 79495 then return { { { 5854, "Heavy War Golem" } } } end -- spawns in Searing Gorge
+        return oldObjectives(id)
+    end
+    local function where(pat)
+        local sec
+        for i, row in ipairs(tracker._out) do
+            if row.section then sec = row end
+            if not row.section and row.text:find(pat) then return sec, row, i end
+        end
+    end
+    FP.db.tracker.autoCollapseZones = false
+    G.Update()
+    local firstQuestSec
+    for _, r in ipairs(tracker._out) do
+        if r.section and (r.secIsZone or r.secIsHoliday) then firstQuestSec = r; break end
+    end
+    fails(firstQuestSec and firstQuestSec.secKey == "holiday" and firstQuestSec.text:find("Feast of Winter Veil"),
+        "holiday section above every zone: " .. tostring(firstQuestSec and firstQuestSec.text))
+    local sec, row = where("Metzen")
+    fails(sec and sec.secKey == "holiday", "Metzen in the holiday section, not its destination zone")
+    fails(row and row.sub and row.sub:find("Searing Gorge"), "holiday quest still says where to go: " .. tostring(row and row.sub))
+    sec = where("Great%-father")
+    fails(sec and sec.secKey == "holiday", "Treats in the same holiday section")
+    fails(not sec.secCollapsed, "holiday section starts open")
+
+    FP.db.tracker.holidayGroup = false
+    G.Update()
+    sec = where("Metzen")
+    fails(sec and sec.secKey == "zone:Searing Gorge", "toggle off: Metzen back under its destination, got " .. tostring(sec and sec.secKey))
+    FP.db.tracker.holidayGroup = nil
+
+    for i = n + 3, n + 1, -1 do questLogEntries[i] = nil end
+    LibQuestieDB.Quest.objectives = oldObjectives
+    FP.db.tracker.autoCollapseZones = true
+    G.Update()
+end
+
 -- 15. Combat: quest-item buttons are secure, so a tracker layout or hide in combat can't move
 --     or hide them. They must fade out (alpha only) when out of place, and come back after combat.
 do

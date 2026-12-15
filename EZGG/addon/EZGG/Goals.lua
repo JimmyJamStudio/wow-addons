@@ -674,6 +674,12 @@ local function groupByDestEnabled()
     return not (FP.db and FP.db.tracker and FP.db.tracker.groupByDest == false)
 end
 
+-- On (default): holiday quests (Winter Veil, Hallow's End...) share one section
+-- instead of scattering across the zones they send you to.
+local function holidayGroupEnabled()
+    return not (FP.db and FP.db.tracker and FP.db.tracker.holidayGroup == false)
+end
+
 -- On (default): quests from tracked dungeons / attunement chains ALSO show in the zone
 -- list, tagged with their dungeon or chain, so no quest seems to vanish from its zone.
 -- Off: they show only in their dungeon / attunement section (shorter tracker).
@@ -907,6 +913,15 @@ local function showTrackerOptions(anchor, opts)
               value = function()
                   FP.db.tracker = FP.db.tracker or {}
                   FP.db.tracker.showTrackedInZones = not alsoInZones
+                  G.Update()
+                  reopen()
+              end }
+        local holidayOn = holidayGroupEnabled()
+        entries[#entries + 1] = { text = dot(holidayOn) .. "Holiday quests together", keepOpen = true,
+              tip = "On: holiday quests (Feast of Winter Veil, Hallow's End...) share their own section, with each quest showing where to go. Off: they're filed under their zones like any other quest.",
+              value = function()
+                  FP.db.tracker = FP.db.tracker or {}
+                  FP.db.tracker.holidayGroup = not holidayOn
                   G.Update()
                   reopen()
               end }
@@ -2175,6 +2190,52 @@ local function normZone(z)
     return z ~= "" and z:lower() or nil
 end
 
+-- Holiday quests: found by their Quest Log header or title, never by quest ID
+-- (WoW Forever gives holiday quests new IDs, e.g. Metzen the Reindeer).
+local GIFT_ICON = "Interface\\Icons\\INV_Misc_Gift_02"
+local HOLIDAYS = {
+    { name = "Feast of Winter Veil", icon = "Interface\\Icons\\INV_Holiday_Christmas_Present_01",
+      headers = { "feast of winter veil", "winter veil" },
+      words = { "winter veil", "greatfather winter", "great-father winter", "smokywood", "metzen", "greench", "reason for the season" } },
+    { name = "Hallow's End", headers = { "hallow's end" },
+      words = { "hallow's end", "headless horseman", "wickerman", "candy bucket", "masked orphan" } },
+    { name = "Lunar Festival", headers = { "lunar festival" }, words = { "lunar festival", "lunar fireworks" } },
+    { name = "Midsummer Fire Festival", headers = { "midsummer", "midsummer fire festival" },
+      words = { "midsummer", "honor the flame", "desecrate this fire", "torch tossing", "torch catching" } },
+    { name = "Love is in the Air", headers = { "love is in the air" }, words = { "love is in the air" } },
+    { name = "Noblegarden", headers = { "noblegarden" }, words = { "noblegarden" } },
+    { name = "Children's Week", headers = { "children's week" }, words = { "children's week" } },
+    { name = "Harvest Festival", headers = { "harvest festival" }, words = { "harvest festival" } },
+    { name = "Brewfest", headers = { "brewfest" }, words = { "brewfest" } },
+    { name = "Pilgrim's Bounty", headers = { "pilgrim's bounty" }, words = { "pilgrim's bounty" } },
+    { name = "Day of the Dead", headers = { "day of the dead" }, words = { "day of the dead" } },
+}
+local SEASONAL_HEADERS = { ["seasonal"] = true, ["holiday"] = true, ["holidays"] = true,
+    ["holiday events"] = true, ["world event"] = true, ["world events"] = true }
+
+local function plainLower(s)
+    s = normZone(s)
+    return s and (s:gsub("\226\128\153", "'")) or nil -- curly apostrophe
+end
+
+-- Returns the holiday's name and icon, or nil for an ordinary quest.
+function G.HolidayFor(header, title)
+    local h, t = plainLower(header), plainLower(title)
+    for _, hol in ipairs(HOLIDAYS) do
+        for _, hh in ipairs(hol.headers) do
+            if h == hh then return hol.name, hol.icon or GIFT_ICON end
+        end
+    end
+    if t then
+        for _, hol in ipairs(HOLIDAYS) do
+            for _, w in ipairs(hol.words) do
+                if t:find(w, 1, true) then return hol.name, hol.icon or GIFT_ICON end
+            end
+        end
+    end
+    if h and SEASONAL_HEADERS[h] then return "Holiday Event", GIFT_ICON end
+end
+
 local function currentZoneName()
     local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
     if z == "" and GetSubZoneText then z = GetSubZoneText() or "" end
@@ -2739,11 +2800,13 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
     local curAreaID, px, py = currentAreaAndPos()
 
     local groups, groupOrder = {}, {}
-    local function ensureGroup(zName, isCur)
-        local key = normZone(zName) or "other"
+    local holidayOn = holidayGroupEnabled()
+    local function ensureGroup(zName, isCur, holidayIcon)
+        local key = holidayIcon and "holiday" or (normZone(zName) or "other")
         local g = groups[key]
         if not g then
-            g = { name = zName or "Other Quests", key = key, isCur = isCur and true or false, order = #groupOrder + 1, quests = {}, ready = 0, xpTotal = 0 }
+            g = { name = zName or "Other Quests", key = key, isCur = isCur and true or false, order = #groupOrder + 1, quests = {}, ready = 0, xpTotal = 0,
+                  holidayIcon = holidayIcon, holidayNames = holidayIcon and {} or nil }
             groups[key] = g
             groupOrder[#groupOrder + 1] = g
         elseif isCur then
@@ -2833,7 +2896,18 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                         isCurGroup = inCurByLog or promoted
                     end
 
-                    local g = ensureGroup(groupName, isCurGroup)
+                    local holidayName, holidayIcon
+                    if holidayOn and not localMark then
+                        holidayName, holidayIcon = G.HolidayFor(logZone, info.title)
+                    end
+                    if holidayName then
+                        groupName, promoted, isCurGroup = holidayName, false, false
+                    end
+                    local g = ensureGroup(groupName, isCurGroup, holidayIcon)
+                    if holidayName and holidayName ~= "Holiday Event" and not g.holidayNames[holidayName] then
+                        g.holidayNames[holidayName] = holidayIcon
+                        g.holidayNames[#g.holidayNames + 1] = holidayName
+                    end
                     if isComplete then g.ready = g.ready + 1 end
                     g.xpTotal = g.xpTotal + xp
                     g.quests[#g.quests + 1] = {
@@ -2871,6 +2945,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
     -- Float the player's current zone to the very top; sort remaining destination zones alphabetically when grouping by destination.
     local byDestSort = groupByDestEnabled()
     table.sort(groupOrder, function(a, b)
+        local ah, bh = a.holidayIcon ~= nil, b.holidayIcon ~= nil
+        if ah ~= bh then return ah end
         if a.isCur ~= b.isCur then return a.isCur end
         if byDestSort then return (a.name or "") < (b.name or "") end
         return a.order < b.order
@@ -2891,18 +2967,26 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
             and string.format("%s%d|r/%d ready", acHex, g.ready, total)
             or string.format("%d active", total)
         local hereTag = g.isCur and not focus and "  |cff6e7888· here|r" or ""
-        local secKey = "zone:" .. g.name
+        local isHoliday = g.holidayIcon ~= nil
+        if isHoliday then
+            local names = g.holidayNames
+            g.name = (#names == 1 and names[1]) or (#names == 0 and "Holiday Event") or "Holiday Events"
+            if #names == 1 then g.holidayIcon = names[names[1]] end
+        end
+        local secKey = isHoliday and "holiday" or ("zone:" .. g.name)
         local tipLines = {
             string.format("%d active quest%s (%d ready to turn in).", total, total == 1 and "" or "s", g.ready),
         }
-        if byDestSort then
+        if isHoliday then
+            tipLines[#tipLines + 1] = "|cff4de6c8Holiday quests stay together here|r; each one shows where to go. Turn it off in the tracker menu (the three-line button: Holiday quests together)."
+        elseif byDestSort then
             tipLines[#tipLines + 1] = "|cff4de6c8Grouped by destination zone:|r shows quests whose current step or turn-in is in " .. g.name .. " (toggle it in the tracker menu, the three-line button: Quests)."
         else
             tipLines[#tipLines + 1] = "|cff9aa4b4Grouped by Quest Log zone.|r Turn on 'Group by destination zone' in the tracker menu (the three-line button: Quests) to group by where your next step is."
         end
         if g.xpTotal > 0 then
             local pct = maxXP > 0 and string.format(" (%.0f%% of lvl)", (g.xpTotal / maxXP) * 100) or ""
-            tipLines[#tipLines + 1] = "Zone quest XP: |cffb48eff" .. formatNum(g.xpTotal) .. " XP" .. pct .. "|r"
+            tipLines[#tipLines + 1] = (isHoliday and "Quest XP: |cffb48eff" or "Zone quest XP: |cffb48eff") .. formatNum(g.xpTotal) .. " XP" .. pct .. "|r"
         end
         tipLines[#tipLines + 1] = "|cff8a909eLeft-click: expand/collapse  ·  Right-click: open Quest Log.|r"
 
@@ -2920,12 +3004,14 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
         local hubTag = (primaryHub and (#(g.name or "") + #primaryHub) <= 32)
             and (" |cffe5a95c· " .. primaryHub .. "|r") or ""
         local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
-            and (FP.Theme.IconTag(FP.Theme.ICON.ZONE, 12) .. " ") or ""
+            and (FP.Theme.IconTag(g.holidayIcon or FP.Theme.ICON.ZONE, 12) .. " ") or ""
+        if isHoliday then hubTag = "" end
         rows[#rows + 1] = {
             text = string.format("%s%s%s|r%s  |cff9aa4b4%s|r%s", zIcon, acHex, g.name, hubTag, countStr, hereTag),
             section = true,
             secKey = secKey,
-            secIsZone = true,
+            secIsZone = not isHoliday or nil,
+            secIsHoliday = isHoliday or nil,
             zoneCount = total,
             compactTitle = string.format("%s%s%s|r  |cffb4c0cf%s|r", zIcon, acHex, g.name, countStr),
             secIsCurZone = g.isCur,
@@ -2977,7 +3063,11 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     end
                 end
                 if q.nav and q.nav.zoneName and not q.nav.inCurZone and normZone(q.nav.zoneName) ~= normZone(g.name) then
-                    subParts[#subParts + 1] = "|cffe5a95c-> " .. q.nav.zoneName .. "|r"
+                    subParts[#subParts + 1] = "|cffe5a95c-> " .. (isHoliday and q.nav.subZone or q.nav.zoneName) .. "|r"
+                        .. ((isHoliday and q.nav.subZone and normZone(q.nav.subZone) ~= normZone(q.nav.zoneName))
+                            and (" |cff9aa4b4(" .. q.nav.zoneName .. ")|r") or "")
+                elseif isHoliday and q.nav and q.nav.inCurZone then
+                    subParts[#subParts + 1] = "|cff33f29e-> here|r"
                 end
             end
             if q.promoted then
@@ -2985,6 +3075,9 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
             end
 
             local tipBodyParts = {}
+            if isHoliday then
+                tipBodyParts[#tipBodyParts + 1] = "|cff4de6c8" .. g.name .. " quest|r (Quest Log: " .. (q.logZone or "?") .. ")."
+            end
             if q.prereqOf then
                 tipBodyParts[#tipBodyParts + 1] = "|cffb894ffPrerequisite for " .. q.prereqOf .. " dungeon quests.|r"
             end
@@ -3667,7 +3760,7 @@ local function focusRows(rows)
         if row.section then
             local key = row.secKey or ""
             if focus.primary[key] then dest = out
-            elseif row.secIsZone or key == "_collapsedLog" then dest = groups[1]
+            elseif row.secIsZone or row.secIsHoliday or key == "_collapsedLog" then dest = groups[1]
             elseif key:match("^dg:") or key:match("^set:") then dest = groups[2]
             elseif key == "goals" or key:match("^cd:") then dest = groups[3]
             else dest = groups[4] end
