@@ -4,6 +4,17 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.40] - 2026-12-15
+
+### Added
+
+- Combat logging: when a boss fight ends, chat says whether it was a kill or a wipe, how long it took, the pull or wipe count for the session, and whether the fight is in your combat log (e.g. "Wipe on Time-Lost Battalion after 2:35 (2 wipes tonight). In your combat log."). It only shows if you're logging or have auto-log on; `/ezgg log messages` turns it off.
+- Combat logging: with auto-log on, a boss pull starts the log if it got switched off.
+
+### Fixed
+
+- Combat logging: after a loading screen EZGG could start the log and still say "Couldn't start the combat log, type /combatlog", because the game briefly reported it as off. Typing /combatlog then switched the log off. EZGG now checks again over a few seconds before warning, and the warning points to `/ezgg log status` instead.
+
 ## [0.3.39] - 2026-12-15
 
 ### Added

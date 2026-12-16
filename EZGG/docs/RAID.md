@@ -62,4 +62,6 @@ WoW only writes a combat log after `/combatlog`, and stops at logout; the Advanc
 - **Auto combat log in raids** (the switch in Raid readiness, or `/ezgg log auto`) starts the log when you zone into a raid and stops it when you leave. `/ezgg log dungeons` adds 5-player dungeons.
 - Starting a log turns on Advanced Combat Logging if it's off (Warcraft Logs needs it).
 - EZGG only stops a log it started for that instance, even after a `/reload`. A log you started yourself keeps running.
+- When a boss fight ends, a chat line says kill or wipe, how long it took, the session's pull or wipe count, and whether the fight is in your log. It shows only while you're logging or have auto-log on; `/ezgg log messages` turns it off. With auto-log on, a pull also restarts the log if it was switched off.
+- Right after a loading screen the game can report the log as off for a moment even though it started. EZGG checks again for a few seconds before it warns. If it does warn, check `/ezgg log status` before typing `/combatlog`, because `/combatlog` switches the log on and off.
 - Upload `Logs\WoWCombatLog-<date>.txt` from your WoW folder with the Warcraft Logs uploader.

@@ -1,6 +1,7 @@
 -- Combat logging: start WoW's combat log on demand (/ezgg log) or automatically inside raids
 -- (and optionally dungeons), with Advanced Combat Logging on so Warcraft Logs can read it.
 -- WoW writes Logs\WoWCombatLog-<date>.txt. It never logs by itself, and logging stops at logout.
+-- When a boss fight ends, a chat line says kill or wipe, how long, and whether it was logged.
 local _, FP = ...
 local CL = {}
 FP.CombatLog = CL
@@ -41,42 +42,79 @@ local function ensureAdvanced()
     return false
 end
 
-local function set(on)
-    if not LoggingCombat then return false end
-    pcall(LoggingCombat, on)
-    if FP.Raid and FP.Raid.Update then pcall(FP.Raid.Update) end
-    return CL.IsLogging() == on
+local function after(sec, fn)
+    if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
 end
 
--- Start logging. `why` is shown in chat ("for Hyjal Summit").
-function CL.Start(why, auto)
+local function refreshRaid()
+    if FP.Raid and FP.Raid.Update then pcall(FP.Raid.Update) end
+end
+
+-- The client can report the old state for a moment after switching. Forever 1.60.1 did this
+-- coming out of a loading screen: the log had started but still read "off". So look again a
+-- couple of times before deciding it failed. Telling someone to type /combatlog while the log
+-- is really on makes them switch it off, because /combatlog is an on/off switch.
+local CONFIRM_DELAYS = { 1, 2 }
+local function confirm(on, done, step)
+    step = step or 0
+    if CL.IsLogging() == on then return done(true) end
+    local d = CONFIRM_DELAYS[step + 1]
+    if not d then return done(false) end
+    after(d, function() confirm(on, done, step + 1) end)
+end
+
+local switching   -- true while a start or stop is waiting to be confirmed
+
+-- Switch the log; done(ok) runs once the client agrees (or gives up).
+local function set(on, done)
+    if not LoggingCombat then return done(false) end
+    switching = true
+    local ok, now = pcall(LoggingCombat, on)
+    local function finish(result)
+        switching = nil
+        refreshRaid()
+        done(result)
+    end
+    if ok and now == on then return finish(true) end
+    confirm(on, finish)
+end
+
+local SEE_STATUS = "Check |cffffd240/ezgg log status|r before typing /combatlog: /combatlog switches the log on and off."
+
+-- Start logging. `why` is shown in chat ("for Hyjal Summit"). `owner` is the instance auto
+-- mode started it for (so leaving stops it); nil for a log you started yourself.
+function CL.Start(why, owner)
+    if switching then return end
     if CL.IsLogging() then
-        if not auto then FP:Print("Combat log is already on.") end
-        return true
+        if not owner then FP:Print("Combat log is already on.") end
+        return
     end
     ensureAdvanced()
-    if not set(true) then
-        FP:Print("Couldn't start the combat log. Type |cffffd240/combatlog|r to start it yourself.")
-        return false
-    end
-    cfg().autoFor = nil
-    FP:Print("|cff33f29eCombat log on|r" .. (why and (" " .. why) or "")
-        .. ". It's saved to |cffffd240Logs\\WoWCombatLog|r in your WoW folder.")
-    return true
+    set(true, function(started)
+        if not started then
+            FP:Print("|cffff6060Couldn't confirm the combat log started.|r " .. SEE_STATUS)
+            return
+        end
+        cfg().autoFor = owner
+        FP:Print("|cff33f29eCombat log on|r" .. (why and (" " .. why) or "")
+            .. ". It's saved to |cffffd240Logs\\WoWCombatLog|r in your WoW folder.")
+    end)
 end
 
 function CL.Stop(why)
+    if switching then return end
     if not CL.IsLogging() then
         cfg().autoFor = nil
-        return true
+        return
     end
-    if not set(false) then
-        FP:Print("Couldn't stop the combat log. Type |cffffd240/combatlog|r to stop it yourself.")
-        return false
-    end
-    cfg().autoFor = nil
-    FP:Print("|cffffd240Combat log off|r" .. (why and (" " .. why) or "") .. ".")
-    return true
+    set(false, function(stopped)
+        if not stopped then
+            FP:Print("|cffff6060Couldn't confirm the combat log stopped.|r " .. SEE_STATUS)
+            return
+        end
+        cfg().autoFor = nil
+        FP:Print("|cffffd240Combat log off|r" .. (why and (" " .. why) or "") .. ".")
+    end)
 end
 
 function CL.Toggle()
@@ -97,25 +135,81 @@ end
 
 -- Auto mode: on entering a raid start the log; on leaving, stop it if EZGG started it.
 function CL.Check()
+    if switching then return end
     local c = cfg()
     if not CL.IsLogging() then c.autoFor = nil end
     if not c.auto then return end
     local inst = loggedInstance()
     if inst then
-        if not CL.IsLogging() and CL.Start("for " .. inst, true) then c.autoFor = inst end
+        if not CL.IsLogging() then CL.Start("for " .. inst, inst) end
     elseif c.autoFor then
         CL.Stop("(left " .. c.autoFor .. ")")
     end
 end
 
+-- Boss pulls: a DBM-style line when each fight ends, saying how it went and whether
+-- it's in your combat log. Counts are for this session only.
+local fight          -- { key, name, start } for the boss fight in progress
+local tally = {}     -- [encounterID:difficulty] = { pulls, wipes }
+
+local function plain(s)
+    if type(s) ~= "string" or s == "" then return nil end
+    if issecretvalue and issecretvalue(s) then return nil end
+    return s
+end
+
+local function clock(sec)
+    sec = math.floor(sec + 0.5)
+    return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
+end
+
+function CL.OnEncounterStart(id, name, difficulty)
+    local key = tostring(id) .. ":" .. tostring(difficulty)
+    local t = tally[key] or { pulls = 0, wipes = 0 }
+    tally[key] = t
+    t.pulls = t.pulls + 1
+    fight = { key = key, name = plain(name) or "the boss", start = GetTime and GetTime() }
+    -- Safety net: auto mode should already be logging, but make sure the pull is captured.
+    local c = cfg()
+    if c.auto and not CL.IsLogging() then
+        local inst = loggedInstance()
+        if inst then CL.Start("for " .. fight.name, inst) end
+    end
+end
+
+function CL.OnEncounterEnd(id, name, difficulty, _, success)
+    local key = tostring(id) .. ":" .. tostring(difficulty)
+    local f = (fight and fight.key == key) and fight or nil
+    fight = nil
+    local c = cfg()
+    if c.messages == false then return end
+    local logging = CL.IsLogging()
+    if not logging and not c.auto then return end   -- not using logs: stay quiet
+    local t = tally[key] or { pulls = 1, wipes = 0 }
+    tally[key] = t
+    local boss = plain(name) or (f and f.name) or "the boss"
+    local took = (f and f.start and GetTime) and (" after " .. clock(GetTime() - f.start)) or ""
+    local head
+    if success == 1 or success == true then
+        head = string.format("|cff33f29e%s killed|r%s on pull %d.", boss, took, t.pulls)
+    else
+        t.wipes = t.wipes + 1
+        head = string.format("|cffff8040Wipe on %s|r%s (%d %s tonight).", boss, took, t.wipes,
+            t.wipes == 1 and "wipe" or "wipes")
+    end
+    FP:Print(head .. (logging and " |cff9aa4b4In your combat log.|r"
+        or " |cffff6060Not logged: the combat log was off.|r"))
+end
+
 function CL.Status()
     local c = cfg()
-    FP:Print(string.format("Combat log: %s. Auto-log raids: %s%s. Advanced Combat Logging: %s.",
+    FP:Print(string.format("Combat log: %s. Auto-log raids: %s%s. Advanced Combat Logging: %s. Boss messages: %s.",
         CL.IsLogging() and "|cff33f29eon|r" or "|cff9aa4b4off|r",
         c.auto and "on" or "off",
         c.auto and (", dungeons: " .. (c.dungeons and "on" or "off")) or "",
-        getCVar("advancedCombatLogging") == "1" and "on" or "off"))
-    FP:Print("|cff9aa4b4/ezgg log on|off · /ezgg log auto (raids) · /ezgg log dungeons|r")
+        getCVar("advancedCombatLogging") == "1" and "on" or "off",
+        c.messages == false and "off" or "on"))
+    FP:Print("|cff9aa4b4/ezgg log on|off · /ezgg log auto (raids) · /ezgg log dungeons · /ezgg log messages|r")
 end
 
 -- /ezgg log [on|off|auto|dungeons|status]
@@ -139,6 +233,9 @@ function CL.Command(rest)
         FP:Print("Auto combat log in dungeons: " .. (c.dungeons and "|cff33f29eon|r (raids too)" or "off") .. ".")
         CL.Check()
         if FP.Raid and FP.Raid.Update then FP.Raid.Update() end
+    elseif sub == "messages" or sub == "message" or sub == "boss" or sub == "bosses" then
+        c.messages = (c.messages == false)
+        FP:Print("Boss kill/wipe messages: " .. (c.messages and "|cff33f29eon|r" or "off") .. ".")
     else
         CL.Status()
     end
@@ -150,3 +247,5 @@ local function later()
 end
 FP:On("PLAYER_ENTERING_WORLD", later)
 FP:On("ZONE_CHANGED_NEW_AREA", later)
+FP:On("ENCOUNTER_START", function(_, ...) CL.OnEncounterStart(...) end)
+FP:On("ENCOUNTER_END", function(_, ...) CL.OnEncounterEnd(...) end)

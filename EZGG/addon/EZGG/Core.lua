@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.39"
+FP.version = "0.3.40"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -307,7 +307,7 @@ local HELP = {
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
     "/ezgg xpbar - the XP / rep bar above your action bars: hide when empty, always hide, or game default",
     "/ezgg queue - timer bars for battleground, arena and Dungeon Finder invites; click one to enter (/ezgg queue test)",
-    "/ezgg log - start or stop the combat log (/ezgg log auto logs every raid, /ezgg log dungeons adds dungeons)",
+    "/ezgg log - start or stop the combat log (/ezgg log auto logs every raid, /ezgg log dungeons adds dungeons, /ezgg log messages turns boss kill/wipe lines on or off)",
     "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact, /ezgg gather debug shows what it sees)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
