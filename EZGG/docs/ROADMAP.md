@@ -60,6 +60,18 @@ Follow-up ideas include reconciling vendor receipts with bag changes and profili
 - [ ] Live verification before Hyjal Summit. Compare the scope row with an equipped item tooltip, swap ranged types, repair, change food, and confirm the Market quantity and saved choices after reload.
 - [ ] Follow up on raid-night feedback about quantities, buff uptime, class-specific alternatives and individual boss needs. Keep guild preferences separate from entry requirements.
 
+## 5. EZGG's own world data (replacing Questie, RareScanner and item databases)
+
+EZGG's data collector records quest givers and turn-ins, NPC and object spots, drops with kill counts and vendor stock on Forever. That data gets shipped with EZGG so nothing else is needed. Forever has quests, NPCs and items the classic databases don't know.
+
+- [x] Vendor prices: gold, items per purchase, limited stock and token or currency costs (Undermine Reals, Honor).
+- [x] Quest data file: `tools/build-questdata.lua` turns the collected givers and turn-ins into `QuestData.lua`, read through `QuestDB.lua`. The tracker's "Turn in" line and arrow use it first, and QuestieDB only as a fallback. Forever-only quests now get a turn-in location.
+- [ ] Live check: complete a Forever-only quest (e.g. Open Season in Mount Hyjal). The tracker should say "Turn in here: <NPC>" and a click should set the arrow on the Mount Hyjal map.
+- [ ] Quest giver pins: "!" on the world map and minimap for quests you can pick up, and "?" for turn-ins, drawn from EZGG's data. Needs level and faction gating from more collected data.
+- [ ] Objective locations from EZGG's data: which mobs and objects count for which quest objective, so objective spawns work without QuestieDB.
+- [ ] Rare spawns: record rare and rare-elite spots and sightings, then alert when one is up (RareScanner-style).
+- [ ] Item lookups: drop rates per mob (kills vs loot), vendor sources and prices on item tooltips.
+
 ## Later candidates
 
 - [ ] Character profiles for copying HUD layouts and settings. Keep inventory, purchases, quest progress and gear identities character-specific.

@@ -134,12 +134,15 @@ end
 
 -- Arrow to a spot: EZGG built-in Emerald Waypoint Arrow (or TomTom if opted in), else map pin / chat coords.
 -- area is an AreaID, x and y are 0-100.
-function T.Waypoint(title, who, area, x, y, zone)
-    if not (area and x and y) then
+-- `uiMap` (optional) is used when there's no AreaID, e.g. zones new to Forever.
+function T.Waypoint(title, who, area, x, y, zone, uiMap)
+    if not ((area or uiMap) and x and y) then
         FP:Print(title .. ": no known location.")
         return
     end
-    local name, map = zoneName(area)
+    local name, map
+    if area then name, map = zoneName(area) end
+    map = uiMap or map
     zone = zone or name
     if map and FP.Waypoint and FP.Waypoint.Add then
         if FP.Waypoint.Add(map, x, y, { title = title .. ": " .. who }) then return end

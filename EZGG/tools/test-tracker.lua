@@ -1114,4 +1114,52 @@ do
     for _, ib in ipairs(after) do fails(ib:GetAlpha() == 1, "quest-item button visible again after combat") end
 end
 
+-- 16. EZGG's own quest data (QuestDB): a Forever-only quest QuestieDB has never heard of gets its
+--     turn-in from what EZGG collected, with an arrow on the new zone's map (no AreaID needed),
+--     and EZGG's turn-in wins over QuestieDB's for a classic quest.
+do
+    FP.QuestData = {
+        maps = { [2482] = "Mount Hyjal", [1427] = "Searing Gorge" },
+        npcs = { [256978] = "Ranger Taluun", [9999] = "Forever Kalaran" },
+        objects = {},
+        quests = {
+            [91696] = { "Open Season", false, 59, { "n", 244425, 2482, 31.6, 58.72 }, { "n", 256978, 2482, 20.62, 71.59 } },
+            [5002] = { "Caught!", 50, false, false, { "n", 9999, 1427, 40.5, 41.0 } },
+        },
+    }
+    assert(loadfile(dir .. "/QuestDB.lua"))("EZGG", FP)
+    fails(FP.QuestDB.Count() == 2 and FP.QuestDB.TurnIn(91696).name == "Ranger Taluun"
+        and FP.QuestDB.Start(91696).map == 2482 and FP.QuestDB.Quest(91696).seenAt == 59, "QuestDB lookups")
+    local hadMap = C_Map
+    C_Map = { GetBestMapForUnit = function() return 2482 end,
+              GetMapInfo = function(m) return ({ [2482] = { name = "Mount Hyjal" }, [1427] = { name = "Searing Gorge" } })[m] end }
+    questLogEntries[#questLogEntries + 1] = { isHeader = true, title = "Mount Hyjal" }
+    questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 91696, title = "Open Season", level = 59, suggestedGroup = 0 }
+    questComplete[91696] = true
+    currentZone, currentSubZone, currentAreaID = "Mount Hyjal", "", nil
+    FP:Fire("ZONE_CHANGED_NEW_AREA")
+    G.Update()
+    local function rowFor(id)
+        for _, row in ipairs(tracker._out) do if row.questID == id then return row end end
+    end
+    local openRow = rowFor(91696)
+    fails(openRow and openRow.sub and openRow.sub:find("Turn in here", 1, true) and openRow.sub:find("Ranger Taluun", 1, true),
+        "Forever-only quest shows 'Turn in here: Ranger Taluun': " .. tostring(openRow and openRow.sub))
+    -- Over in Searing Gorge (its section expands there), the classic quest uses EZGG's turn-in
+    C_Map.GetBestMapForUnit = function() return 1427 end
+    currentZone, currentAreaID = "Searing Gorge", 51
+    FP:Fire("ZONE_CHANGED_NEW_AREA")
+    G.Update()
+    local caughtRow = rowFor(5002)
+    fails(caughtRow and caughtRow.sub and caughtRow.sub:find("Forever Kalaran", 1, true) and not caughtRow.sub:find("Kalaran Windblade", 1, true),
+        "EZGG's own turn-in wins over QuestieDB: " .. tostring(caughtRow and caughtRow.sub))
+    local arrow
+    local hadTrade = FP.Trade
+    FP.Trade = { Waypoint = function(...) arrow = { ... } end }
+    openRow.onClick()
+    fails(arrow and arrow[3] == nil and arrow[4] == 20.62 and arrow[5] == 71.59 and arrow[7] == 2482 and arrow[2] == "Ranger Taluun",
+        "clicking sets the arrow on Mount Hyjal's map without an AreaID")
+    FP.Trade, C_Map, FP.QuestData, FP.QuestDB = hadTrade, hadMap, nil, nil
+end
+
 print("OK tracker")

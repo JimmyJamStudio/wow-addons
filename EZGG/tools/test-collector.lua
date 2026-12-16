@@ -109,6 +109,16 @@ _G.IsItemInRange        = function() return false end
 
 _G.GetMerchantNumItems = function() return #curMerchant end
 _G.GetMerchantItemLink = function(i) return curMerchant[i] end
+-- Slot details: curShop[i] = { price, stack, avail (-1 = unlimited), costs = { {value, link, name}, ... } }
+local curShop = {}
+_G.GetMerchantItemInfo = function(i)
+    local s = curShop[i]; if not s then return nil end
+    return "Item " .. i, nil, s[1], s[2], s[3], true, true, s.costs ~= nil
+end
+_G.GetMerchantItemCostInfo = function(i) return curShop[i] and curShop[i].costs and #curShop[i].costs or 0 end
+_G.GetMerchantItemCostItem = function(i, j)
+    local c = curShop[i].costs[j]; return nil, c[1], c[2], c[3]
+end
 
 _G.GetQuestID    = function() return curQuestID end
 _G.GetTitleText  = function() return curQuestTitle end
@@ -176,7 +186,32 @@ curUnits.npc = { guid = "Creature-0-1-1-1-11557-000001", name = "Meilosh", level
 curMerchant = { "|cff1eff00|Hitem:15759::::::::60:::::::|h[Pattern: Warbear Woolies]|h|r", "|cffffffff|Hitem:4599::::::::60:::::::|h[Cured Ham Steak]|h|r" }
 fire("MERCHANT_SHOW")
 assert(db.npcs[11557] and db.npcs[11557].v == true)
-assert(db.npcs[11557].sells[15759] == true and db.npcs[11557].sells[4599] == true)
+assert(db.npcs[11557].sells[15759] == true and db.npcs[11557].sells[4599] == true, "no slot details: just 'sold here'")
+
+-- 5b. Vendor prices, stack size, limited stock and token/currency costs
+curShop = { { 12000, 1, 1 }, { 400, 5, -1 } }
+fire("MERCHANT_SHOW")
+local woolies, ham = db.npcs[11557].sells[15759], db.npcs[11557].sells[4599]
+assert(type(woolies) == "table" and woolies.p == 12000 and woolies.lim == 1 and not woolies.q, "old 'true' entry upgraded with price and limited stock")
+assert(ham.p == 400 and ham.q == 5 and ham.lim == nil, "stack of 5, unlimited")
+-- Bought the pattern (stock 0) at a reputation discount: keeps the full price and the stock seen
+curShop = { { 10800, 1, 0 }, { 400, 5, -1 } }
+fire("MERCHANT_SHOW")
+woolies = db.npcs[11557].sells[15759]
+assert(woolies.p == 12000 and woolies.lim == 1, "discount and sold-out stock don't overwrite what was seen")
+-- Token vendor (Reals are an item) and a currency cost alongside gold
+curUnits.npc = { guid = "Creature-0-1-1-1-262626-000001", name = "Pix Xizzix", level = 60 }
+curMerchant = { "|cffa335ee|Hitem:226500::::::::60:::::::|h[Something Shiny]|h|r", "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r" }
+curShop = {
+    { 0, 1, -1, costs = { { 25, "|cffffffff|Hitem:226404::::::::60:::::::|h[Undermine Real]|h|r", nil } } },
+    { 5000, 1, -1, costs = { { 75, "|cff00ccff|Hcurrency:1901|h[Honor]|h|r", "Honor" } } },
+}
+fire("MERCHANT_SHOW")
+local shiny, mana = db.npcs[262626].sells[226500], db.npcs[262626].sells[13444]
+assert(shiny.p == nil and shiny.c[1].item == 226404 and shiny.c[1].n == 25, "Reals cost recorded as an item")
+assert(mana.p == 5000 and mana.c[1].cur == 1901 and mana.c[1].n == 75, "gold plus a currency cost")
+assert(C.SameOffer(mana, C.ReadMerchantSlot(2, mana)), "an unchanged slot compares equal (no needless rewrite)")
+curShop = {}
 
 -- 6. Quest giver & GameObject quest starter + class/race/faction tracking & trainer tagging
 curQuestID, curQuestTitle = 4903, "Warlord's Command"

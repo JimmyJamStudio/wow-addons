@@ -2388,7 +2388,46 @@ local function getQuestStaticDB(qid)
     return data
 end
 
+-- uiMapID -> AreaID for the zones EZGG knows (FP.ZONES), so EZGG's own quest data (which
+-- stores uiMapIDs) gets hub tags like Booty Bay. Zones new to Forever just have no AreaID.
+local areaForUiMap
+local function areaIDForMap(map)
+    if not areaForUiMap then
+        areaForUiMap = {}
+        for area, z in pairs(FP.ZONES or {}) do
+            if type(z) == "table" and z[1] and not areaForUiMap[z[1]] then areaForUiMap[z[1]] = area end
+        end
+    end
+    return map and areaForUiMap[map] or nil
+end
+
+-- Turn-in from EZGG's own collected Forever data (QuestDB). It's where the quest was actually
+-- handed in on Forever, so it wins over QuestieDB, and it covers Forever-only quests too.
+local function ezggTurnIn(qid, curAreaID, curZoneNorm, logZoneNorm)
+    local t = FP.QuestDB and FP.QuestDB.TurnIn and FP.QuestDB.TurnIn(qid)
+    if not t then return nil end
+    local areaID = areaIDForMap(t.map)
+    local zName = t.zone or (areaID and zoneNameForArea(areaID)) or nil
+    local zNorm = normZone(zName)
+    local playerMap = C_Map and C_Map.GetBestMapForUnit and safeCall(C_Map.GetBestMapForUnit, "player")
+    local inCur = (playerMap and playerMap == t.map) or (curAreaID and areaID and curAreaID == areaID)
+        or (curZoneNorm and zNorm == curZoneNorm) or false
+    local inLog = (logZoneNorm and zNorm == logZoneNorm) or false
+    return {
+        areaID = areaID, uiMap = t.map, x = t.x, y = t.y,
+        zoneName = zName, subZone = hubSubZoneForPoint(areaID, t.x, t.y),
+        inCurZone = inCur and true or false, inLogZone = inLog and true or false,
+        score = inCur and 3 or (inLog and 2 or 1),
+        label = t.name or (t.kind == "object" and "Turn-in object" or "Turn-in NPC"),
+        kind = "Turn in", source = "ezgg",
+    }
+end
+
 local function questNavInfo(qid, isComplete, liveObjs, curAreaID, curZoneNorm, logZoneNorm, px, py)
+    if isComplete then
+        local own = ezggTurnIn(qid, curAreaID, curZoneNorm, logZoneNorm)
+        if own then return own end
+    end
     local data = getQuestStaticDB(qid)
     if not data then return nil end
     local LDB = _G.LibQuestieDB
@@ -2694,12 +2733,12 @@ end
 local function showQuestContextMenu(q, nav, anchor)
     if not (FP.UI and FP.UI.PickList) then return end
     local entries = {}
-    if nav and nav.areaID and nav.x and nav.y then
+    if nav and (nav.areaID or nav.uiMap) and nav.x and nav.y then
         entries[#entries + 1] = {
             text = string.format("|cff33f29eSet arrow:|r %s (%s)", nav.label or nav.kind or "Target", nav.zoneName or ""),
             value = function()
                 if FP.Trade and FP.Trade.Waypoint then
-                    FP.Trade.Waypoint(q.title, nav.label or nav.kind or "", nav.areaID, nav.x, nav.y, nav.zoneName)
+                    FP.Trade.Waypoint(q.title, nav.label or nav.kind or "", nav.areaID, nav.x, nav.y, nav.zoneName, nav.uiMap)
                 else
                     FP:Print(string.format("%s — %s (%s %.1f, %.1f)", q.title, nav.label or "", nav.zoneName or "", nav.x, nav.y))
                 end
@@ -3104,7 +3143,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
             if q.xp > 0 then
                 tipBodyParts[#tipBodyParts + 1] = "Reward XP: |cffb48eff" .. formatNum(q.xp) .. " XP|r"
             end
-            if q.nav and q.nav.areaID and q.nav.x and q.nav.y then
+            if q.nav and (q.nav.areaID or q.nav.uiMap) and q.nav.x and q.nav.y then
                 local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
@@ -3128,8 +3167,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                         linkQuestInChat(qRef.id, qRef.title)
                     elseif IsControlKeyDown and IsControlKeyDown() then
                         openQuestInLog(qRef.logIdx, qRef.id)
-                    elseif navRef and navRef.areaID and navRef.x and navRef.y and FP.Trade and FP.Trade.Waypoint then
-                        FP.Trade.Waypoint(qRef.title, navRef.label or navRef.kind or "", navRef.areaID, navRef.x, navRef.y, navRef.zoneName)
+                    elseif navRef and (navRef.areaID or navRef.uiMap) and navRef.x and navRef.y and FP.Trade and FP.Trade.Waypoint then
+                        FP.Trade.Waypoint(qRef.title, navRef.label or navRef.kind or "", navRef.areaID, navRef.x, navRef.y, navRef.zoneName, navRef.uiMap)
                     else
                         openQuestInLog(qRef.logIdx, qRef.id)
                     end

@@ -92,7 +92,7 @@ local ALLOWED_GGET = setOf({
     "GetItemCooldown", "GetItemSpell", "IsEquippedItem",
     "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemTexture", "GetInventorySlotInfo", "GetInventoryItemCooldown", "GetWeaponEnchantInfo", "UnitChannelInfo",
     "GetCoinTextureString", "GetMoney", "GetMerchantNumItems", "GetMerchantItemInfo",
-    "GetMerchantItemLink", "GetMerchantItemID", "GetMerchantItemCostInfo",
+    "GetMerchantItemLink", "GetMerchantItemID", "GetMerchantItemCostInfo", "GetMerchantItemCostItem",
     "GetMerchantItemMaxStack", "BuyMerchantItem", "GetNumBuybackItems", "GetBuybackItemInfo",
     "GetBuybackItemLink", "BuybackItem", "UseContainerItem", "PickupContainerItem",
     "GetCursorInfo", "ClearCursor", "CursorHasItem", "EquipCursorItem",

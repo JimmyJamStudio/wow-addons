@@ -4,6 +4,18 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.41] - 2026-12-16
+
+### Added
+
+- EZGG's own quest database: quest givers and turn-ins exactly where EZGG's data collector saw them on Forever. That's 217 quests, including 135 Forever-only quests that QuestieDB doesn't have. The quest tracker's "Turn in" line and its arrow use it first, so Forever-only quests now show where to hand them in (e.g. Open Season in Mount Hyjal: "Turn in here: Brerufa"), with no other addon needed. QuestieDB is still used as a fallback. Maintainers rebuild it with `tools/build-questdata.lua`; it ships no character, realm, class or race data.
+
+- Data collector: vendors now record what each item costs, not just that it's sold. That covers the gold price (the full price, before reputation discounts), items per purchase, limited stock, and costs in items or currencies such as Undermine Reals or Honor. Vendors you visited before fill in the next time you open them.
+
+### Fixed
+
+- `tools/export-collected.ps1` read the per-character settings file when no path was given, and reported the collected data as empty. It now reads the account-wide file, and the summary counts vendor prices, limited stock and token costs.
+
 ## [0.3.40] - 2026-12-15
 
 ### Added

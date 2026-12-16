@@ -10,7 +10,9 @@ $ErrorActionPreference = "Stop"
 
 if (-not $SavedVars) {
     $candidates = Get-ChildItem -Path "D:\Warcraft\World of Warcraft\_forever_\WTF\Account" -Recurse -Filter "EZGG.lua" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Directory.Name -eq "SavedVariables" } |
+        # Account-wide only (Account\<name>\SavedVariables). The per-character copy
+        # (Account\<name>\<realm>\<character>\SavedVariables) never holds EZGGCollectedDB.
+        Where-Object { $_.Directory.Name -eq "SavedVariables" -and $_.Directory.Parent.Parent.Name -eq "Account" } |
         Sort-Object LastWriteTime -Descending
     if ($candidates) {
         $SavedVars = $candidates[0].FullName
@@ -54,8 +56,17 @@ end
 
 local npcSpawns, exactSpawns, nearSpawns, corpseSpawns, vendors, drops = 0, 0, 0, 0, 0, 0
 local byMap = {}
+local listings, priced, limited, tokenCost = 0, 0, 0, 0
 for _, rec in pairs(db.npcs or {}) do
     if rec.v then vendors = vendors + 1 end
+    for _, slot in pairs(rec.sells or {}) do
+        listings = listings + 1
+        if type(slot) == "table" then
+            if slot.p or slot.c then priced = priced + 1 end
+            if slot.lim then limited = limited + 1 end
+            if slot.c then tokenCost = tokenCost + 1 end
+        end
+    end
     drops = drops + countKeys(rec.drops)
     for mapID, list in pairs(rec.s or {}) do
         byMap[mapID] = (byMap[mapID] or 0) + #list
@@ -77,6 +88,8 @@ print(string.format("Build:  %s (%s)  TOC %s",
 print(string.format("Totals: %d NPCs (%d exact, %d near, %d loot) | %d objects | %d quests | %d vendors | %d drops | %d manual pins",
     countKeys(db.npcs), exactSpawns, nearSpawns, corpseSpawns, countKeys(db.objects),
     countKeys(db.quests), vendors, drops, #(db.pins or {})))
+print(string.format("Vendor stock: %d listings, %d with prices (%d limited stock, %d token/currency costs)",
+    listings, priced, limited, tokenCost))
 
 local zones = {}
 for m, c in pairs(byMap) do

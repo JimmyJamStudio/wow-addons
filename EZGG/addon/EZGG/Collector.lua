@@ -755,6 +755,82 @@ local function recordTrainer()
     touchUpdated(db)
 end
 
+-- One vendor slot as saved in npcs[id].sells[itemID]:
+--   p   = price in copper (the highest seen: reputation discounts only lower it)
+--   q   = items per purchase, when more than 1
+--   lim = limited stock: the most seen in stock at once (absent = unlimited)
+--   c   = other costs: { { item = itemID, n = count } | { cur = currencyID, n = count } | { name = "Honor", n = count } }
+-- Older saves hold `true` (sold, no details); the next visit fills it in.
+local function merchantInfo(i)
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local ok, info = pcall(C_MerchantFrame.GetItemInfo, i)
+        if ok and type(info) == "table" then
+            return safeNumber(info.price), safeNumber(info.stackCount), safeNumber(info.numAvailable), info.hasExtendedCost
+        end
+    end
+    if GetMerchantItemInfo then
+        local ok, _, _, price, stack, avail, _, _, ext = pcall(GetMerchantItemInfo, i)
+        if ok then return safeNumber(price), safeNumber(stack), safeNumber(avail), ext end
+    end
+end
+
+local function merchantCosts(i)
+    if not (GetMerchantItemCostInfo and GetMerchantItemCostItem) then return nil end
+    local ok, count = pcall(GetMerchantItemCostInfo, i)
+    count = ok and safeNumber(count) or 0
+    if count <= 0 then return nil end
+    local costs = {}
+    for j = 1, count do
+        local okC, _, value, link, currencyName = pcall(GetMerchantItemCostItem, i, j)
+        value = okC and safeNumber(value) or nil
+        if value and value > 0 then
+            link = safeString(link)
+            local itemID = link and tonumber(link:match("item:(%d+)"))
+            local currencyID = link and tonumber(link:match("currency:(%d+)"))
+            if itemID then
+                costs[#costs + 1] = { item = itemID, n = value }
+            elseif currencyID then
+                costs[#costs + 1] = { cur = currencyID, n = value }
+            else
+                local name = safeString(currencyName)
+                if name then costs[#costs + 1] = { name = name, n = value } end
+            end
+        end
+    end
+    return #costs > 0 and costs or nil
+end
+
+function C.ReadMerchantSlot(i, old)
+    local price, stack, avail, ext = merchantInfo(i)
+    local slot = {}
+    if price and price > 0 then
+        slot.p = math.max(price, old and old.p or 0)
+    elseif old and old.p then
+        slot.p = old.p
+    end
+    if stack and stack > 1 then slot.q = stack end
+    if avail and avail >= 0 then
+        slot.lim = math.max(avail, old and old.lim or 0)
+    elseif old and old.lim then
+        slot.lim = old.lim
+    end
+    if ext or not slot.p then slot.c = merchantCosts(i) end
+    if not slot.c and old and old.c then slot.c = old.c end
+    if next(slot) == nil then return old or true end
+    return slot
+end
+
+local function offerKey(o)
+    if type(o) ~= "table" then return tostring(o) end
+    local parts = { tostring(o.p), tostring(o.q), tostring(o.lim) }
+    for _, c in ipairs(o.c or {}) do
+        parts[#parts + 1] = tostring(c.item or c.cur or c.name) .. "x" .. tostring(c.n)
+    end
+    return table.concat(parts, "|")
+end
+
+function C.SameOffer(a, b) return offerKey(a) == offerKey(b) end
+
 local function recordVendor()
     if not C.IsEnabled() then return end
     local npcID = recordUnit("npc", true, "v")
@@ -767,16 +843,20 @@ local function recordVendor()
 
     local rec, db = ensureNPC(npcID)
     rec.sells = rec.sells or {}
-    local added = false
+    local changed = false
     for i = 1, n do
         local okL, link = pcall(GetMerchantItemLink, i)
         local itemID = okL and itemIDFromLink(link) or nil
-        if itemID and not rec.sells[itemID] then
-            rec.sells[itemID] = true
-            added = true
+        if itemID then
+            local old = rec.sells[itemID]
+            local new = C.ReadMerchantSlot(i, type(old) == "table" and old or nil)
+            if not C.SameOffer(old, new) then
+                rec.sells[itemID] = new
+                changed = true
+            end
         end
     end
-    if added then touchUpdated(db) end
+    if changed then touchUpdated(db) end
 end
 
 local function recordLoot()
@@ -1638,6 +1718,8 @@ FP:On("QUEST_PROGRESS",       function() recordUnit("npc", true, "q") end)
 FP:On("QUEST_COMPLETE",       function() recordQuestEndpoint("e") end)
 FP:On("QUEST_ACCEPTED",       recordQuestAccepted)
 FP:On("MERCHANT_SHOW",        recordVendor)
+-- Slots can still be loading when the window opens, and stock changes as you buy: look again.
+FP:On("MERCHANT_UPDATE", function() if FP.Schedule then FP:Schedule("collector_vendor", 1, recordVendor) end end)
 FP:On("TRAINER_SHOW",         recordTrainer)
 FP:On("TAXIMAP_OPENED",       function() recordUnit("npc", true, "fm") end)
 FP:On("BANKFRAME_OPENED",     function() recordUnit("npc", true) end)
