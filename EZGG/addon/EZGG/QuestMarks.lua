@@ -178,6 +178,8 @@ local function objectiveName(text)
     return s ~= "" and s or nil
 end
 
+QM.ObjectiveName = objectiveName
+
 -- The same name in lower case, the key every lookup uses.
 local function parseMobName(text)
     local s = objectiveName(text)

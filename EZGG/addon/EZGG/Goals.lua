@@ -889,6 +889,15 @@ local function showTrackerOptions(anchor, opts)
     end
     entries[#entries + 1] = { divider = true }
     entries[#entries + 1] = { header = "Quests" }
+    local partyOn = trackerOption("partyQuests", true)
+    entries[#entries + 1] = { text = dot(partyOn) .. "Teammates' quests", keepOpen = true,
+          tip = "With party quest sync on: lists quests your teammates running EZGG are on that you don't have (even ones you've already done), with their progress.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.partyQuests = not partyOn
+              G.Update()
+              reopen()
+          end }
     entries[#entries + 1] = { text = dot(showZones) .. "Active quests by zone", keepOpen = true,
           tip = "Shows your active Quest Log quests inside the EZGG Tracker, grouped by zone.",
           value = function()
@@ -3239,6 +3248,14 @@ local lastFullAt = 0
 local lastReqAt = 0
 local lastRosterSize = 0
 
+-- Quest names and objective text travel on their own prefix, only when a teammate
+-- asks for a quest they don't have (N:), so the progress channel stays small.
+local INFO_PREFIX = "EZGGQInfo"
+local INFO_GAP = 0.5    -- seconds between I: replies: stays under the addon message throttle
+local questInfo = {}    -- [qid] = { title = "...", objs = { { t = "m", label = "Kobold Vermin" }, ... } }
+local infoQueued, infoSentAt, infoNextAt = {}, {}, 0
+local wanted, wantedAt = {}, {}
+
 local function syncEnabled()
     return not (FP.db and FP.db.partySync == false)
 end
@@ -3345,19 +3362,153 @@ local function scanMyQuests()
         if qid and qid > 0 then
             local comp = safeCall(QL.IsComplete, qid) and true or false
             local rawObjs = safeCall(QL.GetQuestObjectives, qid)
-            local objs = {}
+            local objs, labels = {}, {}
             for _, o in ipairs(type(rawObjs) == "table" and rawObjs or {}) do
                 local req = o.numRequired or 0
                 local cur = o.numFulfilled or (o.finished and math.max(req, 1) or 0)
                 if req > 0 or o.finished then
                     objs[#objs + 1] = { cur, req > 0 and req or 1 }
+                    labels[#labels + 1] = { t = o.type, text = o.text }
                 end
             end
-            out[qid] = { complete = comp, objs = objs }
+            out[qid] = { complete = comp, objs = objs, title = info.title, labels = labels }
         end
     end
     return out
 end
+
+local function cutUtf8(str, max)
+    if #str <= max then return str end
+    str = str:sub(1, max)
+    local i = #str
+    while i > 0 and str:byte(i) >= 0x80 and str:byte(i) < 0xC0 do i = i - 1 end
+    if i > 0 then
+        local b = str:byte(i)
+        local need = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or (b >= 0xC0 and 2) or 1
+        if #str - i + 1 < need then str = str:sub(1, i - 1) end
+    end
+    return str
+end
+
+local function cleanText(v, max)
+    if type(v) ~= "string" or (issecretvalue and issecretvalue(v)) then return "" end
+    return cutUtf8((v:gsub("[~\r\n|]", " ")), max)
+end
+
+local OBJ_TYPE = { monster = "m", object = "o", item = "i" }
+
+local function objectiveLabel(text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
+    local QM = FP.QuestMarks
+    if QM and QM.ObjectiveName then return QM.ObjectiveName(text) end
+    return (text:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", ""):gsub("%s+slain$", ""))
+end
+
+-- "I:<qid>~<title>~<type><label>~..." with one label per synced objective, in order.
+function PS.EncodeInfo(qid, st)
+    local msg = "I:" .. qid .. "~" .. cleanText(st.title, 60)
+    for _, l in ipairs(st.labels or {}) do
+        local piece = "~" .. (OBJ_TYPE[l.t] or "x")
+        local room = 250 - #msg - #piece
+        if room < 0 then break end
+        msg = msg .. piece .. cleanText(objectiveLabel(l.text), math.min(48, room))
+    end
+    return msg
+end
+
+local function sendInfoMsg(msg)
+    local ch = syncChannel()
+    if not (ch and msg and C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    pcall(C_ChatInfo.SendAddonMessage, INFO_PREFIX, msg, ch)
+end
+
+-- Reply with one quest's name and objectives, spaced out so a long list never trips the throttle.
+local function queueInfo(qid)
+    local now = GetTime and GetTime() or 0
+    if infoQueued[qid] or (infoSentAt[qid] and now - infoSentAt[qid] < 20) then return end
+    infoQueued[qid] = true
+    local delay = math.max(0, infoNextAt - now)
+    infoNextAt = now + delay + INFO_GAP
+    local function send()
+        infoQueued[qid] = nil
+        infoSentAt[qid] = GetTime and GetTime() or 0
+        local st = scanMyQuests()[qid]
+        if st and syncEnabled() then sendInfoMsg(PS.EncodeInfo(qid, st)) end
+    end
+    if delay > 0 and C_Timer and C_Timer.After then C_Timer.After(delay, send) else send() end
+end
+
+-- Ask for the names of teammates' quests that aren't in our own log.
+local function sendWants()
+    if not (syncEnabled() and syncChannel()) then wanted = {} return end
+    local mine = scanMyQuests()
+    local now = GetTime and GetTime() or 0
+    local list = {}
+    for qid in pairs(wanted) do
+        if not mine[qid] and not questInfo[qid] then
+            wantedAt[qid] = now
+            list[#list + 1] = tostring(qid)
+        end
+    end
+    wanted = {}
+    table.sort(list)
+    local cur = ""
+    for _, q in ipairs(list) do
+        if #cur + #q + 1 > 220 then
+            sendInfoMsg("N:" .. cur)
+            cur = q
+        else
+            cur = (cur == "") and q or (cur .. "," .. q)
+        end
+    end
+    if cur ~= "" then sendInfoMsg("N:" .. cur) end
+end
+
+local function wantInfo(qid)
+    if questInfo[qid] then return end
+    local now = GetTime and GetTime() or 0
+    if wantedAt[qid] and now - wantedAt[qid] < 30 then return end
+    wanted[qid] = true
+    FP:Schedule("ps_want", 1.5, sendWants)
+end
+
+function PS.DecodeInfo(msg)
+    local qid, rest = msg:match("^I:(%d+)~(.*)$")
+    qid = tonumber(qid)
+    if not qid then return nil end
+    local parts = {}
+    for piece in (rest .. "~"):gmatch("(.-)~") do parts[#parts + 1] = piece end
+    local info = { title = parts[1] ~= "" and parts[1] or nil, objs = {} }
+    for i = 2, #parts do
+        local label = parts[i]:sub(2)
+        info.objs[i - 1] = { t = parts[i]:sub(1, 1), label = label ~= "" and label or nil }
+    end
+    return qid, info
+end
+
+function PS.OnInfoMessage(msg, sender)
+    if not syncEnabled() or type(msg) ~= "string" then return end
+    local who = peerKey(sender)
+    if not who or who == unitKey("player") or not rosterSet()[who] then return end
+    if msg:sub(1, 2) == "N:" then
+        local mine = scanMyQuests()
+        for q in msg:sub(3):gmatch("%d+") do
+            local qid = tonumber(q)
+            if qid and mine[qid] then queueInfo(qid) end
+        end
+    elseif msg:sub(1, 2) == "I:" then
+        local qid, info = PS.DecodeInfo(msg)
+        if qid then
+            questInfo[qid] = info
+            FP:Schedule("ps_ui", 0.25, function()
+                G.Update()
+                if FP.Dungeons and FP.Dungeons.Update then FP.Dungeons.Update() end
+            end)
+        end
+    end
+end
+
+function PS.QuestInfo(qid) return questInfo[qid] end
 
 function PS.BroadcastFull(force)
     if not syncEnabled() or not syncChannel() then return end
@@ -3455,7 +3606,10 @@ function PS.OnMessage(msg, sender)
             if body and body ~= "" then
                 for tok in body:gmatch("[^;]+") do
                     local qid, st = decodeQuest(tok)
-                    if qid and st then p.quests[qid] = st end
+                    if qid and st then
+                        p.quests[qid] = st
+                        wantInfo(qid)
+                    end
                 end
             end
             changed = true
@@ -3466,6 +3620,7 @@ function PS.OnMessage(msg, sender)
             peers[who] = peers[who] or { quests = {}, seenAt = now }
             peers[who].quests[qid] = st
             peers[who].seenAt = now
+            wantInfo(qid)
             changed = true
         end
     elseif msg:sub(1, 2) == "R:" then
@@ -3560,6 +3715,114 @@ function PS.QuestPresence(qid)
     return { have = have, missing = missing }
 end
 
+local function shortName(who)
+    return (type(who) == "string" and who:match("^([^%-]+)")) or who
+end
+
+function PS.QuestTitle(qid)
+    local info = questInfo[qid]
+    if info and info.title then return info.title end
+    local QL = C_QuestLog
+    local t = QL and QL.GetTitleForQuestID and safeCall(QL.GetTitleForQuestID, qid)
+    if type(t) == "string" and t ~= "" and not (issecretvalue and issecretvalue(t)) then return t end
+    return nil
+end
+
+-- One teammate's progress on a quest, objective names included once we have them.
+function PS.PeerProgress(qid, st)
+    local objs = st.objs or {}
+    if st.complete then return "|cff33f29eReady to turn in|r", true end
+    if #objs == 0 then return "|cffffd200In log|r", false end
+    local info = questInfo[qid]
+    local parts = {}
+    for i, o in ipairs(objs) do
+        local cur, req = o[1] or 0, o[2] or 1
+        if cur < req then
+            local io = info and info.objs[i]
+            local lab = io and io.label
+            parts[#parts + 1] = (lab and ("|cffdce3ee" .. lab .. "|r ") or "") .. string.format("|cffffffff%d/%d|r", cur, req)
+        end
+    end
+    if #parts == 0 then return "|cff33f29eReady to turn in|r", true end
+    return table.concat(parts, " |cff586070·|r "), false
+end
+
+-- Quests teammates have that aren't in our log: { { id, title, peers = { { name, color, text, done } } } }
+function PS.TheirQuests()
+    if not syncEnabled() or not next(peers) then return {} end
+    local mine = scanMyQuests()
+    local byQ, list = {}, {}
+    for who, p in pairs(peers) do
+        for qid, st in pairs(p.quests or {}) do
+            if not mine[qid] then
+                local e = byQ[qid]
+                if not e then
+                    e = { id = qid, title = PS.QuestTitle(qid), peers = {} }
+                    byQ[qid] = e
+                    list[#list + 1] = e
+                end
+                local text, done = PS.PeerProgress(qid, st)
+                e.peers[#e.peers + 1] = { name = shortName(who), color = peerColorHex(who), text = text, done = done }
+            end
+        end
+    end
+    for _, e in ipairs(list) do
+        table.sort(e.peers, function(a, b) return a.name < b.name end)
+        e.done = true
+        for _, pr in ipairs(e.peers) do if not pr.done then e.done = false end end
+    end
+    table.sort(list, function(a, b)
+        if (a.title ~= nil) ~= (b.title ~= nil) then return a.title ~= nil end
+        if a.title and b.title and a.title ~= b.title then return a.title < b.title end
+        return a.id < b.id
+    end)
+    return list
+end
+
+local function labelMatches(label, mob)
+    if label == mob or label == mob .. "s" or label == mob .. "es" then return true end
+    if mob:sub(-1) == "f" and label == mob:sub(1, -2) .. "ves" then return true end
+    if mob:sub(-2) == "fe" and label == mob:sub(1, -3) .. "ves" then return true end
+    return false
+end
+
+-- Teammates who still need to kill this mob, by quest. `skip` holds quest IDs already
+-- shown from our own log (they carry their own Party line).
+function PS.MobNeeds(mobName, skip)
+    if not syncEnabled() or not next(peers) then return nil end
+    if type(mobName) ~= "string" or mobName == "" or (issecretvalue and issecretvalue(mobName)) then return nil end
+    local mob = mobName:lower()
+    local byQ, list = {}, {}
+    for who, p in pairs(peers) do
+        for qid, st in pairs(p.quests or {}) do
+            local info = questInfo[qid]
+            if info and not st.complete and not (skip and skip[qid]) then
+                for i, o in ipairs(st.objs or {}) do
+                    local io = info.objs[i]
+                    local cur, req = o[1] or 0, o[2] or 1
+                    if io and io.t == "m" and io.label and cur < req and labelMatches(io.label:lower(), mob) then
+                        local e = byQ[qid]
+                        if not e then
+                            e = { id = qid, title = info.title or ("Quest " .. qid), lines = {} }
+                            byQ[qid] = e
+                            list[#list + 1] = e
+                        end
+                        e.lines[#e.lines + 1] = { name = shortName(who),
+                            text = string.format("%s%s|r |cffffffff%d/%d|r", peerColorHex(who), shortName(who), cur, req) }
+                    end
+                end
+            end
+        end
+    end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return a.title < b.title end)
+    for _, e in ipairs(list) do
+        table.sort(e.lines, function(a, b) return a.name < b.name end)
+        for i, l in ipairs(e.lines) do e.lines[i] = l.text end
+    end
+    return list
+end
+
 -- Share all shareable quests from dungeon `dg` that you have in your log and at least one synced peer lacks
 -- (or all shareable quests from `dg` if no peers are running EZGG sync).
 function PS.ShareMissing(dg)
@@ -3620,6 +3883,7 @@ local function onRosterUpdate()
     if not syncChannel() then
         local had = next(peers) ~= nil
         peers, lastSent, lastRosterSize = {}, {}, 0
+        wanted, wantedAt = {}, {}
         if had then
             G.Update()
             if FP.Dungeons and FP.Dungeons.Update then FP.Dungeons.Update() end
@@ -3642,8 +3906,11 @@ local function onRosterUpdate()
 end
 
 FP:On("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
-    if prefix == SYNC_PREFIX and channel and channel == syncChannel() then
+    if not (channel and channel == syncChannel()) then return end
+    if prefix == SYNC_PREFIX then
         PS.OnMessage(msg, sender)
+    elseif prefix == INFO_PREFIX then
+        PS.OnInfoMessage(msg, sender)
     end
 end)
 FP:On("GROUP_ROSTER_UPDATE", onRosterUpdate)
@@ -3655,6 +3922,7 @@ end)
 FP:On("PLAYER_LOGIN", function()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, SYNC_PREFIX)
+        pcall(C_ChatInfo.RegisterAddonMessagePrefix, INFO_PREFIX)
     end
     FP:Schedule("ps_login", 6, onRosterUpdate)
 end)
@@ -3760,7 +4028,7 @@ local function focusRows(rows)
         if row.section then
             local key = row.secKey or ""
             if focus.primary[key] then dest = out
-            elseif row.secIsZone or row.secIsHoliday or key == "_collapsedLog" then dest = groups[1]
+            elseif row.secIsZone or row.secIsHoliday or key == "_collapsedLog" or key == "party" then dest = groups[1]
             elseif key:match("^dg:") or key:match("^set:") then dest = groups[2]
             elseif key == "goals" or key:match("^cd:") then dest = groups[3]
             else dest = groups[4] end
@@ -3791,6 +4059,50 @@ local function focusRows(rows)
         end
     end
     return out
+end
+
+-- "Party quests": quests teammates running EZGG are on that aren't in our log.
+local function partyQuestRows()
+    local rows = {}
+    if not trackerOption("partyQuests", true) then return rows end
+    local list = PS.TheirQuests()
+    if #list == 0 then return rows end
+    local doneN = 0
+    for _, e in ipairs(list) do if e.done then doneN = doneN + 1 end end
+    local T = FP.Theme
+    local icon = (T and T.IconTag and T.ICON) and (T.IconTag(T.ICON.QUEST_LOG, 12) .. " ") or ""
+    rows[1] = {
+        text = string.format("%s|cff6bb0ffParty quests|r  |cff9aa4b4%d|r", icon, #list),
+        section = true,
+        secKey = "party",
+        progCur = doneN,
+        progMax = #list,
+        tip = "Party quests",
+        tipBody = "Quests your teammates running EZGG are on that aren't in your Quest Log, with their progress."
+            .. "\nMob tooltips also show who still needs a kill."
+            .. "\n|cffbcc3cfTurn this off in the tracker menu (the three-line button: Teammates' quests).|r",
+    }
+    for _, e in ipairs(list) do
+        local subs = {}
+        for _, pr in ipairs(e.peers) do
+            subs[#subs + 1] = string.format("%s%s|r %s", pr.color, pr.name, pr.text)
+        end
+        local title = e.title or ("Quest " .. e.id)
+        local qid = e.id
+        rows[#rows + 1] = {
+            text = (e.done and "|cff33f29e" or "|cffffd200") .. title .. "|r",
+            sub = table.concat(subs, "\n"),
+            indent = 8,
+            rail = e.done and "done" or "active",
+            tip = title,
+            tipBody = (e.title and "" or "|cff9aa4b4Waiting for the quest name from your teammate.|r\n")
+                .. "Not in your Quest Log.\n|cffbcc3cfShift-click: link in chat.|r",
+            onClick = function()
+                if IsShiftKeyDown and IsShiftKeyDown() and linkQuestInChat then linkQuestInChat(qid, title) end
+            end,
+        }
+    end
+    return rows
 end
 
 local function updateTracker(lines)
@@ -3836,9 +4148,10 @@ local function updateTracker(lines)
         end
     end
     local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests)
+    local partyRows = partyQuestRows()
     local bagStarters, bagByQuest = scanBagQuestStarters()
 
-    if (#bagStarters == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
+    if (#bagStarters == 0 and #partyRows == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
         if tracker then tracker:Hide() end
         applyExternalTrackerHide()
         return
@@ -4053,6 +4366,9 @@ local function updateTracker(lines)
 
     for _, zrow in ipairs(zoneRows) do
         raw[#raw + 1] = zrow
+    end
+    for _, prow in ipairs(partyRows) do
+        raw[#raw + 1] = prow
     end
 
     -- Highlight unaccepted quest-starting items in bags!

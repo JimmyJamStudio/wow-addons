@@ -735,6 +735,75 @@ FP:Fire("GROUP_ROSTER_UPDATE")
 PS.OnMessage("Q:5002=1:", "Bob-Elsewhere")
 fails(PS.Peers()["Bob-Cannons"] and PS.Peers()["Bob-Elsewhere"], "Same name on two realms")
 UnitFullName = nil
+
+-- 9b. Teammates' quests we don't have: ask for names (N:), get them (I:), show them
+sentAddon = {}
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "Q:7777=0:3/10,0/5", "PARTY", "Bob-Cannons")
+local asked
+for _, m in ipairs(sentAddon) do
+    if m.prefix == "EZGGQInfo" and m.msg == "N:7777" then asked = true end
+end
+fails(asked, "A teammate's unknown quest is requested once on the info prefix")
+local beforeN = #sentAddon
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "Q:7777=0:4/10,0/5", "PARTY", "Bob-Cannons")
+fails(#sentAddon == beforeN, "The same quest isn't requested again right away")
+local early = PS.TheirQuests()
+fails(#early == 1 and early[1].id == 7777 and early[1].title == nil and early[1].peers[1].text:find("4/10", 1, true),
+    "Before its name arrives the quest still lists with progress")
+
+FP:Fire("CHAT_MSG_ADDON", "EZGGQInfo", "I:7777~Kobold Trouble~mKobold Vermin~iWax Candle", "PARTY", "Bob-Cannons")
+local theirs = PS.TheirQuests()
+fails(#theirs == 1 and theirs[1].title == "Kobold Trouble", "Quest name arrives: " .. tostring(theirs[1] and theirs[1].title))
+local ptext = theirs[1].peers[1].text
+fails(theirs[1].peers[1].name == "Bob" and ptext:find("Kobold Vermin", 1, true) and ptext:find("4/10", 1, true)
+    and ptext:find("Wax Candle", 1, true) and ptext:find("0/5", 1, true), "Objectives are named: " .. ptext)
+fails(PS.TheirQuests()[2] == nil, "Quests in our own log aren't listed as teammates' quests")
+
+G.Update()
+local sawHdr, sawRow = false, false
+for _, row in ipairs(tracker._out) do
+    if row.section and row.text:find("Party quests", 1, true) then sawHdr = true end
+    if row.text:find("Kobold Trouble", 1, true) and row.sub and row.sub:find("Bob", 1, true) and row.sub:find("Kobold Vermin", 1, true) then
+        sawRow = true
+        fails(row.questID == nil, "Party quest rows carry no questID (no duplicate Party line)")
+    end
+end
+fails(sawHdr and sawRow, "Tracker shows a Party quests section with Bob's quest")
+FP.db.tracker = FP.db.tracker or {}
+FP.db.tracker.partyQuests = false
+G.Update()
+for _, row in ipairs(tracker._out) do
+    fails(not row.text:find("Party quests", 1, true), "Teammates' quests toggle hides the section")
+end
+FP.db.tracker.partyQuests = nil
+
+local needs = PS.MobNeeds("Kobold Vermin")
+fails(needs and needs[1].title == "Kobold Trouble" and needs[1].lines[1]:find("Bob", 1, true) and needs[1].lines[1]:find("4/10", 1, true),
+    "Mob tooltip: Bob still needs Kobold Vermin")
+fails(PS.MobNeeds("kobold vermin") ~= nil, "Mob match ignores case")
+fails(PS.MobNeeds("Wax Candle") == nil, "Item objectives don't match mobs")
+fails(PS.MobNeeds("Kobold Vermin", { [7777] = true }) == nil, "Quests already shown from our own log are skipped")
+FP:Fire("CHAT_MSG_ADDON", "EZGGQSync", "Q:7777=1:10/10,5/5", "PARTY", "Bob-Cannons")
+fails(PS.MobNeeds("Kobold Vermin") == nil, "Finished objectives don't show on tooltips")
+fails(PS.TheirQuests()[1].peers[1].text:find("Ready to turn in", 1, true), "Finished teammate quest reads Ready to turn in")
+
+-- We answer requests for quests in our log, and only those
+sentAddon = {}
+PS.OnInfoMessage("N:5002,9999", "Bob-Cannons")
+fails(#sentAddon == 1 and sentAddon[1].prefix == "EZGGQInfo" and sentAddon[1].msg:find("^I:5002~Caught!"),
+    "N: request answered with our quest's name: " .. tostring(sentAddon[1] and sentAddon[1].msg))
+PS.OnInfoMessage("N:5002", "Bob-Cannons")
+fails(#sentAddon == 1, "A repeat request soon after isn't answered twice")
+PS.OnInfoMessage("N:5001", "Stranger-Cannons")
+fails(#sentAddon == 1, "Requests from outside the group are ignored")
+
+-- Encoding: long names are cut on a whole character, labels stay aligned
+local enc = PS.EncodeInfo(1, { title = string.rep("\195\169", 40), labels = { { t = "monster", text = "Gnoll slain: 0/5" }, { t = "event", text = "Explore the~cave" } } })
+fails(#enc <= 250, "Info message fits one addon message")
+local dq, di = PS.DecodeInfo(enc)
+fails(dq == 1 and #di.title == 60 and di.objs[1].t == "m" and di.objs[1].label == "Gnoll"
+    and di.objs[2].t == "x" and di.objs[2].label == "Explore the cave", "Info round trip: " .. enc)
+
 inParty = false
 FP:Fire("GROUP_ROSTER_UPDATE")
 fails(PS.PeerCount() == 0, "Leaving group prunes all synced party peers")

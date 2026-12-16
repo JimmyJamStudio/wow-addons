@@ -6,7 +6,7 @@ local FP={db={cats={ammo={min=600,target=1600}}},On=function() end,Print=functio
     Market={DB=function() return {},{shop=shop} end,
         AddShopItem=function(name,n,id) shop[#shop+1]={name=name,qty=n,id=id} return true end}}
 function GetInventoryItemID(_,slot) return slot end
-function GetInventoryItemLink(_,slot) return "item:1:"..(slot==18 and "664" or "")..":0" end
+function GetInventoryItemLink(_,slot) return "item:1:"..(slot==18 and "8720" or "")..":0" end
 function GetInventoryItemDurability(slot) return slot==4 and 15 or 30,30 end
 local itemInfo=function(id) return id,nil,nil,id==17 and "INVTYPE_SHIELD",nil,6,id==1 and 3 or 2 end
 function GetItemInfoInstant(id) return itemInfo(id) end
@@ -40,7 +40,7 @@ for class,roles in pairs(sets) do
         end
     end
 end
-bags={[1]=700,[2]=5000,[16309]=1,[13928]=6}
+bags={[1]=700,[2]=5000,[16309]=1,[13928]=8}
 local g,s=R.Scan("HUNTER","Ranged",3,false,{[250072]=true})
 assert(find(g,"Drakefire Amulet").ok and find(g,"Ranged scope").ok)
 assert(find(s,"Bullets").status=="700 / 600" and find(s,13928).ok)
@@ -50,7 +50,7 @@ assert(find(g,"Ranged scope").status=="Missing" and find(s,274273))
 assert(not find(s,"Bullets").ok)
 R.Queue(find(s,13928))
 R.Queue(find(s,13928))
-assert(#shop==1 and shop[1].qty==4)
+assert(#shop==1 and shop[1].qty==7, tostring(#shop).." "..tostring(shop[1] and shop[1].qty))
 GetInventoryItemLink=function() end
 g,s=R.Scan("MAGE","Caster",1,true)
 assert(find(g,"Chest").status=="Unknown")
@@ -86,9 +86,18 @@ g=R.Scan("HUNTER","Marksmanship",1,true)
 local gl=find(g,"Gloves")
 assert(gl.status=="Good" and not gl.ok and gl.current=="Greater Agility (+10)", gl.status)
 assert(R.NextUpgrade(gl)=="Superior Agility (+15)")
+assert(gl.best=="Superior Agility (+15)" and gl.bestSource=="Enchanting", "gear rows name the best enchant")
+assert(find(g,"Head").best and find(g,"Head").best:find("Arcanum",1,true), "head names its arcanum")
 assert(find(g,"Bracers").status=="Best" and find(g,"Bracers").ok)
 assert(find(g,"Chest").status=="Other" and find(g,"Chest").current=="Major Stamina (+10)")
 assert(find(g,"Ranged scope").status=="Budget")
+links[18]="item:1:664:0"    -- Sniper Scope: good for hunters, below SAF-T and Biznicks
+g=R.Scan("HUNTER","Marksmanship",1,true)
+assert(find(g,"Ranged scope").status=="Good" and find(g,"Ranged scope").best:find("SAF-T",1,true))
+links[8]="item:1:911:0"     -- Minor Speed counts as Best on hunter boots
+links[7]="item:1:8491:0"    -- Forceful Rugged Armor Kit: hunter legs budget
+g=R.Scan("HUNTER","Marksmanship",1,true)
+assert(find(g,"Boots").status=="Best" and find(g,"Legs").status=="Budget")
 assert(find(g,"Head").status=="Missing")
 assert(not find(g,"Shoulders"), "no shoulder ladder for hunters")
 -- Tanks audit shoulders; casters with a held off-hand get the Wisdom ladder.
@@ -112,7 +121,24 @@ assert(ammo.name:find("Best",1,true))
 bags={[11285]=5000}
 g,s=R.Scan("HUNTER","Marksmanship",1,false)
 assert(s[1].status=="0 / 600" and not s[1].ok and s[1].name:find("Below minimum",1,true))
+-- Ammo sub-rows: every tier that counts, plus weaker ammo carried; they carry the shortfall.
+local subs={}
+for _,r in ipairs(s) do if r.sub then subs[#subs+1]=r end end
+assert(#subs==4 and subs[1].id==274387 and subs[1].tierWord=="Best" and subs[3].tierWord=="Minimum", #subs)
+assert(subs[1].need==600 and subs[4].id==11285 and subs[4].need==0 and subs[4].have==5000, "jagged shown, not bought")
+assert(s[2].sub and s[5].sub and not s[6].sub, "sub-rows sit right under the ammo row")
 
+-- Hunter full kit: the shared raid list, pet food by diet, 3000 ammo.
+bags={[8952]=12,[8957]=40}
+GetPetFoodTypes=function() return "Meat","Bread" end
+g,s=R.Scan("HUNTER","Marksmanship",2,true)
+assert(find(s,13444).status=="0 / 15" and find(s,250341) and find(s,20520) and find(s,20747) and find(s,14530) and find(s,13457))
+local pf=find(s,"Pet food")
+assert(pf.status=="12 / 20" and pf.source:find("Roasted Quail",1,true) and not pf.source:find("Spotted",1,true), pf.status)
+assert(s[1].status:find("/ 3000",1,true), s[1].status)
+GetPetFoodTypes=nil
+g,s=R.Scan("ROGUE","Agility",2,true)
+assert(not find(s,"Pet food") and not find(s,250341), "other classes keep their own kit")
 -- Spec detection follows the tree with the most points; shared trees pick the first plan.
 GetTalentTabInfo=function(i) return "Tree"..i,"icon",({5,31,15})[i] end
 assert(R.Specs("DRUID")[R.DetectSpec("DRUID")].name=="Feral Cat")
@@ -132,4 +158,61 @@ assert(ammo2.buyID==18042 and ammo2.cost==2*ammo2.need and ammo2.stale, "ammo pr
 assert(find(s,13444).unpriced and not find(s,13444).unit, "no price recorded")
 g,s=R.Scan("MAGE","Fire",1,true)
 assert(not find(s,17020).unit and not find(s,17020).unpriced, "vendor reagents aren't priced")
+-- Every Enchanting enchant ID must be one the Forever client's recipe data applies to that
+-- slot (catches classic IDs mixed in). Item-applied enchants (arcanums, kits, mantles,
+-- scopes, spikes) aren't in that data.
+do
+    local core, names, records = nil, nil, {}
+    _G.LibStub=function() return { IsGameVersion=function() return true end,
+        LoadCore=function(_, _, t) core=t end, LoadBorrowed=function() end, LoadNames=function(_, _, t) names=t end,
+        LoadEnchantsCore=function(_, t) for k,v in pairs(t) do records[k]=v end end, LoadEnchantsNames=function() end } end
+    _G.GetLocale=function() return "enUS" end
+    assert(loadfile(dir.."/libs/LibProfessionDB/Data/Forever/_core/Enchanting.lua"))()
+    assert(loadfile(dir.."/libs/LibProfessionDB/Data/Forever/enUS/Enchanting.lua"))()
+    _G.LibStub, _G.GetLocale=nil, nil
+    -- enchant ID -> the effect texts of the recipes that apply it
+    local applied={}
+    for sp,r in pairs(core) do
+        if r.enchantId then
+            applied[r.enchantId]=applied[r.enchantId] or {}
+            table.insert(applied[r.enchantId], (names[sp] and names[sp].effect or "").." "..(names[sp] and names[sp].name or ""))
+        end
+    end
+    local n=0
+    for key,e in pairs(RD.ENCHANTS) do
+        if e[3]=="Enchanting" or e[3]:find("^Enchanting") then
+            local fx=applied[e[1]]
+            assert(fx, key.." ("..e[1]..") isn't an enchant the Forever client's Enchanting recipes apply")
+            -- The amount in our label ("+10") must be the one Forever's recipe gives.
+            local amount=e[2]:match("%(%+?(%d+)")
+            if amount then
+                -- Recipes with no number in their text ("Speed Increase") can't be compared.
+                local hit, numbered=false, false
+                for _,t in ipairs(fx) do
+                    if t:find("%d") then numbered=true end
+                    if t:find("%f[%d]"..amount.."%f[%D]") then hit=true end
+                end
+                hit = hit or not numbered
+                assert(hit, key.." says "..amount.." but Forever's recipe says: "..table.concat(fx," / "))
+            end
+            n=n+1
+        end
+    end
+    assert(n>70, "checked "..n)
+    -- Arcanums, armor kits and shoulder enchants: the client's enchant records, right slot.
+    local slotOf={head="HEAD",kit="LEGS",shoulder="SHOULDER"}
+    local m=0
+    for key,e in pairs(RD.ENCHANTS) do
+        local want=slotOf[e[4]]
+        if want and not (e[3]=="Enchanting" or e[3]:find("^Enchanting")) then
+            local r=records[e[1]]
+            assert(r, key.." ("..e[1]..") isn't in the Forever client's enchant records")
+            local ok=false
+            for _,sl in ipairs(r.slots or {}) do if sl==want then ok=true end end
+            assert(ok, key.." doesn't go on "..want)
+            m=m+1
+        end
+    end
+    assert(m>=25, "checked "..m.." item enchants")
+end
 print("Raid checks passed")

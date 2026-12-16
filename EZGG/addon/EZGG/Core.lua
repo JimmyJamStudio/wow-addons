@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.38"
+FP.version = "0.3.39"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -307,6 +307,7 @@ local HELP = {
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
     "/ezgg xpbar - the XP / rep bar above your action bars: hide when empty, always hide, or game default",
     "/ezgg queue - timer bars for battleground, arena and Dungeon Finder invites; click one to enter (/ezgg queue test)",
+    "/ezgg log - start or stop the combat log (/ezgg log auto logs every raid, /ezgg log dungeons adds dungeons)",
     "/ezgg gather - pop-ups for herbs, ore and skinnable corpses next to you (/ezgg gather setup turns on Soft-Interact, /ezgg gather debug shows what it sees)",
     "/ezgg tweaks - recommended visual & quality-of-life console commands",
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
@@ -650,6 +651,8 @@ SlashCmdList.EZGG = function(msg)
             local on = FP.QuestMarks.ToggleDevilsaurRoutes()
             FP:Print("Un'Goro Devilsaur patrol routes on World Map: " .. (on and "|cff33f29eON|r" or "|cff8a909eOFF|r") .. ".")
         end
+    elseif cmd == "log" or cmd == "combatlog" or cmd == "logging" then
+        if FP.CombatLog then FP.CombatLog.Command(rest) end
     elseif cmd == "sync" or cmd == "partysync" then
         if FP.PartySync and FP.PartySync.RequestSync then
             FP.PartySync.RequestSync(true)

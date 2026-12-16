@@ -611,11 +611,9 @@ local function addUnitLines(tt, data, doShow)
     end
     local name = UnitName and UnitName(unit)
     if issecretvalue and issecretvalue(name) then name = nil end
-    local hits = FP.QuestMarks.MatchMob(npcID, name)
-    if not (hits and #hits > 0) then return end
-
-    tt:AddLine("|cff33f29eEZGG — Quest Target|r")
+    local hits = FP.QuestMarks.MatchMob(npcID, name) or {}
     local shownQ = {}
+    if #hits > 0 then tt:AddLine("|cff33f29eEZGG — Quest Target|r") end
     for _, h in ipairs(hits) do
         local qKey = h.questID or h.title or "?"
         if not shownQ[qKey] then
@@ -630,7 +628,16 @@ local function addUnitLines(tt, data, doShow)
         local kind = h.drop and "|cff9aa4b4(drop)|r " or ""
         tt:AddLine("    " .. prog .. kind .. "|cffdce3ee" .. (h.label or h.name or "") .. "|r")
     end
-    if doShow then tt:Show() end
+    -- Teammates' kills for quests we don't have (or have already finished this part of).
+    local needs = FP.PartySync and FP.PartySync.MobNeeds and FP.PartySync.MobNeeds(name, shownQ)
+    if needs then
+        if #hits == 0 then tt:AddLine("|cff6bb0ffEZGG — Party needs this|r") end
+        for _, e in ipairs(needs) do
+            tt:AddLine("  |cffffd200" .. e.title .. "|r")
+            tt:AddLine("    |cff6bb0ffParty:|r " .. table.concat(e.lines, " |cff586070·|r "))
+        end
+    end
+    if doShow and (#hits > 0 or needs) then tt:Show() end
 end
 
 local function itemIDFromLink(link) return link and tonumber(link:match("item:(%d+)")) end

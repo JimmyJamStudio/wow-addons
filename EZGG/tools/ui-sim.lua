@@ -682,6 +682,9 @@ if target == "all" or target == "raid" then
     if FP.Market then FP.Market.Price=function(id) return ({[13446]=48000,[13444]=61000,[250072]=9500,[13452]=85000,[250943]=31000,[2516]=3})[id],0,id==2516 end end
     assert(loadfile(dir .. "/RaidData.lua"))("EZGG",FP)
     assert(loadfile(dir .. "/Raid.lua"))("EZGG",FP)
+    _G.LoggingCombat=function() return true end
+    assert(loadfile(dir .. "/CombatLog.lua"))("EZGG",FP)
+    FP.db.combatLog={auto=true}
     FP.db.windowSkin="forged"
     FP.Raid.Toggle()
     FP.Raid.Update()
@@ -693,6 +696,7 @@ if target == "all" or target == "raid" then
     FP.Items,C_Item.GetItemInfoInstant=oldItems,oldInfo
     if FP.Market then FP.Market.Price=oldPrice end
     _G.GetInventoryItemID,_G.GetInventoryItemLink,_G.GetInventoryItemDurability=nil,nil,nil
+    _G.LoggingCombat=nil
 end
 
 if target == "all" or target == "dungeons" then

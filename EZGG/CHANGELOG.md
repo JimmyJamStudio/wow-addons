@@ -4,6 +4,32 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.39] - 2026-12-15
+
+### Added
+
+- Combat logging: `/ezgg log` starts or stops WoW's combat log any time. Tick "Auto combat log in raids" in Raid readiness (or type `/ezgg log auto`) and EZGG starts the log when you enter a raid and stops it when you leave; `/ezgg log dungeons` adds dungeons. It turns on Advanced Combat Logging when it's off, which Warcraft Logs needs. A log you start yourself is never stopped for you. The file is `Logs\WoWCombatLog-<date>.txt` in your WoW folder.
+- Party quest sync: the tracker has a Party quests section listing quests your teammates running EZGG are on that aren't in your Quest Log, even ones you've already done, with each teammate's progress by objective (e.g. "Bob: Kobold Vermin 3/10"). Turn it off in the tracker menu: Teammates' quests.
+- Party quest sync: mob tooltips show which teammates still need to kill that mob and their count, for their quests too, not just yours.
+- Quest names and objective text are only sent when a teammate asks for a quest they don't have, spaced out to stay under the game's addon message limit. Both of you need 0.3.39 for names; older versions still sync progress.
+- Raid readiness: each slot that isn't at Best names the enchant to get after `->` (enchant, arcanum, armor kit, mantle or scope).
+- Raid readiness: the ammo row lists every arrow or bullet tier underneath it, with how many you carry and what your shortfall would cost in each. Click one to add it to Market shopping.
+
+- Raid readiness: hunters get their own Full prep list, from a raid list shared by players: 15 Swiftstrike Steak, 8 Elixir of the Mongoose, 15 Major Mana Potions, 5 Major Frenzy Potions, 5 Greater Mageblood Elixirs, 5 Dark Runes (or Demonic Runes), 2 Lesser Mana Oils (or Brilliant), 5 Greater Fire Protection Potions, 20 Heavy Runecloth Bandages, 20 pet food and 3000 arrows or bullets. Pet food counts the level 35 and 45 vendor foods your pet's diet allows.
+
+### Changed
+
+- Raid readiness: the Equipment column is wider so enchant names fit, and long supply lists switch to compact rows to stay on screen.
+- Raid readiness: hunter enchants follow the same shared list. SAF-T and Biznicks scopes are Best and Sniper Scope is Good; Minor Speed is as good as +7 Agility on boots; a Forceful Rugged Armor Kit is the budget leg option under Lesser Arcanum of Voracity.
+- Raid readiness: an alternative item (right-click) is packed in the same quantity as the item it replaces.
+- Raid readiness: hunters can right-click Elixir of the Mongoose to pack Elixir of Cunning (+25 Agility and Intellect) instead.
+- Raid readiness: held off-hands also accept Superior Intellect (+9) and Excellent Spirit (+12) as Best, and Shield Critical Strike is recognized.
+- Raid readiness: Forceful and Mystic Rugged Armor Kits are labelled with their +40 armor too.
+
+### Verified
+
+- Every enchant ID in raid readiness was checked against the Forever client data EZGG ships (LibProfessionDB): Enchanting recipes by their enchant ID and stat amount, and arcanums, armor kits and shoulder enchants by their enchant records and slot. The tests now repeat this check, so a classic ID or value can't slip in. Gloves stay +15 / +10 / +7 Agility: in Forever, Enchant Gloves - Agility is +7 (it was +5 in classic) and Greater Agility is +10 (was +7). Scopes and the shield spike aren't in that data.
+
 ## [0.3.38] - 2026-12-15
 
 ### Added

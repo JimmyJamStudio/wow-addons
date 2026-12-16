@@ -24,7 +24,12 @@ local titans = {13510,"Flask of the Titans",1}
 local wisdom = {13511,"Flask of Distilled Wisdom",1}
 local aggression = {274274,"Flask of Natural Aggression",1}
 local frenzy = {250943,"Major Frenzy Potion",5}
+local fireProt = {13457,"Greater Fire Protection Potion",3}
 local kits = {
+    -- A hunter raid list shared by players (Dec 2026): mana for Aspect and shots, pet care, bandages.
+    Hunter = { {250072,"Swiftstrike Steak",15}, {13452,"Elixir of the Mongoose",8,{250328,"Elixir of Cunning",8}}, frenzy,
+        {250341,"Greater Mageblood Elixir",5}, {20520,"Dark Rune",5}, {20747,"Lesser Mana Oil",2},
+        {13457,"Greater Fire Protection Potion",5}, {14530,"Heavy Runecloth Bandage",20} },
     Agility = { {250072,"Swiftstrike Steak",10}, {13452,"Elixir of the Mongoose",3}, frenzy },
     Strength = { {20452,"Smoked Desert Dumplings",10}, {250351,"Elixir of the Grizzly",3}, frenzy },
     Caster = { {13935,"Baked Salmon",10}, {13454,"Greater Arcane Elixir",3}, {13512,"Flask of Supreme Power",1} },
@@ -37,7 +42,36 @@ local alternatives = {
     [250072]={13928,"Grilled Squid",10}, [13452]={9187,"Elixir of Greater Agility",3},
     [13446]={3928,"Superior Healing Potion",5}, [13444]={13443,"Superior Mana Potion",5},
     [274274]={274273,"Flask of Natural Accuracy",1},
+    [20520]={12662,"Demonic Rune",5}, [20747]={20748,"Brilliant Mana Oil",2},
 }
+
+-- Vendor food by pet diet, level 35 and 45 (pets refuse food far below their level).
+local PET_FOOD = {
+    Meat = { 8952, 4599 }, Fish = { 8957, 4594 }, Bread = { 8950, 4601 },
+    Cheese = { 8932, 3927 }, Fruit = { 8953, 4602 }, Fungus = { 8948, 4608 },
+}
+local PET_FOOD_NAME = { [8952]="Roasted Quail", [8957]="Spotted Yellowtail", [8950]="Homemade Cherry Pie",
+    [8932]="Alterac Swiss", [8953]="Deep Fried Plantains", [8948]="Dried King Bolete" }
+
+-- Pet food in bags that your pet's diet allows (every listed food when the pet isn't out).
+local function petFood(bags, target)
+    local diet = {}
+    if GetPetFoodTypes then
+        local ok, a, b, c, d, e, f = pcall(GetPetFoodTypes)
+        if ok then for _, t in ipairs({ a, b, c, d, e, f }) do diet[t] = true end end
+    end
+    local any = next(diet) ~= nil
+    local n, names = 0, {}
+    for kind, ids in pairs(PET_FOOD) do
+        if not any or diet[kind] then
+            for _, id in ipairs(ids) do n = n + (bags[id] or 0) end
+            names[#names + 1] = PET_FOOD_NAME[ids[1]]
+        end
+    end
+    table.sort(names)
+    return { name="Pet food", status=n.." / "..target, ok=n>=target, need=math.max(0,target-n),
+        source="Food vendors: "..table.concat(names, ", ")..(any and "" or " (summon your pet to match its diet)") }
+end
 
 ---------------------------------------------------------------------------
 -- Specs
@@ -135,9 +169,11 @@ function R.Scan(class, plan, raid, full, choices)
     local bags = FP.Items.CountAll(FP.Items.BagIDs())
     local function pack(item)
         local key = item[1]
-        local alt = alternatives[key]
+        local alt = item[4] or alternatives[key]
+        local target = item[3]
         if alt and choices and choices[key] then item,alt=alt,item end
-        local id, name, target = unpack(item)
+        -- An alternative stands in for the same quantity.
+        local id, name = item[1], item[2]
         if not full then target=math.max(1,math.floor(target/2)) end
         local n = bags[id] or 0
         supplies[#supplies+1] = { name=name, id=id, status=n.." / "..target, ok=n>=target,
@@ -150,6 +186,8 @@ function R.Scan(class, plan, raid, full, choices)
         local eid = tonumber(enchant) or 0
         local row = { name=name, slot=slot, ladder=ladder, plan=plan and plan.name, eid=eid>0 and eid or nil }
         if eid > 0 then row.current = RD.EnchantLabel(slot, eid) or ("Enchant #"..eid) end
+        local top = ladder and ladder[1] and RD.ENCHANTS[tierKeys(ladder[1])[1]]
+        if top then row.best, row.bestSource = top[2], top[3] end
         if not id then row.status = "Empty"
         elseif applicable == false then row.status = "Check type"
         elseif not enchant then row.status = "Unknown"
@@ -181,14 +219,27 @@ function R.Scan(class, plan, raid, full, choices)
                 end
             end
             local ammo = FP.db.cats and FP.db.cats.ammo
-            local target = ammo and (full and ammo.target or ammo.min) or (full and 2000 or 1000)
-            if target<1 then target=full and 2000 or 1000 end
+            local target = ammo and (full and ammo.target or ammo.min) or (full and 3000 or 1000)
+            if target<1 then target=full and 3000 or 1000 end
+            if full then target=math.max(target,3000) end
             local word = best and (RD.AMMO_TIERS[best[3]] or "Below minimum") or nil
             supplies[1] = { name=FP.Items.AmmoLabel()..(word and (" |cff8a909e·|r "..(TIER_COLOR[word] or "|cffff9a5a")..word.."|r") or ""),
                 status=total.." / "..target, ok=total>=target, ammo=RD.AMMO[wanted], have=best and best[1],
                 current=best and best[2], need=math.max(0,target-total),
                 -- Price the shortfall at the tier you use, or Thorium when you have nothing that counts.
                 buyID=(best and best[3]<=3) and best[1] or (wanted==2 and 18042 or 15997) }
+            -- One sub-row per ammo that counts (plus weaker ammo you carry), with what the
+            -- shortfall would cost in each.
+            local short = supplies[1].need
+            for _, a in ipairs(RD.AMMO[wanted] or {}) do
+                local n = bags[a[1]] or 0
+                if a[3] <= 3 or n > 0 then
+                    local word = RD.AMMO_TIERS[a[3]] or "Below minimum"
+                    local row = { name=a[2], id=a[1], sub=true, tierWord=word, note=a[4],
+                        have=n, need=a[3] <= 3 and short or 0, status=tostring(n), ok=n>0 and a[3]<=3 }
+                    supplies[#supplies+1] = row
+                end
+            end
         end
     end
     if full then
@@ -221,8 +272,8 @@ function R.Scan(class, plan, raid, full, choices)
         table.insert(gear,1,{name="Drakefire Amulet",status=has and "Carried" or "Required",ok=has})
     end
     pack({13446,"Major Healing Potion",5})
-    if class~="WARRIOR" and class~="ROGUE" then pack({13444,"Major Mana Potion",5}) end
-    local kit = class=="HUNTER" and kits.Agility or kits[role] or kits.Strength
+    if class~="WARRIOR" and class~="ROGUE" then pack({13444,"Major Mana Potion",class=="HUNTER" and 15 or 5}) end
+    local kit = class=="HUNTER" and kits.Hunter or kits[role] or kits.Strength
     pack(kit[1])
     if full then
         for i=2,#kit do pack(kit[i]) end
@@ -232,7 +283,8 @@ function R.Scan(class, plan, raid, full, choices)
         elseif role=="Survival" then pack({274276,"Flask of Natural Swiftness",1})
         else pack(aggression) end
     end
-    if full and raid==3 then pack({13457,"Greater Fire Protection Potion",3}) end
+    if full and raid==3 and class~="HUNTER" then pack(fireProt) end
+    if full and class=="HUNTER" then supplies[#supplies+1] = petFood(bags, 20) end
     for i=2,#classes[class] do
         pack(classes[class][i])
         supplies[#supplies].source=class=="WARLOCK" and "Collect before the raid." or "Visit a reagent vendor."
@@ -339,6 +391,15 @@ local function tooltip(b)
         GameTooltip:SetInventoryItem("player",row.slot)
         if row.ladder then addLadder(row) end
         GameTooltip:Show()
+    elseif row.sub then
+        GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+        GameTooltip:AddLine(row.name, 1, 1, 1)
+        GameTooltip:AddLine((TIER_COLOR[row.tierWord] or "|cffff9a5a")..row.tierWord.."|r  ·  "..row.have.." in bags", 0.85, 0.88, 0.94)
+        if row.note then GameTooltip:AddLine(row.note, 0.6, 0.65, 0.72, true) end
+        local p = priceText(row)
+        if p then GameTooltip:AddLine(p, 0.92, 0.95, 0.98, true) end
+        if row.need > 0 then GameTooltip:AddLine("Click to add "..row.need.." to Market shopping.", 0.31, 0.94, 0.69) end
+        GameTooltip:Show()
     elseif row.ammo then
         GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
         GameTooltip:AddLine(row.name:gsub(" |c.*$",""), 1, 1, 1)
@@ -379,7 +440,7 @@ local function detail(row)
         return row.ok and "All equipped items repaired." or "Check repairs before leaving town."
     end
     if row.ammo then
-        return row.current and (row.current.." · hover for the tiers") or "Thorium Headed Arrows or Shells at least."
+        return row.current or "Thorium Headed Arrows or Shells at least."
     end
     if not row.id then return "Uses your ammo restock minimum." end
     if row.source then return row.source end
@@ -387,8 +448,24 @@ local function detail(row)
     return row.other and ("Alternative  ·  "..row.other) or "Starter quantity packed."
 end
 
+-- What a gear row says after the slot name: the enchant you have when it's the best one,
+-- otherwise the one to get.
+local function enchantText(row)
+    if not row.ladder then return "" end
+    if row.ok then return row.current and ("  |cff8a909e"..row.current.."|r") or "" end
+    return row.best and ("  |cff6bb0ff-> "..row.best.."|r") or ""
+end
+
+local SUB_H = 20
+local ROOM = 330 -- list height above the footer
 local function column(pool,rows,x,width,heading)
-    local ready,total,unpriced=0,0,0
+    local ready,total,unpriced,counted=0,0,0,0
+    local y=155
+    -- Long lists (a hunter's Full prep) switch to compact rows to stay above the footer.
+    local mainH,subH=db.full and 24 or 49,SUB_H
+    local nSub=0
+    for _,row in ipairs(rows) do if row.sub then nSub=nSub+1 end end
+    if (#rows-nSub)*mainH+nSub*subH>ROOM then mainH,subH=20,16 end
     for i,row in ipairs(rows) do
         local b=pool[i]
         if not b then
@@ -396,34 +473,50 @@ local function column(pool,rows,x,width,heading)
             pool[i]=b
             b.detail=label(b,8,25,width-16,false,true)
             T.RowHighlight(b,i)
-            b.nameText=label(b,8,5,width-(pool.priced and 222 or 112))
-            b.state=label(b,width-106,5,98,true)
-            if pool.priced then b.cost=label(b,width-216,5,104,true) end
+            b.nameText=label(b,8,5,width-(pool.priced and 166 or 90))
+            b.subText=label(b,24,3,width-(pool.priced and 182 or 106),false,true)
+            b.state=label(b,width-78,5,70,true)
+            if pool.priced then b.cost=label(b,width-158,5,74,true) end
             b:RegisterForClicks("LeftButtonUp","RightButtonUp")
             b:SetScript("OnEnter",tooltip)
             b:SetScript("OnLeave",function() GameTooltip:Hide() end)
             b:SetScript("OnClick",rowClick)
         end
-        local h=db.full and 24 or 49
-        if b.rowHeight~=h then
+        local h=row.sub and subH or mainH
+        if b.rowHeight~=h or b.rowY~=y then
             b:ClearAllPoints()
             b:SetSize(width,h)
-            b:SetPoint("TOPLEFT",x,-155-(i-1)*h)
-            b.rowHeight=h
+            b:SetPoint("TOPLEFT",x,-y)
+            b.rowHeight,b.rowY=h,y
+            local top=row.sub and 2 or (h<24 and 3 or 5)
+            b.state:ClearAllPoints() b.state:SetPoint("TOPLEFT",width-78,-top)
+            b.nameText:ClearAllPoints() b.nameText:SetPoint("TOPLEFT",8,-top)
+            b.subText:ClearAllPoints() b.subText:SetPoint("TOPLEFT",24,-top)
+            if b.cost then b.cost:ClearAllPoints() b.cost:SetPoint("TOPLEFT",width-158,-top) end
         end
-        local d=detail(row)
-        if row.unit and (row.need or 0)>0 then d=d.."  ·  "..gold(row.unit,row.stale).." each" end
-        b.detail:SetText(db.full and "" or ("|cffabb9cc"..d.."|r"))
+        y=y+h
         b.data=row
-        local cur = row.ladder and row.current and ("  |cff8a909e"..row.current.."|r") or ""
-        b.nameText:SetText(row.name..(row.other and " |cff8eb9ce*|r" or "")..cur)
-        b.state:SetText((row.color or (row.ok and "|cff50efb0" or "|cffffc366"))..row.status.."|r")
-        if b.cost then
-            b.cost:SetText((row.cost or 0)>0 and gold(row.cost,row.stale) or row.unpriced and "|cff7c8594no price|r" or "")
-            total=total+(row.cost or 0)
-            if row.unpriced then unpriced=unpriced+1 end
+        if row.sub then
+            b.nameText:SetText("")
+            b.detail:SetText("")
+            b.subText:SetText("|cffc9d1dc"..row.name.."|r  "..(TIER_COLOR[row.tierWord] or "|cffff9a5a")..row.tierWord.."|r")
+            b.state:SetText((row.have>0 and "|cffdce3ee" or "|cff7c8594")..row.status.."|r")
+            if b.cost then b.cost:SetText((row.cost or 0)>0 and ("|cffb3bfd0"..gold(row.cost,row.stale).."|r") or "") end
+        else
+            local d=detail(row)
+            if row.unit and (row.need or 0)>0 then d=d.."  ·  "..gold(row.unit,row.stale).." each" end
+            b.detail:SetText(db.full and "" or ("|cffabb9cc"..d.."|r"))
+            b.subText:SetText("")
+            b.nameText:SetText(row.name..(row.other and " |cff8eb9ce*|r" or "")..enchantText(row))
+            b.state:SetText((row.color or (row.ok and "|cff50efb0" or "|cffffc366"))..row.status.."|r")
+            if b.cost then
+                b.cost:SetText((row.cost or 0)>0 and gold(row.cost,row.stale) or row.unpriced and "|cff7c8594no price|r" or "")
+                total=total+(row.cost or 0)
+                if row.unpriced then unpriced=unpriced+1 end
+            end
+            counted=counted+1
+            if row.ok then ready=ready+1 end
         end
-        if row.ok then ready=ready+1 end
         b:Show()
     end
     for i=#rows+1,#pool do pool[i]:Hide() end
@@ -432,7 +525,7 @@ local function column(pool,rows,x,width,heading)
         cost="     |cff8a909eTo buy|r  "..(total>0 and gold(total) or "|cff7c8594--|r")
             ..(unpriced>0 and ("  |cff7c8594+ "..unpriced.." unpriced|r") or "")
     end
-    heading:SetText("|cff50efb0"..pool.title.."|r   |cffb3bfd0"..ready.." / "..#rows.."|r"..cost)
+    heading:SetText("|cff50efb0"..pool.title.."|r   |cffb3bfd0"..ready.." / "..counted.."|r"..cost)
 end
 
 function R.Update()
@@ -445,10 +538,15 @@ function R.Update()
     win.role:SetText(UnitClass("player").."  /  "..p.name..(auto and "  |cff8a909e(auto)|r" or "")
         ..(#R.Specs(class)>1 and "  >" or ""))
     win.note:SetText(raids[db.raid][2])
-    column(win.gear,gear,22,354,win.left)
-    column(win.bags,supplies,396,508,win.right)
+    local CL=FP.CombatLog
+    if CL then
+        win.logCB:SetChecked(CL.Config().auto)
+        win.logCB.label:SetText("Auto combat log in raids   "..(CL.IsLogging() and "|cff50efb0Logging now|r" or "|cff8a909eNot logging|r"))
+    end
+    column(win.gear,gear,22,420,win.left)
+    column(win.bags,supplies,462,442,win.right)
 
-    win.hint:SetText(db.full and "Best = top enchant for your spec. Hover a slot for every option, cheapest last. Flasks are optional."
+    win.hint:SetText(db.full and "-> = the best enchant for your spec. Hover a slot for every option, cheapest last. Flasks are optional."
         or "Suggested starter quantities. Check your group's requirements before leaving town.")
 end
 
@@ -467,8 +565,21 @@ local function build()
         b:SetScript("OnClick",function() db.raid=i R.Update() end)
         win.raids[i]=b
     end
-    win.note=label(win,25,81,866,false,true)
-    win.role=T.Button(win,354,25)
+    win.note=label(win,25,81,560,false,true)
+    if FP.CombatLog then
+        local CL=FP.CombatLog
+        win.logCB=T.Checkbox(win,"Auto combat log in raids",function() return CL.Config().auto end,function(v)
+            CL.Config().auto=v
+            if v then CL.Check() end
+            R.Update()
+        end,{small=true,noRefresh=true})
+        win.logCB:SetPoint("TOPLEFT",640,-78)
+        win.logCB:HookScript("OnEnter",function(self)
+            T.ShowTip(self,"ANCHOR_BOTTOM","Starts WoW's combat log when you enter a raid and stops it when you leave, with Advanced Combat Logging on for Warcraft Logs. The file is Logs\\WoWCombatLog in your WoW folder.\n/ezgg log starts or stops it any time. /ezgg log dungeons logs dungeons too.")
+        end)
+        win.logCB:HookScript("OnLeave",function() GameTooltip:Hide() end)
+    end
+    win.role=T.Button(win,420,25)
     win.role:SetPoint("TOPLEFT",22,-102)
     win.role:RegisterForClicks("LeftButtonUp","RightButtonUp")
     win.role:SetScript("OnClick",function(_,button)
@@ -487,15 +598,15 @@ local function build()
         T.ShowTip(self,"ANCHOR_BOTTOM","Click for the next spec plan.\nRight-click to follow your talents again.")
     end)
     win.role:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    win.minimum=T.Button(win,249,25,"Minimum")
-    win.minimum:SetPoint("TOPLEFT",396,-102)
+    win.minimum=T.Button(win,216,25,"Minimum")
+    win.minimum:SetPoint("TOPLEFT",462,-102)
     win.minimum:SetScript("OnClick",function() db.full=false R.Update() end)
-    win.full=T.Button(win,249,25,"Full prep")
-    win.full:SetPoint("TOPLEFT",655,-102)
+    win.full=T.Button(win,216,25,"Full prep")
+    win.full:SetPoint("TOPLEFT",688,-102)
     win.full:SetScript("OnClick",function() db.full=true R.Update() end)
     win.gear,win.bags={title="Equipment"},{title="Supplies in bags",priced=true}
-    win.left=label(win,29,136,265)
-    win.right=label(win,403,136,480)
+    win.left=label(win,29,136,400)
+    win.right=label(win,469,136,430)
     local function footer(y,text,small)
         local fs=label(win,0,0,870,false,small)
         fs:ClearAllPoints()

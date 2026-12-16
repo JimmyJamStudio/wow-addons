@@ -56,7 +56,7 @@ Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes.
 - **23 Dungeon Sets, Onyxia & Full 29-Step Tier 0.5 Chain (`/ezgg sets`, `/ezgg attune`, `/ezgg t05`)** + **WoW: Forever Secrets (`/ezgg secrets`):** Step-by-step guides, 1-click emotes, and radar for *Excitable Slime*, *Musical Gustjumper*, *Ta'shkal* (8-spot Figurine loop), *Cozy Sleeping Bag*, and more.
 - **Notifications** — Open `/ezgg` → Settings → HUD & Style → Alert style. Use **Test alert** to preview a quest turn-in and `/ezgg move` to position or scale the banner. Choose 2, 4, 6 or 8 seconds. Gathering and timed loot messages retain their own durations. **Quiet in combat** suppresses routine banners and their sounds while keeping loot reminders and item protection visible. Quest turn-ins show earned XP when available. Waypoint banners and the quest and profession chime are opt-in. The chime respects **Sound on warnings**.
 - **Obsidian tracker and focus modes** — Open the tracker’s three-line menu to change the skin or focus settings. Instance focus starts on. In battlegrounds, dungeons and raids it puts local objectives first and groups other tasks below. Click a group to expand it. Outdoor questing and resting focus are optional. Minimal mode keeps its transparent background.
-- **Smart Quest & Crafting Tracker + Patrol Routes:** Destination-zone grouping, `X/40` log counter, bag quest-starter buttons, Party Quest Sync, `(need X)` math-free crafting mat counts, combat-quiet quest marks, BRD Flame Keeper `TORCH!` beacon, **Un'Goro Devilsaur loops**, and **Rexxar's full patrol path** across Desolace, Feralas, and Stonetalon Mountains.
+- **Smart Quest & Crafting Tracker + Patrol Routes:** Destination-zone grouping, `X/40` log counter, bag quest-starter buttons, Party Quest Sync (including teammates' quests you don't have, like Questie), `(need X)` math-free crafting mat counts, combat-quiet quest marks, BRD Flame Keeper `TORCH!` beacon, **Un'Goro Devilsaur loops**, and **Rexxar's full patrol path** across Desolace, Feralas, and Stonetalon Mountains.
 
 ---
 
@@ -66,7 +66,7 @@ Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes.
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.38.zip` (or `EZGG-0.3.38-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.39.zip` (or `EZGG-0.3.39-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

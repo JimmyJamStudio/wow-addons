@@ -55,6 +55,7 @@ if ($luajit) {
             @("tools\test-ledger.lua",     "addon\EZGG"),
             @("tools\test-gather.lua",     "addon\EZGG"),
             @("tools\test-raid.lua",       "addon\EZGG"),
+            @("tools\test-combatlog.lua",  "addon\EZGG"),
             @("tools\test-dawn.lua",       "addon\EZGG"),
             @("tools\test-queue.lua",      "addon\EZGG"),
             @("tools\test-bars.lua",       "addon\EZGG"),

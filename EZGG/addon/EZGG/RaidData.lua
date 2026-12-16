@@ -11,7 +11,10 @@ FP.RaidData = D
 -- 2026. Several IDs are shared between slots (1887 is +7 Agility on bracers, gloves and
 -- boots), so a ladder only ever compares IDs within one slot. Forever reused 1892 and 1893
 -- for chest +10 Stamina and +10 Intellect, and gave gloves Greater Agility and Strength
--- (+10) new IDs.
+-- (+10) new IDs. Every Enchanting ID here was also checked against the Forever client's
+-- recipe data in libs/LibProfessionDB (its enchantId field), and arcanums, armor kits and
+-- shoulder enchants against its enchant records, December 2026 (tools/test-raid.lua keeps
+-- checking). Scopes and the shield spike aren't in that data.
 ---------------------------------------------------------------------------
 local ENCH, LW, ENG = "Enchanting", "Leatherworking", "Engineering"
 local DM = "Dire Maul (Shen'dralar)"
@@ -70,7 +73,6 @@ local E = {
     cl_armor60 = { 884,  "Greater Defense (+60 armor)", ENCH, "back" },
     cl_agi5   = { 7667, "Agility (+5)", ENCH, "back" },
     cl_agi3   = { 849,  "Lesser Agility (+3)", ENCH, "back" },
-    -- 1888 is the classic Greater Resistance ID. Not yet confirmed on Wowhead Forever.
     cl_res5   = { 1888, "Greater Resistance (+5 all)", ENCH, "back" },
     -- Necklace (new in Forever)
     nk_str  = { 856,  "Strength (+5)", ENCH, "neck" },
@@ -84,6 +86,9 @@ local E = {
     sh_block = { 863,  "Lesser Block (+2%)", ENCH, "shield" },
     sh_spike = { 1704, "Thorium Shield Spike", "Blacksmithing", "shield" },
     oh_wis   = { 7661, "Wisdom (+6 Int, +5 Spi)", ENCH, "oh" },
+    oh_int9  = { 7659, "Superior Intellect (+9)", ENCH, "oh" },
+    oh_spi12 = { 7660, "Excellent Spirit (+12)", ENCH, "oh" },
+    sh_crit  = { 7664, "Critical Strike", ENCH, "shield" },
     -- One-hand weapons (also go on two-handers)
     wp_crusader = { 1900, "Crusader", ENCH, "mh" },
     wp_agi15  = { 2564, "Agility (+15)", ENCH, "mh" },
@@ -125,8 +130,8 @@ local E = {
     kit_wild     = { 8719, "Wild Leather Armor Kit (+10 Sta, +4 Def)", LW .. " 300", "kit" },
     kit_core     = { 2503, "Core Armor Kit (+3 Defense)", LW, "kit" },
     kit_rugged   = { 8490, "Rugged Armor Kit (+5 Sta, +40 armor)", LW, "kit" },
-    kit_forceful = { 8491, "Forceful Rugged Armor Kit (+10 AP)", LW .. " 235", "kit" },
-    kit_mystic   = { 8492, "Mystic Rugged Armor Kit (+6 spell power)", LW .. " 235", "kit" },
+    kit_forceful = { 8491, "Forceful Rugged Armor Kit (+40 armor, +10 AP)", LW .. " 235", "kit" },
+    kit_mystic   = { 8492, "Mystic Rugged Armor Kit (+40 armor, +6 spell power)", LW .. " 235", "kit" },
     -- Shoulders: items only, no Enchanting formula
     sd_chrom  = { 2488, "Chromatic Mantle of the Dawn (+5 all resist)", "Argent Dawn, Exalted", "shoulder" },
     sd_flame  = { 2483, "Flame Mantle of the Dawn (+5 fire resist)", "Argent Dawn, Revered", "shoulder" },
@@ -184,12 +189,11 @@ local backAgi   = { "cl_agi5", "cl_agi3" }
 local backCaster = { "cl_res5", "cl_armor60" }
 local neckStr, neckAgi = { "nk_str" }, { "nk_agi" }
 local neckSP, neckHeal = { "nk_sp" }, { "nk_heal" }
-local scope = { { "sc_sniper", "sc_biznicks", "sc_saft" }, "sc_deadly" }
 local caster1h = { { "wp_revelation", "wp_sp30" } }
 local caster2h = { "tw_sp65", "tw_sp55" }
 local healer1h = { "wp_insight", "wp_heal55" }
 local healer2h = { { "tw_heal100", "wp_insight" } }
-local wisdom = { "oh_wis" }
+local wisdom = { { "oh_wis", "oh_int9", "oh_spi12" } }
 local shoulderTank = { "sd_chrom", "sd_flame" }
 local healerShield = { "sh_spi9", "sh_sta9" }
 
@@ -201,12 +205,17 @@ local function rogue(name, tree, feet)
     } }
 end
 
+-- Hunter scope, boots and legs also follow a hunter raid list shared by players (Dec 2026):
+-- SAF-T or Biznicks over Sniper, Minor Speed as good as +7 Agility on boots, and a
+-- Forceful Rugged Armor Kit as the budget leg option.
+local hunterScope = { { "sc_saft", "sc_biznicks" }, "sc_sniper", "sc_deadly" }
 local function hunter(name, tree, role, melee1h)
     return { name = name, tree = tree, role = role, enchants = {
-        head = { "ar_vagi", "ar_rapid" }, legs = { "ar_vagi", "ar_rapid" }, neck = neckAgi,
-        back = backAgi, chest = chestStats, wrist = wristAgi, hands = handsAgi, feet = feetAgi,
+        head = { "ar_vagi", "ar_rapid" }, legs = { "ar_vagi", "ar_rapid", "kit_forceful" }, neck = neckAgi,
+        back = backAgi, chest = chestStats, wrist = wristAgi, hands = handsAgi,
+        feet = { { "bt_agi7", "bt_speed", "bt_minspeed" }, "bt_agi5" },
         mh = { one = melee1h, two = { "tw_agi25", "tw_agi15" } }, oh = { weapon = { "wp_agi15" } },
-        ranged = scope,
+        ranged = hunterScope,
     } }
 end
 
