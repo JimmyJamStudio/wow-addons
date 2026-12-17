@@ -1101,6 +1101,7 @@ local function buildButton()
         if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
             self._dragging = true
             self:StartMoving()
+            if FP.Layout and FP.Layout.BeginUtilityDrag then FP.Layout.BeginUtilityDrag("fishBtn", self) end
         end
     end)
     b:SetScript("OnDragStop", function(self) FP.Layout.FinishUtilityDrag("fishBtn", self) end)
@@ -1156,7 +1157,7 @@ function F.ShowTooltip(self)
         GameTooltip:AddLine("Your own gear is remembered and locked until it's back on.", 0.85, 0.88, 0.94, true)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: options / hide  ·  Shift+Drag: move or detach  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: options / hide  ·  Shift+Drag: move or snap to bar (Alt: free)  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
     GameTooltip:Show()
 end
 

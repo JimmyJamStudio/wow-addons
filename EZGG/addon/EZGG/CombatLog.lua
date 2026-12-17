@@ -6,7 +6,17 @@ local _, FP = ...
 local CL = {}
 FP.CombatLog = CL
 
+local function isSecret(v)
+    return issecretvalue and issecretvalue(v) or false
+end
+
+local function plain(s)
+    if type(s) ~= "string" or s == "" or isSecret(s) then return nil end
+    return s
+end
+
 local function cfg()
+    if not FP.db then return { auto = false, dungeons = false } end
     FP.db.combatLog = FP.db.combatLog or {}
     local c = FP.db.combatLog
     if c.auto == nil then c.auto = false end
@@ -124,12 +134,13 @@ end
 -- Raid (or, when chosen, dungeon) you're in now, or nil.
 local function loggedInstance()
     if not IsInInstance then return nil end
-    local inside, kind = IsInInstance()
-    if not inside then return nil end
+    local ok, inside, kind = pcall(IsInInstance)
+    if not ok or isSecret(inside) or isSecret(kind) or not inside then return nil end
     local c = cfg()
     if kind == "raid" or (kind == "party" and c.dungeons) then
-        local name = GetInstanceInfo and GetInstanceInfo()
-        return (type(name) == "string" and name ~= "") and name or (kind == "raid" and "this raid" or "this dungeon")
+        local okN, raw = pcall(GetInstanceInfo or function() return nil end)
+        local name = okN and plain(raw) or nil
+        return name or (kind == "raid" and "this raid" or "this dungeon")
     end
 end
 
@@ -152,10 +163,10 @@ end
 local fight          -- { key, name, start } for the boss fight in progress
 local tally = {}     -- [encounterID:difficulty] = { pulls, wipes }
 
-local function plain(s)
-    if type(s) ~= "string" or s == "" then return nil end
-    if issecretvalue and issecretvalue(s) then return nil end
-    return s
+local function encounterKey(id, difficulty)
+    local sid = (not isSecret(id) and id ~= nil) and tostring(id) or "?"
+    local sdiff = (not isSecret(difficulty) and difficulty ~= nil) and tostring(difficulty) or "?"
+    return sid .. ":" .. sdiff
 end
 
 local function clock(sec)
@@ -164,7 +175,7 @@ local function clock(sec)
 end
 
 function CL.OnEncounterStart(id, name, difficulty)
-    local key = tostring(id) .. ":" .. tostring(difficulty)
+    local key = encounterKey(id, difficulty)
     local t = tally[key] or { pulls = 0, wipes = 0 }
     tally[key] = t
     t.pulls = t.pulls + 1
@@ -178,7 +189,7 @@ function CL.OnEncounterStart(id, name, difficulty)
 end
 
 function CL.OnEncounterEnd(id, name, difficulty, _, success)
-    local key = tostring(id) .. ":" .. tostring(difficulty)
+    local key = encounterKey(id, difficulty)
     local f = (fight and fight.key == key) and fight or nil
     fight = nil
     local c = cfg()
@@ -190,7 +201,8 @@ function CL.OnEncounterEnd(id, name, difficulty, _, success)
     local boss = plain(name) or (f and f.name) or "the boss"
     local took = (f and f.start and GetTime) and (" after " .. clock(GetTime() - f.start)) or ""
     local head
-    if success == 1 or success == true then
+    local won = (not isSecret(success)) and (success == 1 or success == true)
+    if won then
         head = string.format("|cff33f29e%s killed|r%s on pull %d.", boss, took, t.pulls)
     else
         t.wipes = t.wipes + 1

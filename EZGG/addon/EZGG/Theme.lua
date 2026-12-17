@@ -1253,6 +1253,10 @@ local function floating(key)
     return isUtility[key] or (L.huds[key] and L.huds[key].floating)
 end
 
+local SNAP_GAP = 4
+local SNAP_RADIUS = 24       -- magnetic pull distance in UIParent pixels
+local ALIGN_SNAP = 14        -- pull to flush-left / center / flush-right along a wide/tall bar
+
 local edges = {
     {"LEFT","RIGHT",1,0}, {"RIGHT","LEFT",-1,0},
     {"BOTTOM","TOP",0,1}, {"TOP","BOTTOM",0,-1},
@@ -1263,6 +1267,48 @@ local function bounds(f)
     local s=f:GetScale()
     local w,h=f:GetWidth()*s,f:GetHeight()*s
     return x*s+w/2,y*s+h/2,w,h
+end
+
+local function clampSlide(offset, targetSpan, btnSpan)
+    local halfSpan = math.max(0, (targetSpan - btnSpan) / 2)
+    return math.max(-halfSpan, math.min(halfSpan, offset or 0))
+end
+
+local function snapGeometry(edgeIdx, align, offset, scale)
+    local e = edges[edgeIdx]
+    if not e then return nil end
+    local p, rp, gx, gy = e[1], e[2], e[3], e[4]
+    local horizontal = (gy ~= 0)
+    if horizontal and (align == "LEFT" or align == "RIGHT") then
+        p, rp = p .. align, rp .. align
+    elseif not horizontal and (align == "TOP" or align == "BOTTOM") then
+        p, rp = align .. p, align .. rp
+    end
+    local s = (scale and scale > 0) and scale or 1
+    local gap = SNAP_GAP / s
+    local slide = (offset or 0) / s
+    local ox = horizontal and slide or (gx * gap)
+    local oy = horizontal and (gy * gap) or slide
+    return p, rp, ox, oy
+end
+
+local function snapCenter(tx, ty, tw, th, w, h, edgeIdx, align, offset)
+    local e = edges[edgeIdx]
+    if not e then return nil end
+    local gx, gy = e[3], e[4]
+    if gy ~= 0 then
+        local cy = ty + gy * ((h + th) / 2 + SNAP_GAP)
+        local cx = tx + (offset or 0)
+        if align == "LEFT" then cx = tx - (tw - w) / 2
+        elseif align == "RIGHT" then cx = tx + (tw - w) / 2 end
+        return cx, cy
+    else
+        local cx = tx + gx * ((w + tw) / 2 + SNAP_GAP)
+        local cy = ty + (offset or 0)
+        if align == "TOP" then cy = ty + (th - h) / 2
+        elseif align == "BOTTOM" then cy = ty - (th - h) / 2 end
+        return cx, cy
+    end
 end
 
 local function link(key)
@@ -1277,6 +1323,21 @@ local function dependsOn(key,ancestor)
         seen[key]=true
         local snap=link(key)
         key=snap and snap.to
+    end
+    return false
+end
+
+local function overlapsButton(key, cx, cy, w, h)
+    for _, other in ipairs(L.order) do
+        if other ~= key and floating(other) and not dependsOn(other, key) then
+            local f = peekHUDFrame(other)
+            if f and f:IsShown() then
+                local ox, oy, ow, oh = bounds(f)
+                if ox and math.abs(cx - ox) < (w + ow) / 2 - 2 and math.abs(cy - oy) < (h + oh) / 2 - 2 then
+                    return true
+                end
+            end
+        end
     end
     return false
 end
@@ -1305,20 +1366,64 @@ local function nearest(key,f)
     if IsAltKeyDown and IsAltKeyDown() then return end
     local x,y,w,h=bounds(f)
     if not x then return end
-    local best,dist=nil,16*16+1
+    local best,dist=nil,SNAP_RADIUS*SNAP_RADIUS+1
     for _,other in ipairs(L.order) do
         if (floating(other) or other=="potionBar") and not dependsOn(other,key) then
             local target=peekHUDFrame(other)
             if target and target:IsShown() then
                 local tx,ty,tw,th=bounds(target)
                 if tx then
-                    for i,e in ipairs(edges) do
-                        local dx=x-tx-e[3]*((w+tw)/2+4)
-                        local dy=y-ty-e[4]*((h+th)/2+4)
-                        local d=dx*dx+dy*dy
-                        if d<dist then
-                            local anchor=openEdge(key,other,i)
-                            if anchor then best,dist={to=anchor,edge=i},d end
+                    if other == "potionBar" then
+                        -- Magnetic full-edge attach along any side of the potion bar
+                        -- (top/bottom across its full width, left/right across its full height),
+                        -- with flush-corner & center magnets.
+                        for i,e in ipairs(edges) do
+                            local horizontal = (e[4] ~= 0)
+                            local perp = horizontal
+                                and (y - (ty + e[4] * ((h + th) / 2 + SNAP_GAP)))
+                                or  (x - (tx + e[3] * ((w + tw) / 2 + SNAP_GAP)))
+                            if math.abs(perp) <= SNAP_RADIUS then
+                                local span = horizontal and tw or th
+                                local bspan = horizontal and w or h
+                                local halfSpan = math.max(0, (span - bspan) / 2)
+                                local delta = horizontal and (x - tx) or (y - ty)
+                                if math.abs(delta) <= halfSpan + SNAP_RADIUS then
+                                    local clamped = math.max(-halfSpan, math.min(halfSpan, delta))
+                                    local align, off, penalty = nil, nil, 0
+                                    if halfSpan > 4 then
+                                        if math.abs(clamped) <= ALIGN_SNAP then
+                                            align, off = nil, nil
+                                        elseif math.abs(clamped + halfSpan) <= ALIGN_SNAP then
+                                            align = horizontal and "LEFT" or "BOTTOM"
+                                        elseif math.abs(clamped - halfSpan) <= ALIGN_SNAP then
+                                            align = horizontal and "RIGHT" or "TOP"
+                                        else
+                                            off = math.floor(clamped + 0.5)
+                                            -- Slight preference for snapping cleanly beside an existing button
+                                            -- or to a flush corner/center magnet when both are within reach.
+                                            penalty = 36
+                                        end
+                                    end
+                                    local cx, cy = snapCenter(tx, ty, tw, th, w, h, i, align, off)
+                                    if cx and not overlapsButton(key, cx, cy, w, h) then
+                                        local along = delta - clamped
+                                        local d = perp * perp + along * along + penalty
+                                        if d < dist then
+                                            best, dist = { to = other, edge = i, align = align, offset = off }, d
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    else
+                        for i,e in ipairs(edges) do
+                            local dx=x-tx-e[3]*((w+tw)/2+SNAP_GAP)
+                            local dy=y-ty-e[4]*((h+th)/2+SNAP_GAP)
+                            local d=dx*dx+dy*dy
+                            if d<dist then
+                                local anchor=openEdge(key,other,i)
+                                if anchor then best,dist={to=anchor,edge=i},d end
+                            end
                         end
                     end
                 end
@@ -1342,12 +1447,20 @@ local function refreshLinks()
         local edge=edges[snap.edge]
         if not edge or dependsOn(snap.to,key) then return end
         place(snap.to)
-        local gap=4/f:GetScale()
-        local p,rel,rp,x,y=f:GetPoint()
-        local ox,oy=edge[3]*gap,edge[4]*gap
-        if p~=edge[1] or rel~=target or rp~=edge[2] or x~=ox or y~=oy then
+        local effOff = snap.offset
+        if effOff and effOff ~= 0 then
+            local _, _, tw, th = bounds(target)
+            local _, _, fw, fh = bounds(f)
+            if tw and fw then
+                local horizontal = (edge[4] ~= 0)
+                effOff = clampSlide(effOff, horizontal and tw or th, horizontal and fw or fh)
+            end
+        end
+        local p, rp, ox, oy = snapGeometry(snap.edge, snap.align, effOff, f:GetScale())
+        local cp, rel, crp, cx, cy = f:GetPoint()
+        if cp~=p or rel~=target or crp~=rp or not cx or math.abs(cx-ox)>0.01 or not cy or math.abs(cy-oy)>0.01 then
             f:ClearAllPoints()
-            f:SetPoint(edge[1],target,edge[2],ox,oy)
+            f:SetPoint(p, target, rp, ox, oy)
         end
     end
     for _,key in ipairs(L.order) do
@@ -1426,38 +1539,145 @@ function L.SetUtilityDock(on)
     end
 end
 
+-- Read-only check: would dropping `frame` dock it into the automatic utility row?
+-- Returns near, side, extraWidth (of earlier docked buttons) or false.
+local function utilityDockHit(key, frame)
+    if not isUtility[key] then return false end
+    local db, bar = utilityDB(), peekHUDFrame("potionBar")
+    if db.enabled == false or not bar or not bar:IsShown() or (IsAltKeyDown and IsAltKeyDown()) then
+        return false
+    end
+    local left, bottom = frame:GetLeft(), frame:GetBottom()
+    local bx, by = bar:GetLeft(), bar:GetBottom()
+    if not (left and bottom and bx and by) then return false end
+    local scale, bs = frame:GetScale(), bar:GetScale()
+    local side = dockSide(bar)
+    local edge = side < 0 and bx * bs or (bx + bar:GetWidth()) * bs
+    local x = (left + (side < 0 and frame:GetWidth() or 0)) * scale
+    local gap = (x - edge) * side
+    -- Anywhere along the row: right at the bar, or after the other docked buttons.
+    local extra, before = 0, 0
+    local seenSelf = false
+    for _, other in ipairs(utilityKeys) do
+        if other == key then
+            seenSelf = true
+        elseif not db[other] then
+            local dw = dockWidth(other)
+            extra = extra + dw
+            if not seenSelf then before = before + dw end
+        end
+    end
+    local near = math.abs(bottom * scale - by * bs) <= 16 and gap >= -12 and gap <= extra + 20
+    return near, side, before
+end
+
+-- Live magnetic snap preview ghost shown while Shift-dragging or Move Mode dragging.
+local snapPreview, snapDriver, snapDragKey, snapDragFrame
+local function ensureSnapPreview()
+    if snapPreview then return snapPreview end
+    if not (CreateFrame and UIParent) then return nil end
+    local p = CreateFrame("Frame", "EZGGSnapPreview", UIParent)
+    p:SetFrameStrata("TOOLTIP")
+    p:EnableMouse(false)
+    T.Backdrop(p, { 0.14, 0.88, 0.56, 0.20 }, { 0.20, 0.95, 0.62, 0.95 })
+    p.label = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    p.label:SetPoint("CENTER")
+    p.label:SetTextColor(0.20, 0.95, 0.62)
+    p:Hide()
+    snapPreview = p
+    return p
+end
+
+local function hideSnapPreview()
+    snapDragKey, snapDragFrame = nil, nil
+    if snapDriver then
+        snapDriver:SetScript("OnUpdate", nil)
+        snapDriver:Hide()
+    end
+    if snapPreview then snapPreview:Hide() end
+end
+
+local function updateSnapPreview(key, frame)
+    if not (key and frame and floating(key)) then
+        if snapPreview then snapPreview:Hide() end
+        return
+    end
+    local p = ensureSnapPreview()
+    if not p then return end
+    if IsAltKeyDown and IsAltKeyDown() then p:Hide(); return end
+    local scale = (frame.GetScale and frame:GetScale()) or 1
+    local w = (frame.GetWidth and frame:GetWidth() or 52) * scale
+    local h = (frame.GetHeight and frame:GetHeight() or 52) * scale
+    local near, side, before = utilityDockHit(key, frame)
+    if near then
+        local bar = peekHUDFrame("potionBar")
+        local bx, by = bar and bar:GetLeft(), bar and bar:GetBottom()
+        if bx and by then
+            local bs = bar:GetScale()
+            local bw = bar:GetWidth() * bs
+            local cx = side < 0 and (bx * bs - (SNAP_GAP + before) - w / 2)
+                or (bx * bs + bw + (SNAP_GAP + before) + w / 2)
+            local cy = by * bs + h / 2
+            p:SetSize(w, h)
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+            p.label:SetText("DOCK")
+            p:Show()
+            return
+        end
+    end
+    local cand = nearest(key, frame)
+    if cand then
+        local target = peekHUDFrame(cand.to)
+        local tx, ty, tw, th
+        if target then tx, ty, tw, th = bounds(target) end
+        if tx then
+            local cx, cy = snapCenter(tx, ty, tw, th, w, h, cand.edge, cand.align, cand.offset)
+            if cx then
+                p:SetSize(w, h)
+                p:ClearAllPoints()
+                p:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+                p.label:SetText("SNAP")
+                p:Show()
+                return
+            end
+        end
+    end
+    p:Hide()
+end
+
+function L.BeginUtilityDrag(key, frame)
+    if not (key and frame and floating(key)) then return end
+    snapDragKey, snapDragFrame = key, frame
+    if not ensureSnapPreview() then return end
+    if not snapDriver then
+        snapDriver = CreateFrame("Frame", nil, UIParent)
+        snapDriver:SetSize(1, 1)
+    end
+    updateSnapPreview(key, frame)
+    snapDriver:Show()
+    snapDriver:SetScript("OnUpdate", function()
+        if not snapDragFrame or not snapDragFrame._dragging then
+            hideSnapPreview()
+            return
+        end
+        updateSnapPreview(snapDragKey, snapDragFrame)
+    end)
+end
+
 -- Shift-drag or Edit Mode: snap near the bar or the adjacent docked button.
 -- A free drop is saved against UIParent in the usual way.
 local function saveUtilityDrop(key, frame)
     if not isUtility[key] then return false end
     frame._dockX = nil
-    local db, bar = utilityDB(), peekHUDFrame("potionBar")
-    if db.enabled == false or not bar or not bar:IsShown() or (IsAltKeyDown and IsAltKeyDown()) then
-        db[key]=true
-        return false
-    end
-    local left, bottom = frame:GetLeft(), frame:GetBottom()
-    local bx, by = bar:GetLeft(), bar:GetBottom()
-    local near = false
-    if left and bottom and bx and by then
-        local scale, bs = frame:GetScale(), bar:GetScale()
-        local side = dockSide(bar)
-        local edge = side < 0 and bx * bs or (bx + bar:GetWidth()) * bs
-        local x = (left + (side < 0 and frame:GetWidth() or 0)) * scale
-        local gap = (x - edge) * side
-        -- Anywhere along the row: right at the bar, or after the other docked buttons.
-        local extra = 0
-        for _, other in ipairs(utilityKeys) do
-            if other ~= key and not db[other] then extra = extra + dockWidth(other) end
-        end
-        near = math.abs(bottom * scale - by * bs) <= 16 and gap >= -12 and gap <= extra + 20
-    end
-    db[key] = not near -- true means this button was pulled out of the dock
+    local near = utilityDockHit(key, frame)
+    utilityDB()[key] = not near -- true means this button was pulled out of the dock
     return near
 end
 
 function L.SaveHUD(key, frame)
     if not (key and frame) then return end
+    hideSnapPreview()
     local saved=L.GetHUD(key)
     if saved then saved.snap=nil end
     if saveUtilityDrop(key, frame) then
@@ -1483,6 +1703,7 @@ function L.FinishUtilityDrag(key, frame)
     if not frame._dragging then return end
     frame._dragging = nil
     frame._dragAt = GetTime and GetTime() or 0
+    hideSnapPreview()
     if InCombatLockdown and InCombatLockdown() then
         interruptedMoves[key] = frame
         return
@@ -1641,6 +1862,7 @@ local function ensureMover(key, spec, target)
                     local sc = (t.GetScale and t:GetScale()) or 1
                     t:ClearAllPoints()
                     t:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", curL / sc, curB / sc)
+                    if floating(key) then updateSnapPreview(key, t) end
                 end
             end)
         end)
@@ -1649,6 +1871,7 @@ local function ensureMover(key, spec, target)
             self._dragging = false
             self:StopMovingOrSizing()
             self:SetScript("OnUpdate", nil)
+            hideSnapPreview()
             local t = self._target
             if t and not isCombatBlocked(t) then
                 local curL, curT = self:GetLeft(), self:GetTop()
@@ -1801,6 +2024,7 @@ local function hookBlizzardEditMode()
 end
 FP:On("PLAYER_LOGIN", hookBlizzardEditMode)
 FP:On("PLAYER_REGEN_DISABLED", function()
+    hideSnapPreview()
     if L.active then L.SetEditMode(false, true) end
 end)
 FP:On("PLAYER_REGEN_ENABLED", function()

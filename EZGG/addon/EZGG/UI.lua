@@ -1382,6 +1382,7 @@ local function buildMountButton()
         if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
             self._dragging = true
             self:StartMoving()
+            if FP.Layout and FP.Layout.BeginUtilityDrag then FP.Layout.BeginUtilityDrag("mountBtn", self) end
         end
     end)
     b:SetScript("OnDragStop", function(self)
@@ -1473,7 +1474,7 @@ local function buildMountButton()
             GameTooltip:AddLine("Mode: " .. mountModeLabel() .. epicNote, 0.90, 0.92, 0.96)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move or detach  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move or snap to bar (Alt: free)  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)

@@ -37,6 +37,9 @@ local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
     return pass(pcall(fn, ...))
 end
+local function isSecret(v)
+    return issecretvalue and issecretvalue(v) or false
+end
 
 ---------------------------------------------------------------------------
 -- Questie
@@ -280,7 +283,9 @@ local function mapYards(map)
             local _, a = call(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(0, 0))
             local _, bx = call(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(1, 0))
             local _, by = call(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(0, 1))
-            if a and bx and by then
+            if a and bx and by and not (isSecret(a) or isSecret(bx) or isSecret(by)
+                or isSecret(a.x) or isSecret(a.y) or isSecret(bx.x) or isSecret(bx.y)
+                or isSecret(by.x) or isSecret(by.y)) then
                 local w = math.sqrt((bx.x - a.x) ^ 2 + (bx.y - a.y) ^ 2)
                 local h = math.sqrt((by.x - a.x) ^ 2 + (by.y - a.y) ^ 2)
                 if w > 0 and h > 0 then y = { w, h } end
@@ -405,10 +410,13 @@ end
 playerSpot = function()
     if not C_Map then return nil end
     local map = call(C_Map.GetBestMapForUnit, "player")
-    if not map then return nil end
+    if not map or isSecret(map) then return nil end
     local pos = call(C_Map.GetPlayerMapPosition, map, "player")
-    local x, y = pos and pos.x, pos and pos.y
-    if type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then return nil end
+    if not pos or isSecret(pos) then return nil end
+    local x, y = pos.x, pos.y
+    if isSecret(x) or isSecret(y) or type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then
+        return nil
+    end
     return frameFor(map, x, y)
 end
 
@@ -437,6 +445,7 @@ function QP.UpdateMinimap()
             local radius = minimapRadiusYards()
             local perYard = half / radius
             local facing = _G.GetCVar and _G.GetCVar("rotateMinimap") == "1" and call(_G.GetPlayerFacing) or nil
+            if isSecret(facing) then facing = nil end
             local square = (call(_G.GetMinimapShape) or "ROUND") == "SQUARE"
             if mmSame(spotsGen, cont, px, py, half, radius, facing, square) then return mmLast.n end
             drew = true
@@ -481,7 +490,7 @@ local function hookWorldMap()
     local W = _G.WorldMapFrame
     if QP.mapDriver or not W then return end
     local d = CreateFrame("Frame", nil, W)
-    local lastMap, lastZoom, lastW, lastN, wait = nil, nil, nil, nil, 0
+    local lastMap, lastZoom, lastW, lastGen, wait = nil, nil, nil, nil, 0
     d:SetScript("OnShow", function() lastMap = nil end)
     d:SetScript("OnUpdate", function(_, elapsed)
         wait = wait - elapsed
@@ -492,8 +501,8 @@ local function hookWorldMap()
         local zoom = sc and sc.GetCanvasScale and sc:GetCanvasScale()
         local canvas = W.GetCanvas and W:GetCanvas()
         local w = canvas and canvas:GetWidth()
-        if map ~= lastMap or zoom ~= lastZoom or w ~= lastW or #spots ~= lastN then
-            lastMap, lastZoom, lastW, lastN = map, zoom, w, #spots
+        if map ~= lastMap or zoom ~= lastZoom or w ~= lastW or spotsGen ~= lastGen then
+            lastMap, lastZoom, lastW, lastGen = map, zoom, w, spotsGen
             QP.UpdateMap()
         end
     end)
@@ -527,8 +536,8 @@ FP:On("PLAYER_LOGIN", function()
     hookWorldMap()
     makeMinimapDriver()
     soon()
-    -- Questie builds its database a few seconds after login: look again once it has
-    if C_Timer then C_Timer.After(12, soon) end
+    -- Questie builds its database a few seconds after login: drop any early misses and look again
+    if C_Timer then C_Timer.After(12, function() known = {}; soon() end) end
 end)
 FP:On("ADDON_LOADED", function(_, name)
     if name == "Blizzard_WorldMap" then hookWorldMap() end

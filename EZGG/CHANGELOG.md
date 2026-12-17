@@ -4,6 +4,19 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Floating buttons (mount, fishing, trinket and your own) snap to any edge of the Quick Potion Bar when you Shift-drag them. They snap flush left, centered, flush right or anywhere along the edge. A green "SNAP" or "DOCK" preview shows where a button will land; hold Alt to place it freely.
+
+### Changed
+
+- Restock messages show your target, as in "Food 12/20", the same as the counter and vendor panel. The "time for a food upgrade" note names the vendor tier you could buy, says food and drink in one line, and no longer nags at 60 when you already carry the best vendor food.
+
+### Fixed
+
+- The combat log helper and quest pins skip values the game hides from addons, instead of risking an error.
+- World map quest pins redraw when the pins change, not only when their number does. They also look again after Questie finishes loading.
+
 ## [0.3.44] - 2026-12-17
 
 ### Added

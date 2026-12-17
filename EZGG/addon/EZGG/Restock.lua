@@ -78,7 +78,7 @@ end
 local function listText(rows)
     local parts = {}
     for _, row in ipairs(rows) do
-        parts[#parts + 1] = string.format("%s %d/%d", row.label, row.count, row.min)
+        parts[#parts + 1] = string.format("%s %d/%d", row.label, row.count, row.target)
     end
     return table.concat(parts, ", ")
 end
@@ -92,20 +92,41 @@ local function bankText(rows)
     return "Your bank has " .. table.concat(parts, ", ") .. "."
 end
 
--- "Your best food is for level 25; you're 44." or nil.
+-- Warn when carried food or drink is behind the highest vendor tier for your
+-- level (e.g., level 45 is the top vendor tier at 60, so don't nag at 60).
 function R.LevelNotes()
-    local notes = {}
     local level = UnitLevel("player")
-    if level < 20 then return notes end
+    if level < 20 then return {} end
+    local behind = {}
     for _, key in ipairs({ "food", "drink" }) do
         local cfg = FP.db.cats[key]
         -- No nagging when you picked a specific item to buy.
         if cfg and cfg.enabled and not cfg.prefer and (R.counts[key] or 0) > 0 then
             local best = FP.Items.BestMinLevel(R.items[key])
-            if best and level - best >= FOOD_LAG then
-                notes[#notes + 1] = string.format("Your best %s is for level %d; you're %d. Time for an upgrade.", key, best, level)
+            local expected = FP.Items.ExpectedVendorRank and FP.Items.ExpectedVendorRank(key, level)
+            if best and level - best >= FOOD_LAG and (not expected or best < expected) then
+                behind[#behind + 1] = { key = key, best = math.max(best, 1), expected = expected }
             end
         end
+    end
+    if #behind == 0 then return {} end
+    local function tierNote(exp)
+        return exp and string.format(" (level %d is available)", exp)
+            or string.format("; you're %d", level)
+    end
+    if #behind == 2 and behind[1].expected == behind[2].expected then
+        local a, b = behind[1], behind[2]
+        if a.best == b.best then
+            return { string.format("Your best %s and %s are for level %d%s. Time for an upgrade.",
+                a.key, b.key, a.best, tierNote(a.expected)) }
+        end
+        return { string.format("Your best %s is for level %d and %s is for level %d%s. Time for an upgrade.",
+            a.key, a.best, b.key, b.best, tierNote(a.expected)) }
+    end
+    local notes = {}
+    for _, item in ipairs(behind) do
+        notes[#notes + 1] = string.format("Your best %s is for level %d%s. Time for an upgrade.",
+            item.key, item.best, tierNote(item.expected))
     end
     return notes
 end
@@ -133,7 +154,7 @@ end
 
 local function shortScreenText(rows)
     local parts = {}
-    for _, row in ipairs(rows) do parts[#parts + 1] = string.format("%s %d", row.short, row.count) end
+    for _, row in ipairs(rows) do parts[#parts + 1] = string.format("%s %d/%d", row.short, row.count, row.target) end
     return "Restock: " .. table.concat(parts, " · ")
 end
 
@@ -157,7 +178,7 @@ function R.CityReminder()
         local parts = {}
         for _, row in ipairs(short) do
             local where = FP.Merchant and FP.Merchant.SellersText and FP.Merchant.SellersText(row.key)
-            local s = string.format("%s %d/%d", row.label, row.count, row.min)
+            local s = string.format("%s %d/%d", row.label, row.count, row.target)
             if where then
                 s = s .. " (" .. where .. ")"
                 here[#here + 1] = row
@@ -200,9 +221,12 @@ local function checkLow()
         local before = wasLow[row.key]
         wasLow[row.key] = row.low
         if row.low and before == false and FP.db.triggers.low then
+            local detail = row.target > row.min
+                and string.format("%d/%d, min %d", row.count, row.target, row.min)
+                or string.format("%d/%d", row.count, row.target)
             R.Alert("low:" .. row.key,
-                string.format("Running low on %s (%d of %d).", row.label:lower(), row.count, row.min),
-                string.format("Low: %s %d", row.short, row.count), false)
+                string.format("Running low on %s (%s).", row.label:lower(), detail),
+                string.format("Low: %s %d/%d", row.short, row.count, row.target), false)
         end
     end
 end

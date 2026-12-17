@@ -1121,6 +1121,47 @@ do
     L.SaveHUD("fishBtn", fb)
     L.RefreshUtilityDock()
     fails(fb.at[1] == "BOTTOM" and fb.at[2] == pb and fb.at[3] == "TOP", "A dock button dropped on top of the bar stacks there")
+
+    -- Full-edge magnetic attaching along a wide potion bar: top-left, top-right, bottom-left, bottom-center, custom offset, adjacent button, and live preview.
+    local oldW = pb:GetWidth()
+    pb:SetSize(360, pb:GetHeight())
+    -- Top-left flush magnet
+    fb._x, fb._y = 504, 100 + pb:GetHeight() + 8
+    fb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", fb._x, fb._y)
+    L.BeginUtilityDrag("fishBtn", fb)
+    fails(_G.EZGGSnapPreview and _G.EZGGSnapPreview:IsShown(), "Live snap preview appears over top-left of wide potion bar")
+    L.SaveHUD("fishBtn", fb)
+    fails(_G.EZGGSnapPreview and not _G.EZGGSnapPreview:IsShown(), "Live snap preview hides on drop")
+    fails(fb.at[1] == "BOTTOMLEFT" and fb.at[2] == pb and fb.at[3] == "TOPLEFT" and fb.at[5] == 4, "Top-left drop snaps flush-left on top of potion bar")
+    -- Drop a second button (Mount) right beside Fishing on top of the bar: snaps cleanly to Fishing's right edge
+    fb._x, fb._y = 500, 100 + pb:GetHeight() + 4
+    mb._x, mb._y = 558, 100 + pb:GetHeight() + 6
+    mb:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", mb._x, mb._y)
+    L.SaveHUD("mountBtn", mb)
+    fails(mb.at[1] == "LEFT" and mb.at[2] == fb and mb.at[3] == "RIGHT", "Second button along top edge snaps cleanly beside Fishing")
+    -- Top-right flush magnet
+    db._x, db._y = 500 + 360 - 52 - 5, 100 + pb:GetHeight() + 7
+    db:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", db._x, db._y)
+    L.SaveHUD("dawnBtn", db)
+    fails(db.at[1] == "BOTTOMRIGHT" and db.at[2] == pb and db.at[3] == "TOPRIGHT" and db.at[5] == 4, "Top-right drop snaps flush-right on top of potion bar")
+    -- Bottom-left flush magnet
+    db._x, db._y = 503, 100 - 52 - 10
+    db:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", db._x, db._y)
+    L.SaveHUD("dawnBtn", db)
+    fails(db.at[1] == "TOPLEFT" and db.at[2] == pb and db.at[3] == "BOTTOMLEFT" and db.at[5] == -4, "Bottom-left drop snaps flush-left under potion bar")
+    -- Bottom-center magnet
+    db._x, db._y = 500 + (360 - 52) / 2 + 4, 100 - 52 - 8
+    db:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", db._x, db._y)
+    L.SaveHUD("dawnBtn", db)
+    fails(db.at[1] == "TOP" and db.at[2] == pb and db.at[3] == "BOTTOM" and db.at[4] == 0 and db.at[5] == -4, "Bottom-center drop snaps centered under potion bar")
+    -- Arbitrary offset along the bottom edge (not flush-left, center, or flush-right)
+    db._x, db._y = 580, 100 - 52 - 6
+    db:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", db._x, db._y)
+    L.SaveHUD("dawnBtn", db)
+    fails(db.at[1] == "TOP" and db.at[2] == pb and db.at[3] == "BOTTOM" and db.at[4] ~= 0 and db.at[5] == -4, "Off-center bottom drop snaps at chosen horizontal position along bar")
+    -- Restore bar width & dock state before floating button tests
+    pb:SetSize(oldW, pb:GetHeight())
+    L.SetUtilityDock(true)
     fb:Hide()
     L.RefreshUtilityDock()
 

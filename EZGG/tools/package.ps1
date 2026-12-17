@@ -66,6 +66,7 @@ if ($luajit) {
             @("tools\test-market.lua",     "addon\EZGG"),
             @("tools\test-fishing.lua",    "addon\EZGG"),
             @("tools\test-core.lua",       "addon\EZGG"),
+            @("tools\test-restock.lua",    "addon\EZGG"),
             @("tools\test-market-mail.lua", "addon\EZGG")
         )
         foreach ($t in $tests) {

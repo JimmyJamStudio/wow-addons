@@ -168,6 +168,7 @@ local function create(i)
         if not IsShiftKeyDown() or blocked() or (FP.db.counter and FP.db.counter.locked) then return end
         self._dragging = true
         self:StartMoving()
+        if L.BeginUtilityDrag then L.BeginUtilityDrag(key, self) end
     end)
     b:SetScript("OnDragStop",function(self) L.FinishUtilityDrag(key,self) end)
     b:SetScript("OnMouseWheel",function(self,delta)
