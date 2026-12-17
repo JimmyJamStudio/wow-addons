@@ -28,7 +28,7 @@ end
 local ah = {}       -- id -> { price, stale, listed, trend }
 FP.Market = {
     Price = function(id) local r = ah[id]; if r then return r.price, 1796990000, r.stale end end,
-    Summary = function(id) local r = ah[id]; if r then return { volNow = r.listed or 10, trend = r.trend or "FLAT", days = 3 } end end,
+    Summary = function(id) local r = ah[id]; if r then return { volNow = r.listed or 10, trend = r.trend or "FLAT", days = 3, signal = r.signal } end end,
     DB = function() return { items = next(ah) and { [1] = true } or {} } end,
     FormatGold = function(c) return tostring(math.floor(c)) .. "c" end,
     FormatAge = function() return "1h ago" end,
@@ -207,6 +207,65 @@ e = P.Evaluate(1001, P.Recipes(165)[1001], bags, bank)
 fails(e.revenue == 1700 and e.profit == 600, "Neutral 15% cut: revenue 1700, profit 600; got " .. tostring(e.revenue))
 fails(P.TipBody(e):find("at the Neutral AH", 1, true) and P.TipBody(e):find("15% cut", 1, true), "Tip names the neutral house and its cut")
 FP.Market.AHCut, FP.Market.HouseName = nil, nil
+
+-- 5b. Recipes you could learn: unknown recipes that would make money, where to get them,
+--     and how many crafts pay back learning them.
+do
+    local PATTERN, SPIKY = 7001, 8001
+    names[PATTERN], names[SPIKY] = "Pattern: Heavy Armor Kit", "Spiky Thing"
+    ah[PATTERN] = { price = 3000 }
+    ah[SPIKY + 1] = { price = 2000 }
+    ah[SPIKY] = { price = 5000, signal = "SPIKE" }
+    _G.UnitFactionGroup = function() return "Horde" end
+    FP.Crafting.HasSpec = function() return false end
+    local src = {
+        [4001] = { drop = { { id = 900, name = "Ogre" }, { id = 901 }, total = 40 } },
+        [4002] = { vendor = { { id = 501, name = "Kelt", cost = { { copper = 1000 } } } } },
+        [4005] = { vendor = { { id = 502, name = "Alliance Guy", faction = "Alliance", cost = { { copper = 10 } } } } },
+        [4009] = { trainer = { { id = 503, name = "Trainer Bob" } } },
+    }
+    lib = {
+        GetRecipes = function() return {
+            [4001] = { name = "Kit (AH pattern)", craftedItemId = KIT, reagents = { [LEATHER] = 2 }, requiredSkill = 100 },
+            [4002] = { name = "Gloves (vendor)", craftedItemId = BOOTS, reagents = { [SALT] = 1 }, requiredSkill = 120 },
+            [4003] = { name = "A loss", craftedItemId = BOOTS, reagents = { [LEATHER] = 5 }, requiredSkill = 50 },
+            [4004] = { name = "Too high", craftedItemId = KIT, reagents = { [SALT] = 1 }, requiredSkill = 200 },
+            [4005] = { name = "Other faction", craftedItemId = KIT, reagents = { [SALT] = 1 }, requiredSkill = 50 },
+            [4006] = { name = "Never in game", craftedItemId = KIT, reagents = { [SALT] = 1 }, requiredSkill = 50 },
+            [4007] = { name = "Other spec", craftedItemId = KIT, reagents = { [SALT] = 1 }, requiredSkill = 50, requiredSpec = 999 },
+            [4008] = { name = "Spiked price", craftedItemId = SPIKY, reagents = { [SALT] = 1 }, requiredSkill = 50 },
+            [4009] = { name = "Bleach (trainer)", craftedItemId = DYE, reagents = { [SALT] = 1 }, requiredSkill = 75 },
+            [4010] = { name = "Slow payback", craftedItemId = DYE, reagents = { [SALT] = 1 }, requiredSkill = 50 },
+            [3000] = { name = "Already known", craftedItemId = KIT, reagents = { [SALT] = 1 }, requiredSkill = 1 },
+        } end,
+        IsHiddenRecipe = function(_, id) return id == 4006 end,
+        IsAutoTaughtRecipe = function() return false end,
+        GetRecipeItem = function(_, id)
+            if id == 4001 then return PATTERN, false end
+            if id == 4010 then return SPIKY + 1, false end   -- 45c profit, 2000c recipe: 45 crafts
+        end,
+        GetRecipeSources = function(_, id) return src[id] end,
+    }
+    local L = P.Learnable({ id = 165, skill = 100 })
+    local ids = {}
+    for i, x in ipairs(L) do ids[i] = x.id end
+    fails(#L == 3 and ids[1] == 4001 and ids[2] == 4009 and ids[3] == 4002,
+        "learnable money makers, ones you can learn now first: got " .. table.concat(ids, ","))
+    local kit, bleach, gloves = L[1], L[2], L[3]
+    -- Kit: 2000*0.95 - 2*200 = 1500 profit; the pattern costs 3000 on the AH -> pays back in 2
+    fails(kit.profit == 1500 and kit.learn.how == "ah" and kit.learn.copper == 3000 and kit.payback == 2,
+        "AH pattern priced, payback 2; got " .. tostring(kit.payback))
+    fails(P.LearnText(kit):find("Learn: AH 3000c", 1, true) and P.LearnText(kit):find("pays back in 2 crafts", 1, true),
+        "row says where and the payback: " .. P.LearnText(kit))
+    fails(P.LearnTip(kit):find("Pattern: Heavy Armor Kit on the AH", 1, true), "tip names the pattern to buy")
+    fails(bleach.learn.how == "trainer" and not bleach.payback and P.LearnText(bleach):find("Trainer Bob", 1, true),
+        "trainer recipe names the trainer: " .. P.LearnText(bleach))
+    fails(gloves.needsSkill and gloves.req == 120 and gloves.learn.how == "vendor" and gloves.learn.copper == 1000
+        and gloves.payback == 2 and P.LearnText(gloves):find("needs 120", 1, true),
+        "vendor recipe 20 skill above yours: " .. P.LearnText(gloves))
+    lib = nil
+    ah[PATTERN], ah[SPIKY], ah[SPIKY + 1] = nil, nil, nil
+end
 
 -- 6. Words
 fails(P.FormatSigned(800) == "|cff40e080+|r800c", "Signed profit: " .. P.FormatSigned(800))

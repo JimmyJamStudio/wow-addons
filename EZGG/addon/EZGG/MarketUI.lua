@@ -1131,7 +1131,7 @@ local SHOP_W = 268
 local function ensureShopRow(i)
     if shopRows[i] then return shopRows[i] end
     local r = CreateFrame("Button", nil, shopDrawer.body)
-    r:SetSize(SHOP_W - 36, 40)
+    r:SetSize(SHOP_W - 44, 40)   -- the list's inner width (wider rows cut off the ok/x button)
 
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
@@ -1152,13 +1152,13 @@ local function ensureShopRow(i)
 
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, -1)
-    r.name:SetWidth(130)
+    r.name:SetWidth(116)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
 
     r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
-    r.sub:SetWidth(130)
+    r.sub:SetWidth(116)
     r.sub:SetJustifyH("LEFT")
     r.sub:SetWordWrap(false)
 
@@ -1182,6 +1182,13 @@ local function ensureShopRow(i)
     local ahl = r.actBtn:CreateTexture(nil, "HIGHLIGHT")
     ahl:SetAllPoints()
     ahl:SetColorTexture(1, 1, 1, 0.14)
+    r.actBtn:SetScript("OnEnter", function(self)
+        if not (GameTooltip and self.tip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.actBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
     shopRows[i] = r
     return r
@@ -1331,7 +1338,19 @@ function UI.UpdateShopping()
     if shopDrawer.buyBtn and Mk.QuickBuyState then
         local qb = Mk.QuickBuyState()
         shopDrawer.buyBtn:SetWarning(false)
-        if qb.stage == "confirm" and qb.buyQty > 0 then
+        local stack = qb.kind == "item"   -- per-stack listing: one stack per purchase
+        if stack and qb.stage == "confirm" and qb.buyQty > 0 then
+            shopDrawer.buyBtn:SetEnabled(true)
+            shopDrawer.buyBtn:SetWarning(true)
+            shopDrawer.buyBtn:SetText(string.format("CONFIRM stack of %d (%s)", qb.buyQty, Mk.ExactGold(qb.totalPrice)))
+        elseif stack and qb.stage == "ready" and qb.buyQty > 0 then
+            shopDrawer.buyBtn:SetEnabled(true)
+            local left = (qb.wantQty or 0) > qb.buyQty and string.format(" · need %d", qb.wantQty) or ""
+            shopDrawer.buyBtn:SetText(string.format("Buy stack of %d (%s)%s", qb.buyQty, Mk.FormatGold(qb.totalPrice, true), left))
+        elseif qb.stage == "noquote" then
+            shopDrawer.buyBtn:SetEnabled(false)
+            shopDrawer.buyBtn:SetText("No price from the AH yet: click the item again")
+        elseif qb.stage == "confirm" and qb.buyQty > 0 then
             shopDrawer.buyBtn:SetEnabled(true)
             shopDrawer.buyBtn:SetWarning(true)
             shopDrawer.buyBtn:SetText(string.format("CONFIRM x%d (%s)", qb.buyQty, Mk.ExactGold(qb.totalPrice)))
@@ -1433,6 +1452,13 @@ function UI.UpdateShopping()
         end)
 
         -- Right mini action button: remove custom item (x), or toggle bought checkmark (✓) for craft mat
+        if item.source == "custom" then
+            r.actBtn.tip = "Remove from the list"
+        elseif item.done then
+            r.actBtn.tip = "Not bought after all: put it back on the list"
+        else
+            r.actBtn.tip = "Mark as bought (you already have it)"
+        end
         if item.source == "custom" and not item.done then
             r.actBtn.txt:SetText("|cff8a909ex|r")
             r.actBtn:SetScript("OnClick", function() Mk.RemoveShopItem(itemRef.key) end)

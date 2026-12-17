@@ -258,6 +258,149 @@ function P.ForProfession(profID)
 end
 
 ---------------------------------------------------------------------------
+-- Recipes you don't know yet that would make money
+---------------------------------------------------------------------------
+P.LEARN_AHEAD = 25   -- also list recipes up to this many skill points above yours
+P.MAX_PAYBACK = 20   -- leave out recipes that take more crafts than this to pay for themselves
+
+-- The skill a recipe needs (as the planner works it out from LibProfessionDB).
+local function requiredSkill(r)
+    local diff = r.difficulty
+    local req = math.max(r.requiredSkill or 0, diff and diff[1] or 0)
+    if not r.requiredSkill and diff and (diff[1] or 0) <= 1 and (diff[2] or 0) > 1 then req = diff[2] end
+    return req
+end
+
+-- Where and for how much you can learn a recipe. Returns nil when your faction can't get it.
+-- { copper = cheapest known gold price or nil, how = "ah"|"vendor"|"trainer"|"quest"|"drop"|"container",
+--   who = npc name, npcID, itemID = the recipe item (pattern, plans...), more = other sources }
+function P.LearnCost(lib, spellID, mine)
+    local L = { more = 0 }
+    local itemID = lib.GetRecipeItem and lib:GetRecipeItem(spellID) or nil
+    L.itemID = itemID
+    -- The recipe item from the AH, or from a vendor EZGG saw selling it.
+    if itemID then
+        local unit, src, stale = P.UnitCost(itemID)
+        if unit and not stale then L.copper, L.how = unit, (src == "vendor") and "vendor" or "ah" end
+    end
+    local sources = lib.GetRecipeSources and lib:GetRecipeSources(spellID)
+    local usable = false
+    for _, kind in ipairs({ "trainer", "vendor", "quest", "drop", "container" }) do
+        for _, s in ipairs(sources and sources[kind] or {}) do
+            if not s.faction or s.faction == mine then
+                usable = true
+                local gold
+                for _, part in ipairs(s.cost or {}) do
+                    if part.copper then gold = (gold or 0) + part.copper
+                    else gold = nil break end   -- costs items or currency: not a plain gold price
+                end
+                if kind == "vendor" and gold and (not L.copper or gold < L.copper) then
+                    L.copper, L.how, L.who, L.npcID = gold, "vendor", s.name, s.id
+                elseif not L.how then
+                    L.how, L.who, L.npcID = kind, s.name, s.id
+                    L.more = math.max(0, (sources[kind].total or #sources[kind]) - 1)
+                elseif L.how == kind and not L.who then
+                    L.who, L.npcID = s.name, s.id
+                end
+            end
+        end
+    end
+    if not (usable or L.copper) then return nil end   -- only the other faction can get it
+    return L
+end
+
+-- Recipes of this profession you haven't learned that make a profit at current prices,
+-- best first. Up to LEARN_AHEAD skill points above yours (e.req says what each needs).
+-- Leaves out never-implemented recipes, other specializations', the other faction's, and
+-- items whose price just spiked in one scan (usually a reset, not a real price).
+function P.Learnable(prof, bags, bank)
+    local C = FP.Crafting
+    local lib = C and C.Lib and C.Lib()
+    local out = {}
+    if not (lib and lib.GetRecipes and prof and prof.id) then return out end
+    if not (bags and bank) and C.Inventory then bags, bank = C.Inventory() end
+    local mine = UnitFactionGroup and UnitFactionGroup("player") or nil
+    local skill = prof.skill or 0
+    local M = FP.Market
+    for id, r in pairs(lib:GetRecipes(prof.id) or {}) do
+        if r.craftedItemId and r.reagents and next(r.reagents)
+            and not (lib.IsHiddenRecipe and lib:IsHiddenRecipe(id))
+            and not (lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id))
+            and not (r.requiredSpec and not (C.HasSpec and C.HasSpec(r.requiredSpec)))
+            and not C.IsLearned(prof.id, id) then
+            local req = requiredSkill(r)
+            if req <= skill + P.LEARN_AHEAD then
+                local e = P.Evaluate(id, { name = r.name, item = r.craftedItemId, yield = r.yield or 1,
+                                           reagents = r.reagents }, bags, bank)
+                local a = M and M.Summary and M.Summary(r.craftedItemId)
+                if e.profit and e.profit > 0 and not e.stale and not (a and a.signal == "SPIKE") then
+                    e.learn = P.LearnCost(lib, id, mine)
+                    if e.learn then
+                        e.req, e.needsSkill = req, req > skill
+                        if e.learn.copper and e.learn.copper > 0 then
+                            e.payback = math.ceil(e.learn.copper / e.profit)
+                        end
+                        if not (e.payback and e.payback > P.MAX_PAYBACK) then out[#out + 1] = e end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.needsSkill ~= b.needsSkill then return not a.needsSkill end
+        if a.profit ~= b.profit then return a.profit > b.profit end
+        return (a.name or "") < (b.name or "")
+    end)
+    return out
+end
+
+local LEARN_WORD = { ah = "AH", vendor = "Vendor", trainer = "Trainer", quest = "Quest", drop = "Drop", container = "Container" }
+
+-- "Learn: AH 1g 20s · pays back in 3" for a row.
+function P.LearnText(e)
+    local L = e.learn
+    if not L then return "" end
+    local parts = {}
+    local where = LEARN_WORD[L.how] or "?"
+    if L.copper then
+        parts[1] = "|cff8fd8ffLearn: " .. where .. " " .. P.Gold(L.copper) .. "|r"
+    else
+        parts[1] = "|cff8fd8ffLearn: " .. where .. (L.who and (" " .. L.who) or "") .. "|r"
+    end
+    if e.payback then
+        parts[#parts + 1] = e.payback <= 1 and "pays back in 1 craft" or ("pays back in " .. e.payback .. " crafts")
+    end
+    if e.needsSkill then parts[#parts + 1] = "|cffffb84dneeds " .. e.req .. "|r" end
+    return table.concat(parts, " · ")
+end
+
+-- The extra tooltip lines on how to learn it.
+function P.LearnTip(e)
+    local L = e.learn
+    if not L then return "" end
+    local T = {}
+    local where
+    if L.how == "ah" then where = "Buy " .. P.ItemName(L.itemID) .. " on the AH for " .. P.Gold(L.copper)
+    elseif L.how == "vendor" then
+        where = "Buy it from a vendor" .. (L.who and (" (" .. L.who .. ")") or "")
+            .. (L.copper and (" for " .. P.Gold(L.copper)) or "")
+            .. ". Some vendors only sell recipes once you have enough reputation with them"
+    elseif L.how == "trainer" then where = "Learn it from a trainer" .. (L.who and (" (" .. L.who .. ")") or "")
+    elseif L.how == "quest" then where = "A quest reward" .. (L.who and (" (from " .. L.who .. ")") or "")
+    elseif L.how == "drop" then
+        where = "Drops from " .. (L.who or "monsters") .. (L.more > 0 and (" and " .. L.more .. " more") or "")
+            .. (L.itemID and ", or look for " .. P.ItemName(L.itemID) .. " on the AH" or "")
+    else where = "From " .. (L.who or "a container") end
+    T[#T + 1] = "|cff8fd8ffYou don't know this recipe yet.|r " .. where .. "."
+    if e.needsSkill then T[#T + 1] = "|cffffb84dNeeds " .. e.req .. " skill.|r" end
+    if e.payback then
+        T[#T + 1] = string.format("Learning it pays for itself after %d craft%s at today's prices.", e.payback, e.payback == 1 and "" or "s")
+    end
+    T[#T + 1] = " "
+    return table.concat(T, "\n") .. "\n"
+end
+
+---------------------------------------------------------------------------
 -- Words
 ---------------------------------------------------------------------------
 function P.FormatSigned(copper)

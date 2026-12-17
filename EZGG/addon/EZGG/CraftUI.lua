@@ -722,6 +722,44 @@ local function buildProfit(prof, text)
     addSection("Money makers", groups.profit, row,
         needle ~= "" and "No profitable recipes match." or "Nothing you know makes a profit at the prices EZGG has seen.",
         500, key .. "win", false)
+
+    -- Recipes you don't know yet that would make money: where to learn them and the payback.
+    local learnable = {}
+    for _, e in ipairs(P.Learnable(prof)) do
+        local hay = (e.name or P.ItemName(e.itemID)):lower()
+        if needle == "" or hay:find(needle, 1, true) then learnable[#learnable + 1] = e end
+    end
+    local function learnRow(e)
+        local left = qualityName(e.itemID, e.name)
+        if e.yield > 1 then left = left .. string.format(" |cffc4c9d2x%s|r", (e.yield % 1 == 0) and tostring(e.yield) or string.format("%.1f", e.yield)) end
+        lines[#lines + 1] = {
+            kind = "profit", left = left, mid = P.LearnText(e) .. " |cff646c7a·|r " .. P.RowText(e),
+            right = P.FormatSigned(e.profit),
+            itemTip = e.itemID, tip = P.LearnTip(e) .. P.TipBody(e)
+                .. "\nCtrl-click: arrow to where you learn it (when EZGG knows the spot)",
+            click = function()
+                local L = e.learn
+                if IsShiftKeyDown() then
+                    local link = select(2, GetItemInfo(L.itemID or e.itemID))
+                    if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+                elseif IsControlKeyDown() and L.npcID then
+                    local zn, areaID, x, y = C.NpcLocation(L.npcID)
+                    if areaID and x and y then
+                        C.WaypointTo(e.name, L.who, areaID, x, y, zn)
+                    else
+                        FP:Print("EZGG doesn't know where " .. (L.who or "that source") .. " is yet.")
+                    end
+                elseif FP.MarketUI and FP.MarketUI.Show then
+                    -- The recipe item's prices when it's bought, else the crafted item's.
+                    FP.MarketUI.Show((L.how == "ah" and L.itemID) or e.itemID)
+                end
+            end,
+        }
+    end
+    addSection("Recipes you could learn", learnable, learnRow,
+        needle ~= "" and "No learnable money makers match." or
+        string.format("No recipe you don't know (up to %d skill above yours) makes a profit at the prices EZGG has seen.", P.LEARN_AHEAD),
+        30, key .. "learn", false)
     addSection("Break even or a loss", groups.loss, row, "None.", 500, key .. "loss", true)
     addSection("Missing prices", groups.unpriced, row,
         "Every recipe has prices.", 500, key .. "unpriced", true)

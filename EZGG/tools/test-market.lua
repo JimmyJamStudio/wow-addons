@@ -509,6 +509,74 @@ local _, sRemainAfter = M.ShoppingItems()
 fails(sRemainAfter == 3, "Buying 2 Black Lotus immediately checks it off as Bought (in mail) -> 3 items remaining!")
 fails(dock.shopBtn:GetText() == "Shop (3)", "Dock Shop pill immediately updates to Shop (3)")
 
+-- Per-stack (item) listings, the way Forever sells many Classic trade goods: no commodity
+-- results ever come, ITEM_SEARCH_RESULTS_UPDATED does. Quick Buy offers the cheapest stack
+-- per unit (never your own), buys it with PlaceBid on a second click, then the next one.
+do
+    local timers = {}
+    local realTimer = _G.C_Timer
+    _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+    local stacks = {
+        { auctionID = 501, quantity = 5, buyoutAmount = 50000 },                            -- 1g each
+        { auctionID = 502, quantity = 20, buyoutAmount = 160000, containsOwnerItem = true }, -- yours: skip
+        { auctionID = 503, quantity = 3, buyoutAmount = 27000 },                            -- 90s each: best
+        { auctionID = 504, quantity = 1, bidAmount = 100 },                                 -- bid only: skip
+    }
+    local loaded = false
+    C_AuctionHouse.GetNumItemSearchResults = function(key) return (loaded and key.itemID == 13464) and #stacks or 0 end
+    C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return stacks[i] end
+    local bids, refreshes = {}, 0
+    C_AuctionHouse.PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end
+    C_AuctionHouse.RefreshItemSearchResults = function() refreshes = refreshes + 1 end
+
+    local drawer = _G.EZGGShopDrawer
+    drawer.nextBtn._scripts.OnClick(drawer.nextBtn)
+    local qb = M.QuickBuyState()
+    fails(qb.id == 13464 and qb.stage == "searching", "Next Item moves on to Golden Sansam, got " .. tostring(qb.id))
+    local want = qb.wantQty
+    fails(want >= 4, "Golden Sansam still needs at least 4, got " .. tostring(want))
+
+    -- No results within 6 seconds: the button says so instead of "Searching AH..." forever.
+    timers[#timers]()
+    fails(qb.stage == "noquote" and drawer.buyBtn:GetText():find("No price", 1, true), "a search with no answer stops saying Searching")
+
+    loaded = true
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 13464, itemLevel = 0 })
+    fails(qb.kind == "item" and qb.stage == "ready" and qb.auctionID == 503 and qb.buyQty == 3 and qb.totalPrice == 27000,
+        "the cheapest stack per unit is offered (not yours, not bid-only), got " .. tostring(qb.auctionID))
+    fails(drawer.buyBtn:GetText():find("Buy stack of 3", 1, true), "button names the stack: " .. drawer.buyBtn:GetText())
+    drawer.buyBtn._scripts.OnClick(drawer.buyBtn)
+    fails(qb.stage == "confirm" and drawer.buyBtn:GetText():find("CONFIRM stack of 3", 1, true) and #bids == 0,
+        "click 1 asks to confirm, buys nothing yet")
+    drawer.buyBtn._scripts.OnClick(drawer.buyBtn)
+    fails(#bids == 0, "a double-click doesn't confirm")
+    nowGT = nowGT + 1
+    drawer.buyBtn._scripts.OnClick(drawer.buyBtn)
+    fails(#bids == 1 and bids[1][1] == 503 and bids[1][2] == 27000 and qb.stage == "pending", "click 2 buys out the stack")
+
+    -- Bought: counted, and the next stack is fetched while more are needed.
+    table.remove(stacks, 3)
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 503)
+    fails(qb.wantQty == want - 3 and qb.stage == "searching" and refreshes == 1, "after a stack, the next one is fetched")
+    fails(printed[#printed]:find("Bought 3x", 1, true), "the purchase is reported")
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 13464, itemLevel = 0 })
+    fails(qb.stage == "ready" and qb.auctionID == 501, "next cheapest stack offered")
+
+    -- The AH refuses (sold to someone else): look again rather than sit stuck.
+    drawer.buyBtn._scripts.OnClick(drawer.buyBtn)
+    nowGT = nowGT + 1
+    drawer.buyBtn._scripts.OnClick(drawer.buyBtn)
+    fails(#bids == 2 and qb.stage == "pending", "second stack bought")
+    fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+    fails(qb.stage == "searching" and refreshes == 2, "a refused buyout searches again")
+    -- Results for another item don't touch this one.
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 999 })
+    fails(qb.stage == "searching", "other items' results are ignored")
+
+    M.CancelQuickBuy()
+    _G.C_Timer = realTimer
+end
+
 -- Price history pruning: stale candles and items unseen for 45+ days are dropped; watched items stay.
 do
     local rdb, root = M.DB()

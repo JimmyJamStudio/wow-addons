@@ -4,6 +4,27 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.43] - 2026-12-17
+
+### Added
+
+- Crafting > Profit has a new "Recipes you could learn" section for each profession, Cooking and First Aid included. It lists recipes you don't know yet that would make a profit at current AH prices, using EZGG's built-in recipe database:
+  - Each row says where to learn the recipe: its pattern on the AH or from a vendor with the price, or the trainer, quest or drop.
+  - It shows how many crafts pay back the recipe's cost.
+  - Recipes up to 25 skill points above yours are included, marked with the skill they need.
+  - Left out: recipes only the other faction can get, other specializations' recipes, recipes that were never in the game, items whose price just spiked in one scan, and recipes that would take more than 20 crafts to pay for themselves.
+  - Ctrl-click a row for an arrow to where you learn it, when EZGG knows the spot.
+
+### Fixed
+
+- Shopping List Quick Buy got stuck on "Searching AH..." for items the AH sells in separate stacks, which is how Forever lists many Classic trade goods such as Heavy Scorpid Scale. EZGG only understood items sold at one price for any amount. Now:
+  - For stack-listed items, the button offers the cheapest stack per item, such as "Buy stack of 20 (1g 75s)". You never get offered your own stacks.
+  - Click once to see the exact price, and again to buy it.
+  - After each stack, EZGG counts it and offers the next one until you have enough.
+  - If someone buys that stack first, EZGG picks the next cheapest.
+  - If the AH sends no prices within 6 seconds, the button says so instead of searching forever.
+- Shopping List rows were wider than the list, which cut off the small "ok" (mark as bought) and "x" (remove) buttons on the right. They fit now and explain themselves on mouseover.
+
 ## [0.3.42] - 2026-12-16
 
 ### Added

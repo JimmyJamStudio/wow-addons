@@ -380,8 +380,16 @@ end
 local boughtSession = {}    -- [key] = manual "bought" marks for rows without an itemID (session only)
 local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
 local pendingPrefill = nil  -- { id = itemID, qty = quantity } for auto-filling AH qty box
-local quickBuy = {          -- live 2-click commodity buy helper inside the EZGG Shopping Drawer
-    stage      = "idle",    -- "idle" | "searching" | "ready" | "locking" | "confirm" | "pending"
+-- Live 2-click buy helper inside the EZGG Shopping Drawer. Two kinds of AH listing:
+--   commodity: one price for any amount (StartCommoditiesPurchase -> Confirm).
+--   item: separate stacks, each bought whole (PlaceBid with its buyout). Forever sells many
+--   Classic trade goods this way. EZGG offers the cheapest stack per unit, one at a time.
+local quickBuy = {
+    stage      = "idle",    -- "idle" | "searching" | "ready" | "locking" | "confirm" | "pending" | "noquote"
+    kind       = nil,       -- "commodity" | "item"
+    auctionID  = nil,       -- item: the stack on offer
+    itemKey    = nil,       -- item: the key its results came under
+    seq        = 0,         -- bumped per search, so an old timer can't touch a newer one
     id         = nil,
     name       = nil,
     wantQty    = 0,
@@ -402,9 +410,88 @@ function M.CancelQuickBuy()
     end
     quickBuy.stage = "idle"
     quickBuy.id, quickBuy.name = nil, nil
+    quickBuy.kind, quickBuy.auctionID, quickBuy.itemKey = nil, nil, nil
     quickBuy.wantQty, quickBuy.buyQty, quickBuy.avail = 0, 0, 0
     quickBuy.unitPrice, quickBuy.totalPrice = 0, 0
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+local function refreshShopUI()
+    if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+end
+
+-- Item (per-stack) listings: the stack with the cheapest price per unit that you can buy out
+-- (not your own, has a buyout). Returns auctionID, stack size, buyout, unit price, total listed.
+local function computeLiveItemQuote(itemKey)
+    if not (itemKey and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults
+        and C_AuctionHouse.GetItemSearchResultInfo) then return nil end
+    local okN, num = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
+    num = (okN and type(num) == "number") and num or 0
+    local best, bestUnit, listed
+    listed = 0
+    for i = 1, num do
+        local okI, r = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+        if okI and type(r) == "table" and r.auctionID and (r.quantity or 0) > 0 then
+            listed = listed + r.quantity
+            local buyout = r.buyoutAmount
+            if buyout and buyout > 0 and not r.containsOwnerItem and not r.containsAccountItem then
+                local unit = buyout / r.quantity
+                if not best or unit < bestUnit or (unit == bestUnit and r.quantity < best.quantity) then
+                    best, bestUnit = r, unit
+                end
+            end
+        end
+    end
+    if not best then return nil, 0, 0, 0, listed end
+    return best.auctionID, best.quantity, best.buyoutAmount, math.ceil(bestUnit), listed
+end
+
+-- Offer the cheapest stack from the item results we have (stage "ready"; buyQty 0 = none).
+local function quoteItem(itemKey)
+    local auctionID, qty, buyout, unit, listed = computeLiveItemQuote(itemKey)
+    quickBuy.kind = "item"
+    quickBuy.itemKey = itemKey
+    quickBuy.auctionID = auctionID
+    quickBuy.buyQty = auctionID and qty or 0
+    quickBuy.totalPrice = auctionID and buyout or 0
+    quickBuy.unitPrice = auctionID and unit or 0
+    quickBuy.avail = listed or 0
+    quickBuy.stage = "ready"
+end
+
+local function after(sec, fn)
+    if C_Timer and C_Timer.After then C_Timer.After(sec, fn) end
+end
+
+-- Ask the AH for fresh item results (after a stack is bought), then wait for them.
+local SEARCH_TIMEOUT = 6
+local function watchSearch()
+    quickBuy.seq = (quickBuy.seq or 0) + 1
+    local seq = quickBuy.seq
+    after(SEARCH_TIMEOUT, function()
+        if quickBuy.seq == seq and quickBuy.stage == "searching" then
+            quickBuy.stage = "noquote"
+            refreshShopUI()
+        end
+    end)
+end
+
+local function researchItem()
+    local key = quickBuy.itemKey
+    quickBuy.stage = "searching"
+    quickBuy.auctionID, quickBuy.buyQty, quickBuy.totalPrice = nil, 0, 0
+    if key and C_AuctionHouse then
+        if C_AuctionHouse.RefreshItemSearchResults then
+            pcall(C_AuctionHouse.RefreshItemSearchResults, key)
+        elseif C_AuctionHouse.SendSearchQuery then
+            local sorts = {}
+            if Enum and Enum.AuctionHouseSortOrder then
+                sorts[1] = { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false }
+            end
+            pcall(C_AuctionHouse.SendSearchQuery, key, sorts, true)
+        end
+    end
+    watchSearch()
 end
 
 local function computeLiveCommodityQuote(itemID, wantQty)
@@ -436,8 +523,47 @@ local function computeLiveCommodityQuote(itemID, wantQty)
     return taken, avail, avgUnit, total
 end
 
+local PENDING_TIMEOUT = 15
+
 function M.ExecuteQuickBuyClick()
     if not (M.IsAHOpen() and C_AuctionHouse) then return false end
+    if quickBuy.kind == "item" then
+        -- Per-stack listing: click 1 shows the exact stack and price, click 2 buys it out.
+        if quickBuy.stage == "ready" and quickBuy.auctionID and quickBuy.buyQty > 0 then
+            quickBuy.stage = "confirm"
+            quickBuy.confirmReadyAt = (GetTime and GetTime() or 0) + 0.6
+            refreshShopUI()
+            return true
+        elseif quickBuy.stage == "confirm" and quickBuy.auctionID and quickBuy.buyQty > 0 then
+            if not C_AuctionHouse.PlaceBid then return false end
+            if GetTime and quickBuy.confirmReadyAt and GetTime() < quickBuy.confirmReadyAt then return false end
+            local auctionID, buyout = quickBuy.auctionID, quickBuy.totalPrice
+            pendingPurchase = { id = quickBuy.id, qty = quickBuy.buyQty, name = quickBuy.name,
+                                total = buyout, auctionID = auctionID }
+            quickBuy.stage = "pending"
+            local ok, result = pcall(C_AuctionHouse.PlaceBid, auctionID, buyout)
+            if not ok or result == false then
+                pendingPurchase = nil
+                FP:Print("|cffffd240EZGG Shop:|r Couldn't buy that stack. Picking the next cheapest.")
+                researchItem()
+                refreshShopUI()
+                return false
+            end
+            local seq = quickBuy.seq
+            after(PENDING_TIMEOUT, function()
+                if quickBuy.seq == seq and quickBuy.stage == "pending" and pendingPurchase
+                    and pendingPurchase.auctionID == auctionID then
+                    pendingPurchase = nil
+                    FP:Print("|cffffd240EZGG Shop:|r No word back from the AH on that stack. Check your mailbox before buying more.")
+                    researchItem()
+                    refreshShopUI()
+                end
+            end)
+            refreshShopUI()
+            return true
+        end
+        return false
+    end
     if quickBuy.stage == "ready" and quickBuy.id and quickBuy.buyQty > 0 then
         if not C_AuctionHouse.StartCommoditiesPurchase then return false end
         quickBuy.stage = "locking"
@@ -1063,6 +1189,8 @@ function M.SearchOnAH(entry)
             quickBuy.name = entry.name or lookupItemMeta(entry.id)
             quickBuy.wantQty = qty
             quickBuy.buyQty, quickBuy.avail, quickBuy.unitPrice, quickBuy.totalPrice = 0, 0, 0, 0
+            quickBuy.kind, quickBuy.auctionID, quickBuy.itemKey = nil, nil, itemKey
+            watchSearch()
             pendingPrefill = { id = entry.id, qty = qty }
             pcall(ahf.SelectBrowseResult, ahf, { itemKey = itemKey })
             -- Try immediate prefill AND follow up after COMMODITY_SEARCH_RESULTS_UPDATED / 0.25s
@@ -1073,10 +1201,13 @@ function M.SearchOnAH(entry)
             local taken, avail, avgUnit, total = computeLiveCommodityQuote(entry.id, qty)
             if taken > 0 then
                 quickBuy.stage = "ready"
+                quickBuy.kind = "commodity"
                 quickBuy.buyQty = taken
                 quickBuy.avail = avail
                 quickBuy.unitPrice = avgUnit
                 quickBuy.totalPrice = total
+            elseif computeLiveItemQuote(itemKey) then
+                quoteItem(itemKey)   -- per-stack results already cached
             end
             if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
             return true
@@ -1190,7 +1321,7 @@ local function analyzeCore(itemID)
         prevPct = ((hist[n - 1].lo or curMin) - baseline) / baseline * 100
     end
     for i = 1, n - 1 do
-        local lo = hist[i].lo or 0
+        local lo = hist[i].lo or hist[i].med or 0
         if lo > priorHigh then priorHigh = lo end
     end
     -- An NPC vendor sells it (EZGG remembers vendor windows): AH prices above that mean nothing.
@@ -1239,7 +1370,7 @@ local function analyzeCore(itemID)
         if prevPct > -buyGate then
             advice = advice .. " New this scan: it may be just one cheap listing, so check how many are at this price."
         end
-    elseif pctVsAvg >= SPIKE_PCT and curMin >= 2 * priorHigh then
+    elseif pctVsAvg >= SPIKE_PCT and priorHigh > 0 and curMin >= 2 * priorHigh then
         signal = "SPIKE"
         advice = string.format("Jumped to %.1fx its usual %s in one scan. Usually the cheap ones were bought out and relisted high (a reset) — scan again another day before selling or farming for it.",
             curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true))
@@ -1958,8 +2089,10 @@ FP:On("PLAYER_LOGIN", ensurePurchaseHook)
 
 FP:On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
     applyCommodityQuantityPrefill(itemID)
-    if quickBuy.id and itemID == quickBuy.id and (quickBuy.stage == "searching" or quickBuy.stage == "ready") then
+    if quickBuy.id and itemID == quickBuy.id and (quickBuy.stage == "searching" or quickBuy.stage == "ready"
+        or quickBuy.stage == "noquote") and quickBuy.kind ~= "item" then
         local taken, avail, avgUnit, total = computeLiveCommodityQuote(itemID, quickBuy.wantQty)
+        quickBuy.kind = "commodity"
         quickBuy.buyQty = taken
         quickBuy.avail = avail
         quickBuy.unitPrice = avgUnit
@@ -2005,6 +2138,47 @@ FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
         quickBuy.stage = "idle"
         quickBuy.id, quickBuy.name = nil, nil
         if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
+    end
+end)
+
+-- Per-stack (item) listings: results for the item being bought -> offer its cheapest stack.
+FP:On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+    local itemID = type(itemKey) == "table" and itemKey.itemID
+    if not (quickBuy.id and itemID == quickBuy.id) then return end
+    if quickBuy.kind == "commodity" then return end
+    if quickBuy.stage == "searching" or quickBuy.stage == "ready" or quickBuy.stage == "noquote" then
+        quoteItem(itemKey)
+        refreshShopUI()
+    end
+end)
+
+-- A stack bought: count it, then offer the next one until you have enough.
+FP:On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID)
+    local pp = pendingPurchase
+    if not (pp and pp.auctionID and (auctionID == nil or auctionID == pp.auctionID)) then return end
+    pendingPurchase = nil
+    addToLedger(pp.id, pp.qty)
+    FP:Print(string.format("|cff33f29eBought %dx %s|r for %s (check your mailbox!).",
+        pp.qty, pp.name or "item", M.ExactGold(pp.total or 0)))
+    if quickBuy.kind == "item" and quickBuy.id == pp.id then
+        quickBuy.wantQty = (quickBuy.wantQty or 0) - pp.qty
+        if quickBuy.wantQty > 0 then
+            researchItem()
+        else
+            quickBuy.stage = "idle"
+            quickBuy.id, quickBuy.name, quickBuy.kind, quickBuy.auctionID = nil, nil, nil, nil
+        end
+    end
+    refreshShopUI()
+end)
+
+-- The AH refused (the stack sold to someone else, not enough gold...): offer the next stack.
+FP:On("AUCTION_HOUSE_SHOW_ERROR", function()
+    if quickBuy.kind == "item" and quickBuy.stage == "pending" and pendingPurchase and pendingPurchase.auctionID then
+        pendingPurchase = nil
+        FP:Print("|cffffd240EZGG Shop:|r The AH refused that stack (sold already, or not enough gold). Picking the next cheapest.")
+        researchItem()
+        refreshShopUI()
     end
 end)
 
