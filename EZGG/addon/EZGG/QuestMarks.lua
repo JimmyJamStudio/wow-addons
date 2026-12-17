@@ -1407,7 +1407,20 @@ local function maybeAlert(guid, npcID, name, hits, icon, early)
     playDing()
 end
 
--- Silent on-screen update when a tracked kill or drop objective advances (no sound spam).
+-- Every objective done? Ask the game first; fall back to the objective list.
+local function questDone(qid, objs)
+    local QL = C_QuestLog
+    if QL and QL.IsComplete then
+        local ok, done = pcall(QL.IsComplete, qid)
+        if ok and type(done) == "boolean" and not (issecretvalue and issecretvalue(done)) then return done end
+    end
+    for _, o in ipairs(objs) do
+        if not (o.finished or ((o.numRequired or 0) > 0 and (o.numFulfilled or 0) >= o.numRequired)) then return false end
+    end
+    return #objs > 0
+end
+
+-- Silent "Ready to turn in" banner once a kill or drop finishes a quest's last objective (no sound spam).
 local function checkProgress(silentSeed)
     local QL = C_QuestLog
     if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo and QL.GetQuestObjectives) then return end
@@ -1423,6 +1436,7 @@ local function checkProgress(silentSeed)
         if qid and qid > 0 then
             local okObjs, objs = pcall(QL.GetQuestObjectives, qid)
             if okObjs and type(objs) == "table" then
+                local stepped = false
                 for idx, o in ipairs(objs) do
                     if o.type == "monster" or o.type == "object" or (c.drops and o.type == "item") then
                         local key = qid .. ":" .. idx
@@ -1444,16 +1458,14 @@ local function checkProgress(silentSeed)
                                 end
                             end
                         end
-                        if canNotify and advanced and req > 0 then
-                            local text = safeString(o.text)
-                            local done = o.finished or cur >= req
-                            local msg = text or string.format("%s: %d/%d", info.title or "Quest", cur, req)
-                            if done then
-                                msg = "|cff33ff99" .. msg .. " (Done!)|r"
-                            end
-                            showScreenAlert(msg)
-                        end
+                        -- The game already prints each step ("Boar slain: 3/10") mid-screen,
+                        -- so a banner per step only repeats it. Note the quest, then speak
+                        -- once below when the last objective is done.
+                        if canNotify and advanced and req > 0 then stepped = true end
                     end
+                end
+                if stepped and questDone(qid, objs) then
+                    showScreenAlert("|cff33ff99Ready to turn in:|r " .. (safeString(info.title) or "Quest"))
                 end
             end
         end

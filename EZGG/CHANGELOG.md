@@ -4,6 +4,25 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.44] - 2026-12-17
+
+### Added
+
+- Quest details window: look up any quest from the tracker again. Open it by left-clicking a quest with no map target, Ctrl-clicking any quest, or choosing "Quest details" in its right-click menu. It shows:
+  - the objectives with progress, and where to go;
+  - the quest text;
+  - the rewards: money, XP, items and reward choices (hover for the item, Shift-click to link).
+  - Buttons for the arrow, linking in chat and sharing with your group.
+  - An **Open Quest Log** button that opens Blizzard's Quest Log safely, with the quest picked. It's a secure button, so the game clicks the Quest Log button itself, the same way a `/click` macro does. That way it can't break bag right-clicks the way the old shortcut did. Secure buttons can't change in combat, so in combat it steps aside and the window shows which key opens the Quest Log.
+
+### Changed
+
+- Quest progress no longer shows twice. The game already prints each step mid-screen ("Boar slain: 3/10"), so EZGG's banner no longer repeats it with a "?" icon. Instead, EZGG shows one quiet "Ready to turn in" banner when a quest's last objective is done.
+
+### Fixed
+
+- The Quick Potion Bar now counts items in your reagent bag. A Demonic Rune kept there used to show 0 and couldn't be used from the bar. The Shopping List also counts materials in the reagent bag as already owned.
+
 ## [0.3.43] - 2026-12-17
 
 ### Added

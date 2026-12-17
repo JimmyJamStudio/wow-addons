@@ -310,4 +310,17 @@ local function offer(id, key, n)
 end
 local bought = M.AutoBuy({offer(1,"food",10), offer(1,"food",20), offer(2,"drink",20)})
 fails(#bought == 2 and bought[1].qty == 20 and bought[2].qty == 5, "Shared targets and one wallet")
+-- Carried bags include the reagent bag even when the client leaves NUM_TOTAL_EQUIPPED_BAG_SLOTS unset.
+do
+    local realEnum, realTotal, realNum = _G.Enum, _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, _G.NUM_BAG_SLOTS
+    _G.Enum = { BagIndex = { ReagentBag = 5 } }
+    _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, _G.NUM_BAG_SLOTS = nil, 4
+    local ids = FP.Items.BagIDs()
+    assert(#ids == 6 and ids[1] == 0 and ids[5] == 4 and ids[6] == 5, "BagIDs adds the reagent bag (5) after bags 0-4")
+    _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+    ids = FP.Items.BagIDs()
+    assert(#ids == 6 and ids[6] == 5, "BagIDs doesn't list the reagent bag twice")
+    _G.Enum, _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, _G.NUM_BAG_SLOTS = realEnum, realTotal, realNum
+end
+
 print("OK: merchant tier warnings & auto-buy tests passed")

@@ -380,12 +380,13 @@ fire("VIGNETTE_MINIMAP_UPDATED")
 fails(#alerts == beforeVig + 1 and alerts[#alerts]:find("Hogger"), "vignette fires early alert")
 vignettes = {}
 
--- 10. Progress update on kill/drop: silent on-screen update (NO sound!), plus cleanup when done.
+-- 10. Progress on kill/drop: the game prints each step itself, so no banner per step;
+--     one silent "Ready to turn in" banner when the last objective is done.
 local alertsBeforeProg, soundsBeforeProg = #alerts, #sounds
 quests[3].objectives[1].numFulfilled = 4
 quests[3].objectives[1].text = "4/10 Kobold Vermin slain"
 fire("QUEST_LOG_UPDATE")
-fails(#alerts == alertsBeforeProg + 1 and alerts[#alerts]:find("4/10"), "silent banner update on kill progress")
+fails(#alerts == alertsBeforeProg, "no banner repeating the game's own kill progress text")
 fails(#sounds == soundsBeforeProg, "no sound played on kill progress update")
 
 local alertsBeforeDone, soundsBeforeDone = #alerts, #sounds
@@ -394,7 +395,9 @@ quests[2].objectives[1].text = "Hogger slain: 1/1"
 quests[2].objectives[1].finished = true
 quests[2].complete = true
 fire("QUEST_LOG_UPDATE")
-fails(#alerts == alertsBeforeDone + 1 and alerts[#alerts]:find("Done!"), "silent Done! update when objective finishes")
+fails(#alerts == alertsBeforeDone + 1 and alerts[#alerts]:find("Ready to turn in", 1, true)
+    and alerts[#alerts]:find("Hogger", 1, true) and not alerts[#alerts]:find("?", 1, true),
+    "one Ready to turn in banner when the last objective finishes")
 fails(#sounds == soundsBeforeDone, "no sound played on completion update")
 fails(units.nameplate1.raidIcon == 0, "Hogger icon cleared when quest completed")
 fails(units.nameplate5.raidIcon == 7, "active Kobold stays marked")
@@ -739,7 +742,7 @@ berryQuest.objectives[1].numFulfilled = 12
 berryQuest.objectives[1].text = "Hyjal Berries: 12/30"
 fire("LOOT_OPENED")
 fire("LOOT_CLOSED")
-fire("QUEST_LOG_UPDATE") -- emits the silent "Hyjal Berries: 12/30" progress toast
+fire("QUEST_LOG_UPDATE") -- quest not done yet, so no banner (the game prints 12/30 itself)
 local alertsRightAfterLoot = #alerts
 -- Fading bush re-triggers soft-interact 0.2s later: must NOT fire a duplicate "Pickup: Hyjal Berries" popup!
 nowTime = nowTime + 0.2

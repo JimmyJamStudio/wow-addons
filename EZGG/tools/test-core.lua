@@ -65,7 +65,7 @@ C_ChatInfo = {
     SendAddonMessage = function(prefix, msg, channel) sent[#sent + 1] = { prefix = prefix, msg = msg, channel = channel } end,
     RegisterAddonMessagePrefix = function(p) prefixes[p] = (prefixes[p] or 0) + 1 end,
 }
-C_AddOns = { GetAddOnMetadata = function(_, key) if key == "Version" then return "0.3.43" end end }
+C_AddOns = { GetAddOnMetadata = function(_, key) if key == "Version" then return "0.3.44" end end }
 function UnitClass() return "Mage", "MAGE" end
 function UnitPowerType() return 0 end
 local secrets = {}
@@ -111,8 +111,8 @@ fire("GROUP_ROSTER_UPDATE")
 advance(10)
 local verMsgs = {}
 for _, m in ipairs(sent) do if m.prefix == "EZGGVer" then verMsgs[#verMsgs + 1] = m end end
-fails(#verMsgs == 1 and verMsgs[1].msg == "V:0.3.43" and verMsgs[1].channel == "GUILD",
-    "Login + roster update send one 'V:0.3.43' guild ping, got " .. #verMsgs)
+fails(#verMsgs == 1 and verMsgs[1].msg == "V:0.3.44" and verMsgs[1].channel == "GUILD",
+    "Login + roster update send one 'V:0.3.44' guild ping, got " .. #verMsgs)
 
 -- In combat the ping waits instead of being dropped.
 sent = {}
@@ -123,7 +123,7 @@ advance(5)
 fails(#sent == 0, "No version ping is sent in combat")
 combat = false
 advance(11)
-fails(#sent == 1 and sent[1].msg == "V:0.3.43", "Version ping is sent after combat ends")
+fails(#sent == 1 and sent[1].msg == "V:0.3.44", "Version ping is sent after combat ends")
 
 local function notices()
     local n = 0
@@ -137,7 +137,7 @@ fails(notices() == 0 and FP.newestPeerVersion == nil, "Older peer version prints
 fire("CHAT_MSG_ADDON", "EZGGVer", "V:0.4.0", "GUILD", "Newer")
 fails(notices() == 1, "Newer peer version prints exactly one notice (one system), got " .. notices())
 fails(DEFAULT_CHAT_FRAME.lines[#DEFAULT_CHAT_FRAME.lines]:find("0.4.0", 1, true)
-    and DEFAULT_CHAT_FRAME.lines[#DEFAULT_CHAT_FRAME.lines]:find("0.3.43", 1, true),
+    and DEFAULT_CHAT_FRAME.lines[#DEFAULT_CHAT_FRAME.lines]:find("0.3.44", 1, true),
     "Notice names the new and the installed version")
 fire("CHAT_MSG_ADDON", "EZGGVer", "V:0.5.1", "GUILD", "Newest")
 fails(notices() == 1, "Second newer peer doesn't print again this session")

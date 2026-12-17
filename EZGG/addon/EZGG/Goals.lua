@@ -1564,7 +1564,7 @@ local function trackerRow(i)
                 elseif GetQuestLogIndexByID then
                     logIdx = GetQuestLogIndexByID(self.questID)
                 end
-                openQuestInLog(logIdx, self.questID)
+                openQuestInLog(logIdx, self.questID, self.questNav, self.questTitle)
                 return
             end
             if self.onClick then self.onClick() end
@@ -2016,6 +2016,8 @@ layoutTracker = function()
         r.hit.onRightClick = line.onRightClick
         r.hit.secCollapsed = line.secCollapsed
         r.hit.questID = line.questID
+        r.hit.questNav = line.questNav
+        r.hit.questTitle = line.tip
         r.hit.tip = line.tip
         r.hit.tipBody = line.tipBody
         r.hit.itemID = line.itemID
@@ -2656,8 +2658,13 @@ end
 -- whose WORLD_MAP_OPEN event is synchronous and runs Blizzard's map code inside our call) shows
 -- the map through the game's window manager under EZGG's taint. The next window that manager
 -- opens (bank, vendor, mailbox) then opens your bags tainted, and right-clicking any bag item
--- is blocked ("UseContainerItem") until /reload. So: select the quest, and say which key opens it.
-openQuestInLog = function(logIdx, qid)
+-- is blocked ("UseContainerItem") until /reload. So the quest opens in EZGG's own details window
+-- (QuestInfo.lua), whose Quest Log button is a secure click the game makes itself.
+openQuestInLog = function(logIdx, qid, nav, title)
+    if qid and FP.QuestInfo and FP.QuestInfo.Show then
+        FP.QuestInfo.Show(qid, { nav = nav, link = function() linkQuestInChat(qid, title) end })
+        return
+    end
     if qid and C_QuestLog and C_QuestLog.SetSelectedQuest then
         pcall(C_QuestLog.SetSelectedQuest, qid)
     elseif logIdx and SelectQuestLogEntry then
@@ -2731,8 +2738,8 @@ local function showQuestContextMenu(q, nav, anchor)
         }
     end
     entries[#entries + 1] = {
-        text = "Pick in Quest Log",
-        value = function() openQuestInLog(q.logIdx, q.id) end,
+        text = "Quest details",
+        value = function() openQuestInLog(q.logIdx, q.id, nav, q.title) end,
     }
     entries[#entries + 1] = {
         text = "Link in chat",
@@ -3128,9 +3135,9 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set TomTom arrow  ·  Ctrl-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
             else
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: pick it in your Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
             end
 
             local qRef, navRef = q, q.nav
@@ -3139,6 +3146,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 sub = #subParts > 0 and table.concat(subParts, "\n") or nil,
                 indent = 8,
                 questID = q.id,
+                questNav = navRef,
                 rail = q.isFailed and "failed" or (q.isComplete and "done" or (q.prereqOf and "prereq" or "active")),
                 useItem = q.useItem,
                 tip = q.title,
@@ -3147,11 +3155,11 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     if IsShiftKeyDown and IsShiftKeyDown() then
                         linkQuestInChat(qRef.id, qRef.title)
                     elseif IsControlKeyDown and IsControlKeyDown() then
-                        openQuestInLog(qRef.logIdx, qRef.id)
+                        openQuestInLog(qRef.logIdx, qRef.id, navRef, qRef.title)
                     elseif navRef and (navRef.areaID or navRef.uiMap) and navRef.x and navRef.y and FP.Trade and FP.Trade.Waypoint then
                         FP.Trade.Waypoint(qRef.title, navRef.label or navRef.kind or "", navRef.areaID, navRef.x, navRef.y, navRef.zoneName, navRef.uiMap)
                     else
-                        openQuestInLog(qRef.logIdx, qRef.id)
+                        openQuestInLog(qRef.logIdx, qRef.id, navRef, qRef.title)
                     end
                 end,
                 onRightClick = function(anchor) showQuestContextMenu(qRef, navRef, anchor) end,

@@ -2041,7 +2041,8 @@ local function bagConsumables()
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    -- Every carried bag, the reagent bag included: runes and other consumables can sit there.
+    for _, bag in ipairs(FP.Items.BagIDs()) do
         local n = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0
         for slot = 1, n do
             local info = C_Container.GetContainerItemInfo(bag, slot)

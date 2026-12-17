@@ -280,7 +280,11 @@ end
 ---------------------------------------------------------------------------
 function Items.BagIDs()
     local ids = {}
-    for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do ids[#ids + 1] = bag end
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    for bag = 0, last do ids[#ids + 1] = bag end
+    -- The reagent bag holds crafting materials and some consumables (Demonic Rune).
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if type(reagent) == "number" and reagent > last then ids[#ids + 1] = reagent end
     return ids
 end
 

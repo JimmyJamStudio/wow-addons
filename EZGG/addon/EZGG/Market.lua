@@ -325,7 +325,8 @@ local function inventoryCounts()
     local GetInfo = C_Container and C_Container.GetContainerItemInfo
     local GetID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
     if GetNumSlots then
-        for bag = 0, (NUM_BAG_SLOTS or 4) do
+        -- Every carried bag, the reagent bag included, so materials there count as owned.
+        for _, bag in ipairs((FP.Items and FP.Items.BagIDs) and FP.Items.BagIDs() or { 0, 1, 2, 3, 4 }) do
             local okN, slots = pcall(GetNumSlots, bag)
             for slot = 1, (okN and slots or 0) do
                 local id, stack

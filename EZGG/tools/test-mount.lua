@@ -399,6 +399,25 @@ FP.db.potionBar.slots[6] = nil
 UI.UpdatePotionBar()
 fails(not pb6:IsShown(), "Clearing Slot 6 collapses it cleanly")
 
+-- An item kept in the reagent bag (bag 5), like a Demonic Rune, still counts and can be used.
+do
+    local realC, realBagIDs = C_Container, FP.Items.BagIDs
+    local reagentBag = { { itemID = 12662, stackCount = 4, hyperlink = "|Hitem:12662:|h[Demonic Rune]|h" } }
+    C_Container = {
+        GetContainerNumSlots = function(b) return (b == 0 and #bagSlots) or (b == 5 and #reagentBag) or 0 end,
+        GetContainerItemInfo = function(b, s) return (b == 0 and bagSlots[s]) or (b == 5 and reagentBag[s]) or nil end,
+    }
+    FP.Items.BagIDs = function() return { 0, 5 } end
+    itemMeta[12662] = { name = "Demonic Rune", classID = 0, subClassID = 0, icon = 134417 }
+    FP.db.potionBar.slots[6] = { kind = "item", id = 12662 }
+    UI.UpdatePotionBar()
+    fails(pb6:IsShown() and pb6.count:GetText() == "4" and pb6:GetAttribute("item2") == "item:12662",
+        "A Demonic Rune in the reagent bag shows its count (4) on the bar, got " .. tostring(pb6.count:GetText()))
+    FP.db.potionBar.slots[6] = nil
+    C_Container, FP.Items.BagIDs, itemMeta[12662] = realC, realBagIDs, nil
+    UI.UpdatePotionBar()
+end
+
 -- A bar full at Max slots (8) keeps its + and grows when you fill the next slot.
 for s = 6, 8 do FP.db.potionBar.slots[s] = { kind = "item", id = 13445 } end
 UI.UpdatePotionBar()
