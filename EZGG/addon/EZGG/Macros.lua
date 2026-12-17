@@ -572,8 +572,25 @@ local function isMountedNow()
     return (IsMounted and IsMounted()) and true or false
 end
 
+-- Casting or channelling right now. A Hearthstone (or any cast) started on a mount dismounts
+-- you at the start of the cast: swapping gear then fights the cast and the teleport after it.
+local function castingWith(fn)
+    if not fn then return false end
+    local ok, name = pcall(fn, "player")
+    return ok and name ~= nil
+end
+local function castingNow()
+    if castingWith(UnitCastingInfo) or castingWith(UnitChannelInfo) then return true end
+    return false
+end
+
 local lastAutoMounted = isMountedNow()
 local pendingEquip, pendingRestore = false, false
+local CONFIRM_DELAY, CONFIRM_RETRIES = 1.5, 2
+local confirmTries = 0
+-- castWait: an automatic swap back is waiting for your cast to end.
+-- loading: between leaving the world and entering it again (the zone-in check swaps back).
+local castWait, loading = false, false
 -- Last "Normal gear not found in bags" set reported by an automatic retry: banked/mailed gear is
 -- retried quietly after every fight (db.wearing & savedNormal are kept so nothing is lost), but
 -- the same missing set is only announced once.
@@ -666,6 +683,12 @@ function Travel.RestoreNormal(quiet, auto)
         if not quiet then FP:Print("|cffffd240In combat|r — normal gear will auto-restore the moment combat ends!") end
         return false
     end
+    -- Automatic swaps wait for a cast (Hearthstone off a mount) or a loading screen to finish.
+    if auto and loading then return false end
+    if auto and castingNow() then
+        castWait = true
+        return false
+    end
     pendingRestore = false
     pendingEquip = false
     lastAutoMounted = isMountedNow()
@@ -693,7 +716,7 @@ function Travel.RestoreNormal(quiet, auto)
         return false
     end
 
-    local restored, alreadyNormal = 0, 0
+    local restored, alreadyNormal, unconfirmed = 0, 0, 0
     local missing, failed = {}, {}
     for invSlot, normalItem in pairs(targets) do
         local curLink = GetInventoryItemLink and GetInventoryItemLink("player", invSlot)
@@ -705,7 +728,15 @@ function Travel.RestoreNormal(quiet, auto)
             if bag and slot then
                 if equipBagSlotToInv(bag, slot, invSlot, normalItem) then
                     restored = restored + 1
-                    db.savedNormal[invSlot] = nil
+                    -- The game can quietly refuse a swap (loading screen, casting, item busy).
+                    -- Keep remembering the normal item until it's really on.
+                    local nowLink = GetInventoryItemLink and GetInventoryItemLink("player", invSlot)
+                    if isSameEntry(nowLink, normalItem) then
+                        db.savedNormal[invSlot] = nil
+                    else
+                        db.savedNormal[invSlot] = normalItem
+                        unconfirmed = unconfirmed + 1
+                    end
                 else
                     failed[#failed + 1] = normalItem.name or (SLOT_NAME[invSlot] or "item")
                 end
@@ -716,7 +747,12 @@ function Travel.RestoreNormal(quiet, auto)
     end
 
     -- Keep the remaining slots eligible for the next automatic retry.
-    db.wearing = #missing > 0 or #failed > 0
+    db.wearing = #missing > 0 or #failed > 0 or unconfirmed > 0
+    if unconfirmed > 0 then
+        FP:Schedule("travelconfirm", CONFIRM_DELAY, Travel.ConfirmRestore)
+    elseif #missing == 0 and #failed == 0 then
+        confirmTries = 0
+    end
     local missingKey
     if #missing > 0 then
         local sorted = {}
@@ -738,12 +774,49 @@ function Travel.RestoreNormal(quiet, auto)
             FP:Print("|cffffd240Normal gear not found in bags:|r " .. table.concat(missing, ", "))
         elseif #failed > 0 then
             FP:Print("|cffff6060Couldn't restore normal gear:|r " .. table.concat(failed, ", "))
-        elseif alreadyNormal > 0 then
+        elseif alreadyNormal > 0 and not auto then
+            -- Only when you clicked Restore yourself: the automatic checks (after a fight,
+            -- after a loading screen) find this all the time and needn't say so.
             FP:Print("|cff4de6c8Already wearing your normal combat gear.|r")
         end
     end
     if Macros.Update then Macros.Update() end
     return restored > 0
+end
+
+-- A little after swapping back: is the normal gear really on? Slots that are get forgotten;
+-- the rest are tried again (twice), then you're told which slots are still in Travel Gear.
+function Travel.ConfirmRestore()
+    local db = travelDB()
+    if (InCombatLockdown and InCombatLockdown()) or isMountedNow() then return end -- after the fight / at dismount
+    if loading then return end -- the zone-in check takes over
+    if castingNow() then castWait = true; return end -- tried again when the cast ends
+    local left = {}
+    for invSlot, item in pairs(db.savedNormal) do
+        local cur = GetInventoryItemLink and GetInventoryItemLink("player", invSlot)
+        if isSameEntry(cur, item) then
+            db.savedNormal[invSlot] = nil
+        else
+            left[#left + 1] = SLOT_NAME[invSlot] or "item"
+        end
+    end
+    if #left == 0 then
+        confirmTries = 0
+        db.wearing = false
+        if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
+        if Macros.Update then Macros.Update() end
+        return
+    end
+    db.wearing = true
+    confirmTries = confirmTries + 1
+    if confirmTries <= CONFIRM_RETRIES then
+        Travel.RestoreNormal(true, true)
+    else
+        confirmTries = 0
+        table.sort(left)
+        FP:Print("|cffffd240Still in Travel Gear:|r " .. table.concat(left, ", ")
+            .. ". The game didn't take the swap back; click Restore Normal Gear in /ezgg gear, or dismount again.")
+    end
 end
 
 function Travel.Toggle()
@@ -828,20 +901,42 @@ function Travel.SyncMounted()
         if Travel.BlockedHere() then pendingEquip = false; return end
         if not db.wearing then Travel.EquipTravel(true) end
     else
-        if db.wearing then Travel.RestoreNormal(true) end
+        if db.wearing then Travel.RestoreNormal(true, true) end
     end
+end
+
+-- The cast that dismounted you is over (or was cancelled): swap back now. A Hearthstone that
+-- went through leaves the world first, and the zone-in check swaps back on arrival instead.
+function Travel.CastEnded()
+    if not castWait then return end
+    FP:Schedule("travelcast", 0.5, function()
+        if not castWait or castingNow() then return end
+        castWait = false
+        local db = travelDB()
+        if db.wearing and db.autoSwap ~= false and not loading and not isMountedNow()
+            and not (InCombatLockdown and InCombatLockdown()) then
+            Travel.RestoreNormal(true, true)
+        end
+    end)
 end
 
 local function scheduleTravelSync()
     FP:Schedule("travelsync", 0.12, Travel.SyncMounted)
 end
+FP:On("PLAYER_LEAVING_WORLD", function() loading = true end)
 FP:On("PLAYER_ENTERING_WORLD", function()
+    loading = false
+    castWait = false
+    confirmTries = 0
     lastAutoMounted = isMountedNow()
-    -- Ported into a battleground still in Travel Gear (mounted when you clicked
-    -- Enter): put your normal gear back on.
+    -- Through a loading screen in Travel Gear and on foot now (summoned, ported by a queue,
+    -- zoned into a dungeon or battleground): the dismount happened during the load, so no
+    -- dismount event swaps you back. Put your normal gear on before the first pull.
     FP:Schedule("travelpvp", 1, function()
         local db = travelDB()
-        if db.wearing and db.autoSwap ~= false and not isMountedNow() and Travel.BlockedHere() then
+        if db.wearing and db.autoSwap ~= false and not isMountedNow()
+            and not (InCombatLockdown and InCombatLockdown()) then
+            lastAutoMounted = false
             Travel.RestoreNormal(false, true)
         end
     end)
@@ -850,6 +945,9 @@ for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_SHAPESHIFT_FORM" }
     FP:On(ev, scheduleTravelSync)
 end
 FP:On("UNIT_AURA", scheduleTravelSync, "player")
+for _, ev in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
+    FP:On(ev, Travel.CastEnded, "player")
+end
 FP:On("PLAYER_REGEN_ENABLED", function()
     local db = travelDB()
     if pendingRestore or (db.wearing and db.autoSwap ~= false and not isMountedNow()) then

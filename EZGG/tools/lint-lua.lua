@@ -57,7 +57,7 @@ local ALLOWED_GGET = setOf({
 
     -- C_* namespaces
     "C_AddOns", "C_Bank", "C_ChatInfo", "C_Container", "C_CurrencyInfo", "C_CVar",
-    "C_EquipmentSet", "C_GossipInfo", "C_Item", "C_Macro", "C_Map", "C_MerchantFrame",
+    "C_EquipmentSet", "C_GossipInfo", "C_Item", "C_Macro", "C_Map", "C_Minimap", "C_MerchantFrame",
     "C_MountJournal", "C_NamePlate", "C_PetInfo", "C_QuestLog", "C_Reputation",
     "C_Spell", "C_SpellBook", "C_StableInfo", "C_SuperTrack", "C_Timer", "C_TooltipInfo",
     "C_TradeSkillUI", "C_Traits", "C_UI", "C_VignetteInfo",
@@ -90,7 +90,7 @@ local ALLOWED_GGET = setOf({
     "EZGGMarketDB", "EZGGLedgerDB", "EZGGAccountDB",
     "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIcon", "GetItemQualityColor",
     "GetItemCooldown", "GetItemSpell", "IsEquippedItem",
-    "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemTexture", "GetInventorySlotInfo", "GetInventoryItemCooldown", "GetWeaponEnchantInfo", "UnitChannelInfo",
+    "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemTexture", "GetInventorySlotInfo", "GetInventoryItemCooldown", "GetWeaponEnchantInfo", "UnitChannelInfo", "UnitCastingInfo", "GetBindingText",
     "GetCoinTextureString", "GetMoney", "GetMerchantNumItems", "GetMerchantItemInfo",
     "GetMerchantItemLink", "GetMerchantItemID", "GetMerchantItemCostInfo", "GetMerchantItemCostItem",
     "GetMerchantItemMaxStack", "BuyMerchantItem", "GetNumBuybackItems", "GetBuybackItemInfo",
@@ -172,6 +172,17 @@ if #arg == 0 then
     os.exit(2)
 end
 
+-- Blizzard window openers. Called from addon code they show the window through the game's
+-- window manager under EZGG's taint; the next window it opens (bank, vendor, mail) opens your
+-- bags tainted and every bag right-click is blocked until /reload. C_Map.OpenWorldMap counts:
+-- its WORLD_MAP_OPEN event is synchronous, so Blizzard's map code runs inside our call.
+local WINDOW_OPENERS = {
+    "C_Map%.OpenWorldMap", "ShowUIPanel", "HideUIPanel", "ToggleWorldMap", "OpenWorldMap",
+    "ToggleQuestLog", "QuestLog_OpenToQuest", "QuestMapFrame_OpenToQuestDetails",
+    "CloseAllWindows", "ToggleFrame", "WorldMapFrame:Show", "WorldMapFrame:Hide",
+    "QuestLogFrame:Show", "QuestLogFrame:Hide",
+}
+
 local function inspectSource(path, issues)
     local fh = io.open(path, "r")
     if not fh then return end
@@ -179,6 +190,11 @@ local function inspectSource(path, issues)
     for line in fh:lines() do
         lineNum = lineNum + 1
         local code = line:gsub("%-%-.*$", "")
+        for _, pat in ipairs(WINDOW_OPENERS) do
+            if code:find("[^%w_.:]" .. pat .. "[%s,)(]") or code:find("^" .. pat .. "[%s,)(]") then
+                issues[#issues + 1] = string.format("%s:%d: opens a Blizzard window from addon code (%s): taints the window manager and later blocks bag clicks", path, lineNum, (pat:gsub("%%", "")))
+            end
+        end
         -- Lua 5.1 trap: `local ok, val = cond and pcall(...)` truncates pcall's return values to 1 (val is always nil!).
         if code:find("local%s+[%w_]+%s*,%s*[%w_]+%s*=.*and%s+pcall%s*%(") then
             issues[#issues + 1] = string.format("%s:%d: multi-return truncated by 'and pcall(...)' (second local will always be nil!)", path, lineNum)

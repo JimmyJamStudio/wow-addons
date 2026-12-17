@@ -67,7 +67,9 @@ EZGG's data collector records quest givers and turn-ins, NPC and object spots, d
 - [x] Vendor prices: gold, items per purchase, limited stock and token or currency costs (Undermine Reals, Honor).
 - [x] Quest data file: `tools/build-questdata.lua` turns the collected givers and turn-ins into `QuestData.lua`, read through `QuestDB.lua`. The tracker's "Turn in" line and arrow use it first, and QuestieDB only as a fallback. Forever-only quests now get a turn-in location.
 - [ ] Live check: complete a Forever-only quest (e.g. Open Season in Mount Hyjal). The tracker should say "Turn in here: <NPC>" and a click should set the arrow on the Mount Hyjal map.
-- [ ] Quest giver pins: "!" on the world map and minimap for quests you can pick up, and "?" for turn-ins, drawn from EZGG's data. Needs level and faction gating from more collected data.
+- [x] Quest giver pins: "!" on the world map and minimap for quests you can pick up, and "?" for turn-ins, drawn from EZGG's data. With Questie on, only quests Questie doesn't have.
+- [ ] Giver factions in the shipped data: the collector records each NPC's faction from 0.3.42; rebuild the quest data once givers have been seen again.
+- [ ] Class quests: the data can't tell a class quest from an open one yet, so class quests show for every class.
 - [ ] Objective locations from EZGG's data: which mobs and objects count for which quest objective, so objective spawns work without QuestieDB.
 - [ ] Rare spawns: record rare and rare-elite spots and sightings, then alert when one is up (RareScanner-style).
 - [ ] Item lookups: drop rates per mob (kills vs loot), vendor sources and prices on item tooltips.

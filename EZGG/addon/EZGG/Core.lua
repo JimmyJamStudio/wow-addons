@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.41"
+FP.version = "0.3.42"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -163,6 +163,9 @@ local DEFAULTS = {
     },
     -- Pop-ups when an herb, ore vein or skinnable corpse is next to you (gathering professions only).
     gather = { herbs = true, ore = true, skin = true, chat = false },
+    -- "!" and "?" quest pins on the world map and minimap from EZGG's own quest data.
+    -- mode "auto": with Questie on, only quests Questie doesn't have; "all": every quest.
+    questPins = { on = true, map = true, minimap = true, mode = "auto", low = false },
     craftView = "plan",   -- crafting planner: "plan" (skill-ups) or "known" (every known recipe)
     collector = { enabled = true }, -- passive account-wide Forever world data collector (EZGGCollectedDB)
     cats = {},
@@ -303,6 +306,7 @@ local HELP = {
     "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
+    "/ezgg pins - quest pins on the world map and minimap: ! to pick up, ? to turn in (/ezgg pins all also pins quests Questie has, /ezgg pins low shows grey quests)",
     "/ezgg marks - unfinished quest-kill enemies being marked with raid icons and alerts",
     "/ezgg dawn - Argent Dawn On/Off button: swaps your Commission in for your weakest trinket and back (/ezgg dawn toggle)",
     "/ezgg xpbar - the XP / rep bar above your action bars: hide when empty, always hide, or game default",
@@ -471,6 +475,8 @@ SlashCmdList.EZGG = function(msg)
         if FP.Dungeons then FP.Dungeons.Show("sets") end
     elseif cmd == "keep" or cmd == "dontsell" or cmd == "questitems" then
         FP.Keep.PrintList()
+    elseif cmd == "pins" or cmd == "questpins" or cmd == "qp" then
+        if FP.QuestPins then FP.QuestPins.Command(rest) end
     elseif cmd == "marks" or cmd == "mark" or cmd == "hunt" or cmd == "questmarks" then
         FP.QuestMarks.Command(rest)
     elseif cmd == "reals" or cmd == "undermine" or cmd == "pix" then

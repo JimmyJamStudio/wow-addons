@@ -405,6 +405,13 @@ local function recordUnit(unit, forcedExact, flag)
                 end
             end
         end
+        -- The NPC's own side (Horde / Alliance / Neutral), so quest pins can hide the other
+        -- faction's quest givers. It's a fact about the NPC, not about who saw it.
+        if UnitFactionGroup then
+            local ok, f = pcall(UnitFactionGroup, unit)
+            f = ok and safeString(f) or nil
+            rec.fg = (f == "Horde" or f == "Alliance") and f or "Neutral"
+        end
     end
 
     if flag then rec[flag] = true end

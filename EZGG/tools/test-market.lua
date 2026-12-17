@@ -166,6 +166,49 @@ do
     rdb.items[7777], rdb.items[7778] = nil, nil
 end
 
+-- 5d. Outliers and resets. A full scan only sees each item's cheapest listing, so the signals
+--     must not be fooled by one silly listing, a bought-out-and-relisted floor or vendor items.
+do
+    local function seed(id, name, lows, today, vol)
+        for i, lo in ipairs(lows) do
+            M.RecordItemSnapshot(id, name, 134400, 1, { lo }, vol or 10, 1, nowT - (#lows - i + 1) * DAY)
+        end
+        M.RecordItemSnapshot(id, name, 134400, 1, { today }, vol or 10, 1, nowT)
+        return M.Analyze(id)
+    end
+    -- One 55g day among 5s days doesn't make today's normal 5s a "-99%" drop (median baseline).
+    local a = seed(9101, "Cat Figurine", { 500, 500, 550000, 500, 500 }, 500)
+    fails(a.signal ~= "BUY" and a.pctVsAvg == 0, "one spiky day doesn't poison the baseline, got " .. a.signal .. " " .. a.pctVsAvg)
+    -- 50s for days, then 42g in one scan: a reset, flagged SPIKE, not SELL.
+    a = seed(9102, "Crimson Lotus", { 5000, 5000, 5000, 5000, 5000 }, 420000)
+    fails(a.signal == "SPIKE" and a.advice:find("reset", 1, true), "a one-scan jump to 84x is a SPIKE, got " .. a.signal)
+    -- Already up the day before and up a bit more today: a real rise, SELL.
+    a = seed(9103, "Slow Climber", { 10000, 10000, 10000, 10000, 25000 }, 30000)
+    fails(a.signal == "SELL", "a rise seen on two scans is SELL, got " .. a.signal)
+    -- A vendor sells it for 25c: AH prices above that are noise.
+    EZGGMarketDB.vendor = EZGGMarketDB.vendor or {}
+    EZGGMarketDB.vendor[9104] = 25
+    a = seed(9104, "Gustberry Juice", { 6600, 6600, 6600, 6600, 6600 }, 19000)
+    fails(a.signal == "VENDOR" and a.advice:find("vendor", 1, true), "vendor items say so, got " .. a.signal)
+    -- A floor that swings +-40% every day: -30% today is normal for it, not a deal.
+    a = seed(9105, "Jumpy Boots", { 10000, 14000, 6000, 14000, 6000 }, 7000)
+    fails(a.signal ~= "BUY" and a.swing == 40, "moves within the usual swing aren't BUY, got " .. a.signal .. " swing " .. tostring(a.swing))
+    -- A drop seen in this scan only is still a BUY (it's buyable now) with a caution.
+    a = seed(9106, "Sudden Dip", { 10000, 10000, 10000, 10000, 10000 }, 3000)
+    fails(a.signal == "BUY" and a.advice:find("one cheap listing", 1, true), "a new drop is BUY with a caution, got " .. a.signal)
+
+    local r = M.Radar()
+    local pos = {}
+    for i, x in ipairs(r.rises) do pos[x.id] = i end
+    for _, x in ipairs(r.drops) do pos[x.id] = -1 end
+    fails(pos[9101] == nil and pos[9104] == nil and pos[9105] == nil, "no fake movers from spiky days, vendor items or normal swings")
+    fails(pos[9106] == -1, "the new drop is in Price Drops")
+    fails(pos[9102] and pos[9103] and pos[13468] and pos[9102] > pos[9103] and pos[9102] > pos[13468],
+        "a SPIKE lists below the real rises")
+    for _, id in ipairs({ 9101, 9102, 9103, 9104, 9105, 9106 }) do M.DB().items[id] = nil end
+    EZGGMarketDB.vendor[9104] = nil
+end
+
 -- 6. Full UI + Stock Chart build & render smoke test against REAL Theme.lua!
 local function makeObj(kind, name)
     local o = { _shown = true, _w = 200, _h = 20, _text = "", _scripts = {} }

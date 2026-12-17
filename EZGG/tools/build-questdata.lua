@@ -3,7 +3,8 @@
 --
 -- Ships quest givers and turn-ins exactly where they were seen on Forever, with NPC, object and
 -- map names. Nothing about who collected it: no character, realm, class or race data, and no
--- class/race/faction gating (that only says who happened to see a quest, not who can take it).
+-- class/race/faction gating from the collector (that only says who happened to see a quest, not
+-- who can take it). A giver's side comes from the NPC itself (UnitFactionGroup on the NPC).
 local svPath, outPath = arg[1], arg[2] or "addon/EZGG/QuestData.lua"
 assert(svPath, "usage: luajit tools/build-questdata.lua <SavedVariables\\EZGG.lua> [out]")
 
@@ -26,8 +27,8 @@ local function sortedKeys(t)
     return k
 end
 
-local quests, npcs, objects, maps = {}, {}, {}, {}
-local function place(p)
+local quests, npcs, objects, maps, sides = {}, {}, {}, {}, {}
+local function place(p, isStart)
     if type(p) ~= "table" or not (p.id and p.map and p.x and p.y) then return nil end
     if p.x <= 0 or p.y <= 0 or p.x > 100 or p.y > 100 then return nil end
     local kind = (p.kind == "obj" or p.kind == "object") and "o" or "n"
@@ -39,6 +40,8 @@ local function place(p)
     else
         local rec = db.npcs and (db.npcs[id] or db.npcs[tostring(id)])
         if rec and rec.n then npcs[id] = rec.n end
+        -- A giver's own side (UnitFactionGroup on the NPC), so pins hide the other faction's givers
+        if isStart and rec and (rec.fg == "Horde" or rec.fg == "Alliance") then sides[id] = rec.fg:sub(1, 1) end
     end
     local m = db.maps and (db.maps[map] or db.maps[tostring(map)])
     if m and m.name then maps[map] = m.name end
@@ -49,7 +52,7 @@ local count, forever = 0, 0
 for qidKey, q in pairs(db.quests) do
     local qid = tonumber(qidKey)
     if qid and type(q) == "table" and type(q.t) == "string" and q.t ~= "" then
-        local s, e = place(q.s), place(q.e)
+        local s, e = place(q.s, true), place(q.e)
         if s or e then
             quests[qid] = { title = q.t, lvl = tonumber(q.lvl), seen = tonumber(q.minLvlSeen), s = s, e = e }
             count = count + 1
@@ -80,6 +83,10 @@ for _, k in ipairs(sortedKeys(maps)) do add(string.format("        [%d] = %q,", 
 add("    },")
 add("    npcs = {")
 for _, k in ipairs(sortedKeys(npcs)) do add(string.format("        [%d] = %q,", k, npcs[k])) end
+add("    },")
+add("    -- givers that belong to one side, from the NPC itself: [npcID] = \"H\" or \"A\"; the rest are neutral or not seen yet")
+add("    sides = {")
+for _, k in ipairs(sortedKeys(sides)) do add(string.format("        [%d] = %q,", k, sides[k])) end
 add("    },")
 add("    objects = {")
 for _, k in ipairs(sortedKeys(objects)) do add(string.format("        [%d] = %q,", k, objects[k])) end

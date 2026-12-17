@@ -55,6 +55,19 @@ function QD.TurnIn(qid)
     return q and place(q[5] or nil) or nil
 end
 
+-- "Horde" / "Alliance" for a quest giver NPC that belongs to one side, nil if neutral or unknown
+function QD.Side(npcID)
+    local D = data()
+    local s = D and D.sides and npcID and D.sides[npcID]
+    return (s == "H" and "Horde") or (s == "A" and "Alliance") or nil
+end
+
+-- Every quest id in the data (unordered)
+function QD.Each()
+    local D = data()
+    return pairs(D and D.quests or {})
+end
+
 function QD.Count()
     local D = data()
     local n = 0

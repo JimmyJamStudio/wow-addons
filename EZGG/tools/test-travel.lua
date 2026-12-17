@@ -301,4 +301,91 @@ mounted = false; Travel.SyncMounted()
 fails(equipped[10] == LINK[20002], "dismounting puts Devilsaur Gauntlets back on")
 FP.Fishing = nil
 
+-- 8. The game quietly refuses the swap back (loading screen, casting): EZGG keeps remembering
+-- your normal gear, tries again, then says which slots are still in Travel Gear.
+FP.db.travel.savedNormal, FP.db.travel.normalSlots, FP.db.travel.wearing = {}, {}, false
+mounted = true; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001] and FP.db.travel.wearing, "mounted in Travel Gear again")
+local realEquip, realPickupInv = EquipCursorItem, PickupInventoryItem
+local function refuse() cursor = nil end   -- the call works, the item never moves
+EquipCursorItem, PickupInventoryItem = refuse, refuse
+printed = {}
+mounted = false; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001], "swap back refused by the game")
+fails(FP.db.travel.wearing == true and FP.db.travel.savedNormal[10] and FP.db.travel.savedNormal[10].id == 20002,
+    "a refused swap isn't counted as done: normal gloves still remembered")
+fails(printed[#printed] and printed[#printed]:find("Still in Travel Gear", 1, true) and printed[#printed]:find("Hands", 1, true),
+    "after the retries you're told which slot is still in Travel Gear")
+EquipCursorItem, PickupInventoryItem = realEquip, realPickupInv
+fire("PLAYER_REGEN_ENABLED")
+fails(equipped[10] == LINK[20002] and FP.db.travel.wearing == false and next(FP.db.travel.savedNormal) == nil,
+    "the next try (after a fight) puts the normal gear back on")
+
+-- 9. Dismounted during a loading screen (summon, queue port, zoning into a dungeon): no
+-- dismount event comes, so the zone-in check swaps you back before the first pull.
+mounted = true; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001], "mounted in Travel Gear before the port")
+mounted = false
+fire("PLAYER_ENTERING_WORLD")
+fails(equipped[10] == LINK[20002] and FP.db.travel.wearing == false, "on foot after a loading screen: normal gear back on")
+mounted = true; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001], "mounting after the port still swaps to Travel Gear")
+mounted = false; Travel.SyncMounted()
+
+-- 10. Hearthstone off a mount: the cast dismounts you at its start. The swap back waits for
+-- the cast to end instead of fighting it (and the teleport after it).
+local casting = nil
+UnitCastingInfo = function() return casting end
+local function saidStill()
+    for _, m in ipairs(printed) do if m:find("Still in Travel Gear", 1, true) then return true end end
+    return false
+end
+-- 10a. The hearth is cancelled: gear swaps back when the cast stops.
+mounted = true; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001], "mounted in Travel Gear before the hearth")
+printed = {}
+casting = "Hearthstone"
+mounted = false; Travel.SyncMounted()
+fails(equipped[10] == LINK[20001] and FP.db.travel.wearing, "no swap while the Hearthstone is casting")
+Travel.ConfirmRestore()
+fails(not saidStill(), "no 'Still in Travel Gear' warning while casting")
+casting = nil
+fire("UNIT_SPELLCAST_INTERRUPTED")
+fails(equipped[10] == LINK[20002] and FP.db.travel.wearing == false, "cast cancelled: normal gear back on")
+-- 10b. The hearth goes through: the world is left, the gear swaps back on arrival.
+mounted = true; Travel.SyncMounted()
+casting = "Hearthstone"
+mounted = false; Travel.SyncMounted()
+fire("PLAYER_LEAVING_WORLD")
+casting = nil
+fire("UNIT_SPELLCAST_STOP")
+fails(equipped[10] == LINK[20001] and FP.db.travel.wearing, "no swap during the teleport's loading screen")
+fire("PLAYER_ENTERING_WORLD")
+fails(equipped[10] == LINK[20002] and FP.db.travel.wearing == false and not saidStill(),
+    "arrived from the hearth: normal gear back on, no false warning")
+-- 10c. A manual click while casting still swaps straight away.
+mounted = true; Travel.SyncMounted()
+mounted = false
+casting = "Hearthstone"
+Travel.Toggle()
+fails(equipped[10] == LINK[20002], "Restore Normal Gear by hand works mid-cast")
+casting = nil
+UnitCastingInfo = nil
+
+-- 11. The automatic checks find your normal gear already on all the time: no chat line for it.
+-- Clicking Restore yourself still says so.
+fails(equipped[10] == LINK[20002], "normal gloves on before the quiet check")
+FP.db.travel.wearing = true
+FP.db.travel.savedNormal[10] = { id = 20002, link = LINK[20002], name = "Devilsaur Gauntlets" }
+printed = {}
+fire("PLAYER_REGEN_ENABLED")
+fails(#printed == 0 and FP.db.travel.wearing == false, "after a fight, already in normal gear: nothing printed")
+FP.db.travel.wearing = true
+FP.db.travel.savedNormal[10] = { id = 20002, link = LINK[20002], name = "Devilsaur Gauntlets" }
+fire("PLAYER_ENTERING_WORLD")
+fails(#printed == 0, "after a loading screen, already in normal gear: nothing printed")
+FP.db.travel.savedNormal[10] = { id = 20002, link = LINK[20002], name = "Devilsaur Gauntlets" }
+Travel.RestoreNormal(false)
+fails(printed[#printed] and printed[#printed]:find("Already wearing your normal", 1, true), "a click on Restore still answers")
+
 print("OK travel & spellranks")

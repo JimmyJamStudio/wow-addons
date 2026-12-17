@@ -4029,7 +4029,7 @@ local function buildOptions()
 
     options.secHUD = makeSectionHeader(body, "HUD, TRACKER & STYLE")
     local hudRow = CreateFrame("Frame", nil, body)
-    hudRow:SetSize(616, 144)
+    hudRow:SetSize(616, 188)
     local function trDB()
         db.tracker = db.tracker or {}
         return db.tracker
@@ -4218,6 +4218,20 @@ local function buildOptions()
     hudRow.alsoZoneCB:SetPoint("TOPLEFT", 2, -120)
     addTip(hudRow.alsoZoneCB, "Dungeon quests in zone list too",
         "On: quests from dungeons and attunements you track show in their dungeon / attunement section AND under their zone, tagged like [Scholomance], so every quest is easy to find. Off: only in their section, for a shorter tracker.")
+    local function pinDB() return FP.QuestPins and FP.QuestPins.Config() or {} end
+    local function pinsChanged() if FP.QuestPins then FP.QuestPins.Rebuild() end end
+    hudRow.pinsCB = T.Checkbox(hudRow, "Quest pins on the world map & minimap: ! to pick up, ? to turn in",
+        function() return pinDB().on ~= false end,
+        function(v) pinDB().on = v; pinsChanged() end, { small = true })
+    hudRow.pinsCB:SetPoint("TOPLEFT", 2, -142)
+    addTip(hudRow.pinsCB, "Quest pins (/ezgg pins)",
+        "Yellow ! where you can pick up a quest and ? where you can hand one in, from EZGG's own WoW: Forever quest data. Hover a pin for the quests, click it to set the arrow. Works without Questie.")
+    hudRow.pinsAllCB = T.Checkbox(hudRow, "Also pin quests Questie already shows",
+        function() return pinDB().mode == "all" end,
+        function(v) pinDB().mode = v and "all" or "auto"; pinsChanged() end, { small = true })
+    hudRow.pinsAllCB:SetPoint("TOPLEFT", 2, -164)
+    addTip(hudRow.pinsAllCB, "Pins for every quest",
+        "Off (default): with Questie on, EZGG only pins quests Questie doesn't have (WoW: Forever quests), so pins don't double up. On: EZGG pins every quest it knows. Without Questie, EZGG always pins every quest.")
     options.hudRow = hudRow
 
     options.secMount = makeSectionHeader(body, "MOUNT / DISMOUNT BUTTON")
@@ -4694,7 +4708,9 @@ local function updateOptions()
         if options.hudRow.syncCB then options.hudRow.syncCB.refresh() end
         options.hudRow.hideExtCB.refresh()
         if options.hudRow.alsoZoneCB then options.hudRow.alsoZoneCB.refresh() end
-        y = y - 152
+        if options.hudRow.pinsCB then options.hudRow.pinsCB.refresh() end
+        if options.hudRow.pinsAllCB then options.hudRow.pinsAllCB.refresh() end
+        y = y - 196
 
     elseif optionsTab == "restock" then
         for _, h in ipairs(options.colHeaders or {}) do h:Show() end
@@ -4992,6 +5008,9 @@ local function registerBlizzOptions()
         { "Hide Blizzard & Questie trackers",
           function() return trDB().hideBlizzTracker and true or false end,
           function(v) trDB().hideBlizzTracker = v; if FP.Goals and FP.Goals.ApplyExternalTrackerHide then FP.Goals.ApplyExternalTrackerHide() end end },
+        { "Quest pins on map & minimap",
+          function() return not (FP.db.questPins and FP.db.questPins.on == false) end,
+          function(v) FP.db.questPins = FP.db.questPins or {}; FP.db.questPins.on = v; if FP.QuestPins then FP.QuestPins.Rebuild() end end },
         { "Show Restock Counter",
           function() return FP.db.counter and FP.db.counter.shown end,
           function(v) FP.db.counter.shown = v; FP:Refresh() end },

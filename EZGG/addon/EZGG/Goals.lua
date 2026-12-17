@@ -2639,48 +2639,33 @@ local function questTagSuffix(qid, suggestedGroup)
     return ""
 end
 
+-- The key that opens the Quest Log, as the game shows it ("L"), or nil when nothing is bound.
+local function questLogKey()
+    if not GetBindingKey then return nil end
+    local ok, key = pcall(GetBindingKey, "TOGGLEQUESTLOG")
+    if not (ok and key) then return nil end
+    if GetBindingText then
+        local okT, txt = pcall(GetBindingText, key)
+        if okT and txt and txt ~= "" then return txt end
+    end
+    return key
+end
+
+-- EZGG never opens the world map or the Quest Log itself. Every way of doing it from addon code
+-- (ShowUIPanel, ToggleQuestLog, QuestMapFrame_OpenToQuestDetails, and C_Map.OpenWorldMap too,
+-- whose WORLD_MAP_OPEN event is synchronous and runs Blizzard's map code inside our call) shows
+-- the map through the game's window manager under EZGG's taint. The next window that manager
+-- opens (bank, vendor, mailbox) then opens your bags tainted, and right-clicking any bag item
+-- is blocked ("UseContainerItem") until /reload. So: select the quest, and say which key opens it.
 openQuestInLog = function(logIdx, qid)
-    -- WoW: Forever 1.60.1 (Midnight 12.0): QuestMapFrame_OpenToQuestDetails mutates WorldMapFrame
-    -- from addon code and triggers "Interface action failed because of an AddOn" taint.
-    -- Instead, select the quest and let the native C++ client open the map/quest log via C_Map.OpenWorldMap!
-    if C_Map and C_Map.OpenWorldMap then
-        if InCombatLockdown and InCombatLockdown() then
-            FP:Print("Can't open Quest Log while in combat. Press L to open it manually.")
-            return
-        end
-        if qid and C_QuestLog and C_QuestLog.SetSelectedQuest then
-            pcall(C_QuestLog.SetSelectedQuest, qid)
-        end
-        local uiMapId
-        if qid and GetQuestUiMapID then
-            local ok, m = pcall(GetQuestUiMapID, qid)
-            if ok and m and m ~= 0 then uiMapId = m end
-        end
-        if not uiMapId and qid and C_QuestLog and C_QuestLog.GetNextWaypoint then
-            local ok, m = pcall(C_QuestLog.GetNextWaypoint, qid)
-            if ok and m and m ~= 0 then uiMapId = m end
-        end
-        if not uiMapId and C_Map.GetBestMapForUnit then
-            local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
-            if ok and m and m ~= 0 then uiMapId = m end
-        end
-        -- Always go through C_Map.OpenWorldMap, even with no map: the Lua fallbacks below
-        -- (ShowUIPanel, ToggleQuestLog) run as addon code and taint the game's window manager.
-        pcall(C_Map.OpenWorldMap, uiMapId)
-        return
+    if qid and C_QuestLog and C_QuestLog.SetSelectedQuest then
+        pcall(C_QuestLog.SetSelectedQuest, qid)
+    elseif logIdx and SelectQuestLogEntry then
+        pcall(SelectQuestLogEntry, logIdx)
     end
-    if QuestLog_OpenToQuest and logIdx then
-        pcall(QuestLog_OpenToQuest, logIdx)
-        return
-    end
-    if QuestLogFrame then
-        if ShowUIPanel then pcall(ShowUIPanel, QuestLogFrame) else QuestLogFrame:Show() end
-        if SelectQuestLogEntry and logIdx then pcall(SelectQuestLogEntry, logIdx) end
-        if QuestLog_Update then pcall(QuestLog_Update) end
-        if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
-    elseif ToggleQuestLog then
-        pcall(ToggleQuestLog)
-    end
+    local key = questLogKey()
+    FP:Print(key and ("Press |cffffd240" .. key .. "|r to open your Quest Log (the quest is picked for you).")
+        or "Open your Quest Log from the menu bar (the quest is picked for you).")
 end
 
 StaticPopupDialogs["EZGG_ABANDON_QUEST"] = {
@@ -2746,7 +2731,7 @@ local function showQuestContextMenu(q, nav, anchor)
         }
     end
     entries[#entries + 1] = {
-        text = "Open in Quest Log",
+        text = "Pick in Quest Log",
         value = function() openQuestInLog(q.logIdx, q.id) end,
     }
     entries[#entries + 1] = {
@@ -3036,9 +3021,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
             local pct = maxXP > 0 and string.format(" (%.0f%% of lvl)", (g.xpTotal / maxXP) * 100) or ""
             tipLines[#tipLines + 1] = (isHoliday and "Quest XP: |cffb48eff" or "Zone quest XP: |cffb48eff") .. formatNum(g.xpTotal) .. " XP" .. pct .. "|r"
         end
-        tipLines[#tipLines + 1] = "|cff8a909eLeft-click: expand/collapse  ·  Right-click: open Quest Log.|r"
+        tipLines[#tipLines + 1] = "|cff8a909eLeft-click: expand/collapse.|r"
 
-        local grpRef = g
         -- Surface the primary hub town (Booty Bay, Gadgetzan, Everlook, Light's Hope, etc.)
         -- on the zone header — capped at 1 hub and <=32 chars combined so headers stay a crisp single line.
         local primaryHub = nil
@@ -3067,9 +3051,6 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
             progMax = total,
             tip = g.name .. " quests",
             tipBody = table.concat(tipLines, "\n"),
-            onClick = function()
-                openQuestInLog(grpRef.quests[1] and grpRef.quests[1].logIdx, grpRef.quests[1] and grpRef.quests[1].id)
-            end,
         }
 
         for _, q in ipairs(g.quests) do
@@ -3149,7 +3130,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
                 tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set TomTom arrow  ·  Shift-click: link  ·  Right-click: menu.|r"
             else
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: open Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: pick it in your Quest Log  ·  Shift-click: link  ·  Right-click: menu.|r"
             end
 
             local qRef, navRef = q, q.nav

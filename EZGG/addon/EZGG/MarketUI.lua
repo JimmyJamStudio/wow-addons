@@ -877,6 +877,10 @@ function UI.Update()
 
         if a.stale then
             r.badge:SetText("|cff646c7aOld price|r")
+        elseif a.signal == "SPIKE" then
+            r.badge:SetText(string.format("|cffff9f43+%d%% SPIKE?|r", a.pctVsAvg))
+        elseif a.signal == "VENDOR" then
+            r.badge:SetText("|cff8a909eVENDOR|r")
         elseif a.days >= 2 and a.pctVsAvg <= -15 then
             r.badge:SetText(string.format("|cff33f29e%d%% DROP|r", a.pctVsAvg))
         elseif a.days >= 2 and a.pctVsAvg >= 15 then
@@ -1060,6 +1064,10 @@ function UI.Update()
         win.hdr.signalBadge:SetText(string.format("|cff33f29ePRICE DROP (%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "SELL" then
         win.hdr.signalBadge:SetText(string.format("|cffffd240PRICE RISE (+%d%% vs avg)|r", sel.pctVsAvg))
+    elseif sel.signal == "SPIKE" then
+        win.hdr.signalBadge:SetText(string.format("|cffff9f43ONE-SCAN SPIKE (+%d%%)|r", sel.pctVsAvg))
+    elseif sel.signal == "VENDOR" then
+        win.hdr.signalBadge:SetText("|cff8a909eVENDOR ITEM|r")
     elseif sel.signal == "LOW_SUPPLY" then
         win.hdr.signalBadge:SetText("|cff6bb0ffLOW SUPPLY|r")
     elseif sel.signal == "NEW" then

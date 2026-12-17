@@ -4,6 +4,27 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.42] - 2026-12-16
+
+### Added
+
+- Quest pins: a yellow "!" on the world map and minimap where you can pick up a quest, and a "?" where you can hand in a finished one, from EZGG's own Forever quest data. Hover a pin to see the giver and the quests there; click it to set the arrow. Quests you've done, quests too high for you and grey quests are left off (`/ezgg pins low` shows grey ones). With Questie on, EZGG only pins quests Questie doesn't have, such as Forever-only quests, so pins don't double up; `/ezgg pins all` pins every quest anyway. Turn the pins off in Options (HUD) or with `/ezgg pins off`.
+- Data collector: NPCs now record their own faction (Horde, Alliance or neutral), so a later quest data update can keep the other faction's quest givers off your map.
+
+### Fixed
+
+- Travel Gear: you could stay in your riding gear after a loading screen. If you got dismounted during the load (a summon, a dungeon or battleground port, zoning in), nothing swapped your normal gear back until your first fight ended. EZGG now swaps back as soon as you load in on foot.
+- Travel Gear: when the game quietly refused the swap back (for example mid-load or while casting), EZGG still counted it as done and forgot your normal gear, so the riding gear stayed on. It now checks the gear really changed, tries again twice, and then tells you which slots are still in Travel Gear.
+- Travel Gear: hearthing straight off a mount. The Hearthstone cast dismounts you as it starts, and EZGG swapped your gear back in the middle of the cast and the teleport after it. Automatic swaps back now wait for a cast to end: a cancelled hearth swaps back at once, and one that goes through swaps back when you arrive. Clicking Restore Normal Gear still swaps straight away.
+- Travel Gear no longer prints "Already wearing your normal combat gear" after fights and loading screens. The automatic check still runs quietly. The line only shows when you click Restore Normal Gear yourself.
+- Bag right-click could stop working for the rest of the session ("EZGG tried to call the protected function UseContainerItem"; a new character's free bank tab could fail the same way). Opening the quest log from EZGG's tracker (right-click a zone header, Ctrl-click a quest, a quest without coordinates, or "Open in Quest Log") opened Blizzard's map from EZGG's code, even through the game's own map function. That left EZGG's taint on the game's window manager, so the next bank, vendor or mailbox opened your bags tainted and the game blocked every bag right-click until you reloaded. EZGG no longer opens Blizzard windows itself: those clicks now pick the quest in your quest log and tell you which key opens it. A new build check stops any Blizzard window opener from coming back into EZGG's code.
+- Market price drops and rises are much less noisy. A scan only sees each item's cheapest listing, so one odd listing used to swing everything. On a real 7,658-item scan history, about 1 in 5 items were flagged as a deal and 4 in 10 were listed as dropping. Now:
+  - The "recent average" is the middle price of the past days, not the mean. One silly day (a 55g grey among 5s days) no longer makes the normal price look like a "-99%" drop for two weeks.
+  - A Buy or Sell signal, and a spot on the Movers list, needs a move bigger than that item's usual day-to-day swing. Items whose cheapest listing jumps around every day stop filling the list.
+  - A price that doubles in one scan, to at least twice anything seen before, shows as **SPIKE?** instead of a Sell. That's usually the cheap ones being bought out and relisted high (a reset). The advice says to scan again another day before selling or farming for it, and spikes list below the real rises.
+  - Items a vendor sells for less than the AH (from the vendor prices EZGG remembers) show as **VENDOR** and stay out of the Movers list.
+  - A drop seen in only one scan is still a Buy, since you can buy it now. It notes that it may be just one cheap listing.
+
 ## [0.3.41] - 2026-12-16
 
 ### Added

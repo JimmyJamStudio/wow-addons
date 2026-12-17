@@ -11,6 +11,15 @@ local MAX_HISTORY_DAYS = 45
 local DAY_SEC = 86400
 local PROCESS_BATCH_SIZE = 450 -- chunk size per frame so 25k auctions never freeze the client
 local STALE_DAYS = 7           -- prices last seen longer ago than this never raise Buy/Sell signals
+-- Signals. A full scan only sees each item's cheapest listing, and on a thin AH that floor
+-- jumps around every day as single listings sell. So a move must beat both a fixed threshold
+-- and twice the item's own usual day-to-day swing, and the baseline is the MEDIAN of past
+-- days so one silly listing (a 200g grey, a 1c dump) can't drag it for two weeks.
+local BUY_PCT, SELL_PCT = 22, 20 -- minimum % below / above the baseline for Buy / Sell
+local MOVER_PCT = 10             -- minimum % move for the Movers list
+local SPIKE_PCT = 100            -- doubled vs the baseline AND at least twice any earlier day's
+                                 -- low is a SPIKE: usually the cheap ones were bought out and
+                                 -- relisted high (a reset), not a real rise
 local MAIL_KEEP_SEC = 30 * DAY_SEC -- AH mail is deleted after 30 days: forget undelivered purchases then
 local MAIL_GRACE_SEC = 120     -- a purchase this new may not have reached the inbox yet
 
@@ -1104,6 +1113,10 @@ end
 ---------------------------------------------------------------------------
 -- Market Analytics Engine: Trends, Averages, Signals & Recommendations
 ---------------------------------------------------------------------------
+-- Scratch lists reused by every analysis (a full scan re-analyzes thousands of items at once).
+local baseVals, devs = {}, {}
+local function clearList(t) for i = #t, 1, -1 do t[i] = nil end end
+
 -- Everything but the bag count, cached per item (see analyzeCache).
 local function analyzeCore(itemID)
     local rec = M.GetRecord(itemID)
@@ -1124,9 +1137,10 @@ local function analyzeCore(itemID)
     local sumVol, cntVol = 0, 0
     local allLow, allHigh = curMin, curMin
 
-    -- Baseline average prefers prior days when >= 2 days of history exist so today's
-    -- own price dip/spike doesn't dilute the comparison!
-    local baseSum, baseCnt = 0, 0
+    -- Baseline: the median of the prior days' lows (last 14 days) when >= 2 days of history
+    -- exist, so today's own dip/spike doesn't dilute the comparison and one odd day can't
+    -- skew it either.
+    clearList(baseVals)
     -- Ages count from today, not from the item's last candle, so old data never looks current.
     local latestDay = today
     local lastDay = (n > 0 and hist[n].d) or currentDay(rec.last)
@@ -1147,14 +1161,41 @@ local function analyzeCore(itemID)
         end
         sumVol = sumVol + (c.v or 0); cntVol = cntVol + 1
         if n >= 2 and i < n and ageDays <= 14 then
-            baseSum = baseSum + p; baseCnt = baseCnt + 1
+            baseVals[#baseVals + 1] = p
         end
     end
 
     local avg7  = (cnt7 > 0) and math.floor(sum7 / cnt7 + 0.5) or curMin
     local avg30 = (cnt30 > 0) and math.floor(sum30 / cnt30 + 0.5) or curMin
     local avgVol = (cntVol > 0) and math.floor(sumVol / cntVol + 0.5) or volNow
-    local baseline = (baseCnt > 0) and (baseSum / baseCnt) or avg30
+    local baseCnt = #baseVals
+    table.sort(baseVals)
+    local baseline = (baseCnt > 0) and medianOf(baseVals) or avg30
+
+    -- How far this item's floor normally wanders from its baseline, in % (median of past
+    -- days; needs 3+ of them). Signals and the Movers list must beat this.
+    local swing = 0
+    if baseCnt >= 3 and baseline > 0 then
+        clearList(devs)
+        for i = 1, baseCnt do devs[i] = math.abs(baseVals[i] / baseline - 1) * 100 end
+        table.sort(devs)
+        swing = medianOf(devs)
+    end
+    local buyGate  = math.max(BUY_PCT, 2 * swing)
+    local sellGate = math.max(SELL_PCT, 2 * swing)
+    -- Where the day before today stood (a drop seen in one scan only gets a caution), and the
+    -- highest low of any earlier day (a price never seen within half of it is a spike).
+    local prevPct, priorHigh = 0, 0
+    if n >= 2 and baseline > 0 then
+        prevPct = ((hist[n - 1].lo or curMin) - baseline) / baseline * 100
+    end
+    for i = 1, n - 1 do
+        local lo = hist[i].lo or 0
+        if lo > priorHigh then priorHigh = lo end
+    end
+    -- An NPC vendor sells it (EZGG remembers vendor windows): AH prices above that mean nothing.
+    local vendorP = EZGGMarketDB and EZGGMarketDB.vendor and EZGGMarketDB.vendor[itemID]
+    if vendorP and vendorP <= 0 then vendorP = nil end
 
     local pctVsAvg = 0
     if baseline and baseline > 0 and n >= 2 then
@@ -1187,11 +1228,22 @@ local function analyzeCore(itemID)
     elseif n < 2 then
         signal = "NEW"
         advice = "Baseline recorded! Scan the AH again on another day/session to unlock price trends and Buy/Sell alerts."
-    elseif pctVsAvg <= -22 and avgVol >= 2 then
+    elseif vendorP and curMin >= vendorP then
+        signal = "VENDOR"
+        advice = string.format("A vendor sells this for %s — cheaper than the AH (%s). AH price swings don't matter for it.",
+            M.FormatGold(math.floor(vendorP + 0.5), true), M.FormatGold(curMin, true))
+    elseif pctVsAvg <= -buyGate and avgVol >= 2 then
         signal = "BUY"
         advice = string.format("%d%% below its recent average (%s) with %d listed — notable price drop.",
             math.abs(pctVsAvg), M.FormatGold(math.floor(baseline + 0.5), true), volNow)
-    elseif pctVsAvg >= 20 then
+        if prevPct > -buyGate then
+            advice = advice .. " New this scan: it may be just one cheap listing, so check how many are at this price."
+        end
+    elseif pctVsAvg >= SPIKE_PCT and curMin >= 2 * priorHigh then
+        signal = "SPIKE"
+        advice = string.format("Jumped to %.1fx its usual %s in one scan. Usually the cheap ones were bought out and relisted high (a reset) — scan again another day before selling or farming for it.",
+            curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true))
+    elseif pctVsAvg >= sellGate and avgVol >= 2 then
         signal = "SELL"
         advice = string.format("%d%% above its recent average (%s) — surging price (good candidate to farm or sell!).",
             pctVsAvg, M.FormatGold(math.floor(baseline + 0.5), true))
@@ -1253,6 +1305,9 @@ local function analyzeCore(itemID)
         avgVol    = avgVol,
         cnt       = rec.cnt or 0,
         baselineDays = baseCnt > 0 and 14 or 30,
+        swing     = math.floor(swing + 0.5), -- usual day-to-day move, %
+        moveGate  = math.max(MOVER_PCT, swing), -- the Movers list needs a move at least this big
+        vendor    = vendorP,
         pctVsAvg  = pctVsAvg,
         trend     = trend,
         signal    = signal,
@@ -1313,10 +1368,12 @@ function M.Radar(query)
                 if a.watched or a.craftMat then
                     watchlist[#watchlist + 1] = a
                 end
-                if a.days >= 2 and a.curMin >= 500 and not a.stale then -- skip trivial <5s gray spam & old data
-                    if a.pctVsAvg <= -3 then
+                -- Movers: skip trivial <5s gray spam, old data, vendor items and moves within
+                -- the item's normal day-to-day swing.
+                if a.days >= 2 and a.curMin >= 500 and not a.stale and a.signal ~= "VENDOR" then
+                    if a.pctVsAvg <= -a.moveGate then
                         drops[#drops + 1] = a
-                    elseif a.pctVsAvg >= 3 then
+                    elseif a.pctVsAvg >= a.moveGate then
                         rises[#rises + 1] = a
                     end
                 end
@@ -1336,6 +1393,8 @@ function M.Radar(query)
         return u.curMin > v.curMin
     end)
     table.sort(rises, function(u, v)
+        -- One-scan spikes (likely resets) go below the real rises.
+        if (u.signal == "SPIKE") ~= (v.signal == "SPIKE") then return v.signal == "SPIKE" end
         if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg > v.pctVsAvg end
         if u.volNow ~= v.volNow then return u.volNow > v.volNow end
         return u.curMin > v.curMin
@@ -1762,6 +1821,10 @@ local function addMarketTooltip(tt, itemID)
         tag = string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg)
     elseif a.signal == "SELL" then
         tag = string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg)
+    elseif a.signal == "SPIKE" then
+        tag = string.format("|cffff9f43+%d%% spike?|r", a.pctVsAvg)
+    elseif a.signal == "VENDOR" then
+        tag = "|cff9aa4b4Vendor " .. M.FormatGold(math.floor(a.vendor + 0.5), true) .. "|r"
     elseif a.stale then
         tag = "|cff7c8594Old price|r"
     elseif a.days >= 2 then
