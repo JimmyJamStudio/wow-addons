@@ -303,6 +303,8 @@ local HELP = {
     "/ezgg favor - Merchant's Favor recipes: price, skill, Honored; your standing",
     "/ezgg raid - raid readiness, enchants and supplies (/ezgg prep)",
     "/ezgg talents - record your class's talent tree for the raid log analyzer",
+    "/ezgg rep - reputation gained in the last hour, with rep per kill (recorded automatically)",
+    "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
@@ -356,6 +358,10 @@ SlashCmdList.EZGG = function(msg)
         if on then FP:Print("Argent Dawn is on. Click the Dawn button (or /ezgg dawn toggle) to swap your trinket back.")
         elseif bag then FP:Print("Argent Dawn is off. Click the Dawn button (or /ezgg dawn toggle) to put it on.")
         else FP:Print("No Argent Dawn Commission in your bags. The Dawn button shows up once you carry one.") end
+    elseif cmd == "session" or cmd == "gph" or cmd == "goldhour" then
+        if FP.Session then FP.Session.Command(rest) end
+    elseif cmd == "rep" or cmd == "reputation" then
+        if FP.Rep then FP.Rep.Command(rest) end
     elseif cmd == "xpbar" or cmd == "repbar" or cmd == "xp" then
         local m = FP.XPBar.CycleMode()
         FP:Print(FP.XPBar.MODE_LABEL[m] .. ". (/ezgg xpbar again to change)")
@@ -640,6 +646,8 @@ SlashCmdList.EZGG = function(msg)
         local t = FP.Merchant.InTown()
         FP:Print(string.format("Resting: %s.  Town check: %s (map %s).", tostring(IsResting()),
             t == nil and "can't tell yet" or (t and "town" or "not a town, e.g. a campfire"), tostring(FP.Merchant.PlayerMap())))
+    elseif cmd == "debug" and rest == "party" then
+        if FP.PartyWatch then FP.PartyWatch.Toggle() end
     elseif cmd == "debug" and rest == "quiver" then
         local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
         for bag = 1, (NUM_BAG_SLOTS or 4) do

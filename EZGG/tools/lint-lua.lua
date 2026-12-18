@@ -60,13 +60,13 @@ local ALLOWED_GGET = setOf({
     "C_EquipmentSet", "C_GossipInfo", "C_Item", "C_Macro", "C_Map", "C_Minimap", "C_MerchantFrame",
     "C_MountJournal", "C_NamePlate", "C_PetInfo", "C_QuestLog", "C_Reputation",
     "C_Spell", "C_SpellBook", "C_StableInfo", "C_SuperTrack", "C_Timer", "C_TooltipInfo",
-    "C_TradeSkillUI", "C_Traits", "C_UI", "C_VignetteInfo",
+    "C_TradeSkillUI", "C_Traits", "C_ClassTalents", "C_UI", "C_VignetteInfo",
     "TooltipDataProcessor", "EventRegistry", "UiMapPoint", "CreateVector2D", "GetPlayerFacing",
     "ContainerFrameCombinedBags", "ContainerFrame_Update", "NUM_CONTAINER_FRAMES",
-    "LE_PARTY_CATEGORY_INSTANCE", "INVSLOT_RANGED", "issecretvalue",
+    "LE_PARTY_CATEGORY_INSTANCE", "INVSLOT_RANGED", "issecretvalue", "ERR_NOT_IN_GROUP",
 
     -- WoW API functions
-    "hooksecurefunc", "geterrorhandler", "seterrorhandler", "securecall",
+    "hooksecurefunc", "geterrorhandler", "seterrorhandler", "securecall", "debugstack", "SendChatMessage",
     "InCombatLockdown", "IsLoggedIn", "GetTime", "GetBuildInfo", "GetLocale",
     "GetCursorPosition", "GetScreenWidth", "GetScreenHeight", "GetAddOnMetadata",
     "GetAddOnInfo", "IsAddOnLoaded",
@@ -114,7 +114,7 @@ local ALLOWED_GGET = setOf({
     "GetRaidTargetIndex", "SetRaidTarget", "CanBeRaidTarget", "GetUnitSpeed",
     "GetNumMacros", "GetMacroIndexByName", "GetMacroInfo", "CreateMacro", "EditMacro",
     "DeleteMacro", "PickupMacro", "MAX_ACCOUNT_MACROS", "MAX_CHARACTER_MACROS",
-    "GetNumFactions", "GetFactionInfo", "GetFactionInfoByID", "DoEmote",
+    "GetNumFactions", "GetFactionInfo", "GetFactionInfoByID", "ExpandFactionHeader", "CollapseFactionHeader", "ReputationFrame", "DoEmote",
 
     -- Addon SavedVariables & optional companion globals
     "EZGG", "EZGGCharDB", "EZGGCollectedDB", "EZGG_OnAddonCompartmentClick",

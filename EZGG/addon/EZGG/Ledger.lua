@@ -95,6 +95,7 @@ function L.Record(cat, amount, sale, t)
         end
     end
     if L.OnChange then pcall(L.OnChange) end
+    if FP.Session and FP.Session.OnLedger then pcall(FP.Session.OnLedger, cat, amount) end
 end
 
 function L.Prune(t)

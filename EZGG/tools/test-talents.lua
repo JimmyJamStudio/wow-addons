@@ -108,8 +108,76 @@ TL.Record(false)
 aim = EZGGAccountDB.talents.classes.HUNTER.tabs[2].talents[1]
 fails(aim.talentID == 105007 and aim.name == "Careful Aim" and aim.spellID == 129601, "reads the later-client layout")
 
--- No talent API at all: nothing recorded, no error.
-GetNumTalentTabs = nil
-fails(TL.Record(true) == false and printed[#printed]:find("No talents", 1, true), "no talent API: says so")
+-- A client without the count functions, or one that answers 0, is read by probing the trees,
+-- the way Raid readiness reads them.
+local realTabInfo = GetTalentTabInfo
+GetNumTalentTabs = function() return 0 end
+GetNumTalents = nil
+EZGGAccountDB.talents = nil
+fails(TL.Record(false) == true, "no tree count: probes the trees instead")
+local h = EZGGAccountDB.talents.classes.HUNTER
+fails(#h.tabs == 2 and #h.tabs[1].talents == 2 and #h.tabs[2].talents == 1, "probing finds 2 trees and 3 talents")
+
+-- Login before the talents have loaded: tried again until they're there.
+local loaded = false
+GetTalentTabInfo = function(tab) if loaded then return realTabInfo(tab) end return nil end
+local reads = 0
+local realRecord = TL.Record
+TL.Record = function(loud)
+    reads = reads + 1
+    if reads == 2 then loaded = true end
+    return realRecord(loud)
+end
+EZGGAccountDB.talents = nil
+fire("PLAYER_LOGIN")
+fails(EZGGAccountDB.talents and EZGGAccountDB.talents.classes.HUNTER, "recorded on a retry after login")
+fails(reads == 2, "stopped retrying once recorded, got " .. reads .. " reads")
+TL.Record = realRecord
+
+-- Forever: no talent tabs at all. Class talents are one trait tree with the three classic
+-- trees side by side (x around 1000-2800, 5000-6800, 9000-10900); node IDs are the talent IDs.
+GetNumTalentTabs, GetTalentTabInfo, GetNumTalents, GetTalentInfo = nil, nil, nil, nil
+local NODES = {
+    [104960] = { x = 1620, y = 2130, rank = 5, max = 5, spell = 19552 }, -- Deadly Aspects (BM)
+    [104961] = { x = 1620, y = 5730, rank = 0, max = 1, spell = 19574 }, -- Bestial Wrath (BM)
+    [105007] = { x = 5620, y = 1530, rank = 5, max = 5, spell = 19407 }, -- MM
+    [105008] = { x = 6220, y = 1530, rank = 30, max = 30, spell = 19408 }, -- MM (lumped for the test)
+    [105050] = { x = 9680, y = 1530, rank = 6, max = 6, spell = 19498 }, -- SV
+}
+local SPELLS = { [19552] = "Deadly Aspects", [19574] = "Bestial Wrath", [19407] = "Improved Concussive Shot",
+                 [19408] = "Lethal Shots", [19498] = "Deflection" }
+C_ClassTalents = { GetActiveConfigID = function() return 77 end }
+C_Traits = {
+    GetConfigIDBySystemID = function(sys) return sys == 45 and 88 or nil end,
+    GetConfigInfo = function(id) return id == 77 and { treeIDs = { 1091 } } or nil end,
+    GetTreeNodes = function() local out = {} for id in pairs(NODES) do out[#out + 1] = id end return out end,
+    GetNodeInfo = function(_, id) local n = NODES[id]
+        return { posX = n.x, posY = n.y, currentRank = n.rank, maxRanks = n.max, entryIDs = { id * 10 } } end,
+    GetEntryInfo = function(_, entryID) return { definitionID = entryID + 1 } end,
+    GetDefinitionInfo = function(defID) return { spellID = NODES[(defID - 1) / 10].spell } end,
+}
+C_Spell = { GetSpellName = function(id) return SPELLS[id] end,
+            GetSpellDescription = function(id) return "Does things (" .. id .. ")." end }
+EZGGAccountDB.talents = nil
+printed = {}
+fails(TL.Record(true) == true, "records from the trait tree")
+local tr = EZGGAccountDB.talents.classes.HUNTER.tabs
+fails(#tr == 3, "split into 3 trees by position, got " .. #tr)
+fails(tr[1].points == 5 and tr[2].points == 35 and tr[3].points == 6, "points per tree 5/35/6")
+fails(tr[1].talents[1].talentID == 104960 and tr[1].talents[1].name == "Deadly Aspects"
+    and tr[1].talents[1].rank == 5 and tr[1].talents[1].maxRank == 5, "node ID, name and rank kept")
+fails(tr[1].talents[1].lines and tr[1].talents[1].lines[1]:find("19552", 1, true), "spell description kept")
+fails(printed[#printed]:find("Recorded 5 hunter talents in 3 trees", 1, true), "loud: " .. tostring(printed[#printed]))
+local pts = TL.PointsByTree()
+fails(pts and pts[2] == 35, "points by tree for Raid readiness")
+-- The Legacy Tree (profession perks) is never read as class talents.
+C_ClassTalents.GetActiveConfigID = function() return 88 end
+fails(TL.ReadTraits() == nil, "Legacy Tree ignored")
+C_ClassTalents, C_Traits, C_Spell = nil, nil, nil
+
+-- No talent API at all: nothing recorded, no error, and /ezgg talents says why.
+GetNumTalentTabs, GetTalentTabInfo = nil, nil
+fails(TL.Record(true) == false and printed[#printed]:find("no talent functions", 1, true),
+    "no talent API: says so, got " .. tostring(printed[#printed]))
 
 print("OK talents")

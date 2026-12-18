@@ -1,4 +1,4 @@
---Ooo awesome! and the Arrow looks good! Maybe the Text could bem ore of the actual target instead of the quest namew EZGG: HUD counter, popup menu, and options window
+-- EZGG: HUD counter, popup menu, and options window
 local _, FP = ...
 local UI = {}
 FP.UI = UI
@@ -629,6 +629,16 @@ local function counterTooltip(self)
         GameTooltip:AddDoubleLine("Tarnished Undermine Reals", tostring(realsQty), 1, 0.85, 0.35, 1, 0.92, 0.55)
         GameTooltip:AddLine("  Spend at Pix Xizzix — Booty Bay (28.4, 75.8)", 0.82, 0.86, 0.92)
     end
+    local S = FP.Session
+    local res = S and FP.db.counter.showSession ~= false and S.Current() and S.Summary()
+    if res then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("This session", 0.2, 0.95, 0.62)
+        for _, l in ipairs(S.Lines(res)) do
+            GameTooltip:AddDoubleLine(l[1], l[2], 0.9, 0.92, 0.95, 1, 1, 1)
+        end
+        GameTooltip:AddLine("Items count at their AH price after the cut (vendor price if higher). Selling them later isn't counted again. /ezgg session stop ends it.", 0.82, 0.86, 0.92, true)
+    end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Shows what you carry / restock target. Yellow = below \"keep at least\".", 0.82, 0.86, 0.92, true)
     for _, note in ipairs(FP.Restock.LevelNotes()) do
@@ -682,6 +692,36 @@ local COUNTER_LAYOUTS = {
     { key = "grid3",    label = "3-column grid" },
 }
 
+-- Labels on the status bar: inside a dungeon or raid it can drop the words and keep the
+-- icons and counts, so it takes less of the screen. The tooltip still names everything.
+local COUNTER_LABELS = {
+    { key = "instance", label = "Icons in dungeons & raids" },
+    { key = "always",   label = "Always shown" },
+    { key = "never",    label = "Icons only" },
+}
+
+local function inDungeonOrRaid()
+    if not IsInInstance then return false end
+    local ok, inside, itype = pcall(IsInInstance)
+    if not ok or (issecretvalue and (issecretvalue(inside) or issecretvalue(itype))) then return false end
+    return inside and (itype == "party" or itype == "raid" or itype == "scenario") or false
+end
+
+local function counterIconsOnly()
+    local m = (FP.db.counter and FP.db.counter.labels) or "instance"
+    if m == "never" then return true end
+    if m == "always" then return false end
+    return inDungeonOrRaid()
+end
+UI.CounterIconsOnly = counterIconsOnly
+
+-- "icon Label " or, icons only, just "icon " (the label stays when there's no icon).
+local function counterLead(row, labelColor, iconsOnly)
+    local icon = counterIconFor(row)
+    if iconsOnly and icon ~= "" then return icon end
+    return icon .. labelColor .. row.short .. "|r "
+end
+
 local function counterLayoutLabel(key)
     for _, l in ipairs(COUNTER_LAYOUTS) do
         if l.key == key then return l.label end
@@ -732,7 +772,7 @@ local function showCounterMenu(anchor, opts)
     }
     if realsQty > 0 or realsOn then
         entries[#entries + 1] = {
-            text = "|cffffd240Waypoint:|r Pix Xizzix (Booty Bay)",
+            text = "      |cffffd240Pix Xizzix:|r set waypoint",
             tip = "Sets a TomTom / map pin to Pix Xizzix (Undermine Trader) in Booty Bay (28.4, 75.8).",
             value = function()
                 if FP.Trade and FP.Trade.Waypoint then
@@ -743,50 +783,75 @@ local function showCounterMenu(anchor, opts)
             end,
         }
         entries[#entries + 1] = {
-            text = "|cffffd240Rewards:|r what Pix Xizzix sells",
+            text = "      |cffffd240Pix Xizzix:|r rewards",
             tip = "Opens Pix Xizzix's reward list: prices, what you can afford, item tooltips (/ezgg reals).",
             value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end,
         }
     end
+    local sessOn = FP.db.counter.showSession ~= false
+    entries[#entries + 1] = {
+        text = dot(sessOn) .. "Gold per hour (while farming)",
+        keepOpen = true,
+        tip = "Shows this session's gold per hour: coin and looted items at AH prices, minus repairs and the potions, food and ammo you used. A session starts on your first kill or loot. /ezgg session for details.",
+        value = function()
+            FP.db.counter.showSession = not sessOn
+            FP:Refresh()
+            reopen()
+        end,
+    }
+    -- Layout and style are one row each that cycles, like the quest tracker's menu.
+    local function cycleRow(label, list, cur, tip, apply)
+        local idx, curLabel = 1, list[1] and list[1].label
+        for i, it in ipairs(list) do
+            if it.key == cur then idx, curLabel = i, it.label end
+        end
+        local nextItem = list[(idx % math.max(1, #list)) + 1]
+        return {
+            text = label .. ": |cff33f29e" .. tostring(curLabel or cur) .. "|r  |cff707c90›|r",
+            keepOpen = true, tip = tip,
+            value = function()
+                if nextItem then apply(nextItem.key) end
+                reopen()
+            end,
+        }
+    end
     entries[#entries + 1] = { divider = true }
-    entries[#entries + 1] = { header = "LAYOUT & STYLE" }
-    for _, l in ipairs(COUNTER_LAYOUTS) do
-        local k = l.key
-        entries[#entries + 1] = {
-            text = dot(curLayout == k) .. "Layout: " .. l.label,
-            keepOpen = true,
-            value = function()
-                FP.db.counter = FP.db.counter or {}
-                FP.db.counter.layout = k
-                FP:Refresh()
-                reopen()
-            end,
-        }
-    end
-    for _, s in ipairs(T.HUD_STYLES or {}) do
-        local k = s.key
-        entries[#entries + 1] = {
-            text = dot(curStyle == k) .. "Style: " .. s.label,
-            keepOpen = true,
-            value = function()
-                FP.db.hudStyle = k
-                if FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
-                FP:Refresh()
-                reopen()
-            end,
-        }
-    end
+    entries[#entries + 1] = { header = "Appearance  (click to cycle)" }
+    entries[#entries + 1] = cycleRow("Layout", COUNTER_LAYOUTS, curLayout,
+        "Cycles the status bar between a horizontal bar, a vertical list, and 2- or 3-column grids.",
+        function(k)
+            FP.db.counter = FP.db.counter or {}
+            FP.db.counter.layout = k
+            FP:Refresh()
+        end)
+    entries[#entries + 1] = cycleRow("Labels", COUNTER_LABELS, (FP.db.counter and FP.db.counter.labels) or "instance",
+        "Cycles the status bar's labels: icons only inside dungeons and raids (the default), always shown, or icons only everywhere. Hover the bar for the names.",
+        function(k)
+            FP.db.counter = FP.db.counter or {}
+            FP.db.counter.labels = k
+            FP:Refresh()
+        end)
+    entries[#entries + 1] = cycleRow("Style", T.HUD_STYLES or {}, curStyle,
+        "Cycles the HUD background. It changes the tracker and the status bar together.",
+        function(k)
+            FP.db.hudStyle = k
+            if FP.ApplyHUDStyles then FP.ApplyHUDStyles() end
+            FP:Refresh()
+        end)
     entries[#entries + 1] = { divider = true }
     entries[#entries + 1] = {
-        text = FP.db.counter.locked and "Unlock HUD position" or "Lock HUD position",
-        value = function() FP.db.counter.locked = not FP.db.counter.locked; FP:Refresh() end,
+        text = dot(FP.db.counter.locked) .. "Lock HUD position",
+        keepOpen = true,
+        tip = "Prevents accidental dragging of the status bar and tracker.",
+        value = function() FP.db.counter.locked = not FP.db.counter.locked; FP:Refresh(); reopen() end,
     }
     entries[#entries + 1] = {
         text = "Move / scale HUD (Edit Mode)",
         value = function() if FP.Layout then FP.Layout.ToggleMove() end end,
     }
     entries[#entries + 1] = {
-        text = "EZGG menu...",
+        text = "EZGG main menu",
+        tip = "The full EZGG menu: planners, widgets and settings. Same as the minimap button.",
         value = function() UI.ShowMenu(anchor) end,
     }
     UI.PickList(anchor, entries, function(fn) fn() end, opts)
@@ -871,6 +936,13 @@ local function updateCounter()
             count = realsQty, icon = realsIcon, currency = true,
         }
     end
+    local sessionText = FP.db.counter.showSession ~= false and FP.Session and FP.Session.HUDText()
+    if sessionText then
+        rows[#rows + 1] = {
+            key = "session", short = "Gold", label = "Gold per hour",
+            count = 0, valueText = sessionText, icon = "Interface\\Icons\\INV_Misc_Coin_01", currency = true,
+        }
+    end
     local pvpHidden = FP.db.counter.showInPvP ~= true and inPvPMatch()
     if not FP.db.counter.shown or #rows == 0 or pvpHidden then
         if counter then counter:Hide() end
@@ -881,6 +953,7 @@ local function updateCounter()
     if T.ApplyHUDFont then T.ApplyHUDFont(counter.text, "counter") end
     local layout = (FP.db.counter and FP.db.counter.layout) or "bar"
     local cols = (layout == "vertical" and 1) or (layout == "grid2" and 2) or (layout == "grid3" and 3) or 0
+    local iconsOnly = counterIconsOnly()
 
     if cols == 0 then
         for _, c in ipairs(counter.cells) do c.label:Hide(); c.count:Hide() end
@@ -888,7 +961,7 @@ local function updateCounter()
         for _, row in ipairs(rows) do
             local labelColor = row.currency and "|cffffd240" or ((row.out or row.low) and colorFor(row) or "|cffb6bfce")
             local valColor = row.currency and "|cfffff0a8" or colorFor(row)
-            parts[#parts + 1] = string.format("%s%s%s|r %s%s|r", counterIconFor(row), labelColor, row.short, valColor, formatCount(row.count))
+            parts[#parts + 1] = counterLead(row, labelColor, iconsOnly) .. valColor .. (row.valueText or formatCount(row.count)) .. "|r"
         end
         counter.text:SetWidth(0)
         counter.text:SetText(table.concat(parts, "  |cff3a4252·|r  "))
@@ -900,7 +973,7 @@ local function updateCounter()
     else
         counter.text:Hide()
         local numRows = math.ceil(#rows / cols)
-        local maxLabelW, maxCountW, maxRowH = 46, 22, 14
+        local maxLabelW, maxCountW, maxRowH = iconsOnly and 12 or 46, 22, 14
         for i, row in ipairs(rows) do
             local cell = ensureCounterCell(i)
             if T.ApplyHUDFont then
@@ -910,9 +983,9 @@ local function updateCounter()
             local labelColor = row.currency and "|cffffd240" or ((row.out or row.low) and colorFor(row) or "|cffb6bfce")
             local valColor = row.currency and "|cfffff0a8" or colorFor(row)
             cell.label:SetWidth(0)
-            cell.label:SetText(counterIconFor(row) .. labelColor .. row.short .. "|r")
+            cell.label:SetText(counterLead(row, labelColor, iconsOnly))
             cell.count:SetWidth(0)
-            cell.count:SetText(valColor .. formatCount(row.count) .. "|r")
+            cell.count:SetText(valColor .. (row.valueText or formatCount(row.count)) .. "|r")
             maxLabelW = math.max(maxLabelW, cell.label:GetStringWidth() or 46)
             maxCountW = math.max(maxCountW, cell.count:GetStringWidth() or 22)
             maxRowH = math.max(maxRowH, cell.label:GetStringHeight() or 14)
@@ -953,6 +1026,8 @@ end)
 for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
     FP:On(ev, function() FP:Schedule("counterpvp", 0.5, updateCounter) end)
 end
+
+UI.UpdateCounter = updateCounter
 
 function UI.ApplyStyle()
     updateCounter()

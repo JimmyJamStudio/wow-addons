@@ -80,8 +80,11 @@ function R.Specs(class) return RD.SPECS[class] or {} end
 
 -- Points spent in a talent tree. Classic Era returns name, icon, points; later clients
 -- return id, name, description, icon, points.
-local function treePoints(i)
-    if not GetTalentTabInfo then return 0 end
+local function treePoints(i, traitPoints)
+    if not GetTalentTabInfo then
+        -- Forever has no talent tabs: its talents are one trait tree (Talents.lua splits it).
+        return traitPoints and traitPoints[i] or 0
+    end
     local r = { pcall(GetTalentTabInfo, i) }
     if not r[1] then return 0 end
     if type(r[2]) == "string" then return tonumber(r[4]) or 0 end
@@ -91,8 +94,10 @@ end
 -- Index of the spec matching the tree with the most points (the first plan on that tree).
 function R.DetectSpec(class)
     local best, most = nil, 0
+    local traitPoints = (not GetTalentTabInfo) and FP.Talents and FP.Talents.PointsByTree
+        and FP.Talents.PointsByTree() or nil
     for t = 1, 3 do
-        local p = treePoints(t)
+        local p = treePoints(t, traitPoints)
         if p > most then best, most = t, p end
     end
     for i, s in ipairs(R.Specs(class)) do

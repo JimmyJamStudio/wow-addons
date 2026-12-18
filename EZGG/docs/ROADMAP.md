@@ -20,6 +20,7 @@ Follow-up ideas include reconciling vendor receipts with bag changes and profili
 ## 2. HUD polish
 
 - [x] Gold-rimmed waypoint with 128 headings, blended heading colors and muted unavailable state. Keep distance, ETA, queue and TomTom handoff.
+- [ ] Waypoint label: show the actual target (the NPC, object or place) rather than the quest name. Your note, 17 December 2026.
 - [x] Add a soft emerald glow when aligned and a short gold pulse at arrival. Check both the final stop and a queued transition. Keep the arrow steady for aiming. A two-pixel idle float is an optional experiment.
 - [x] Refine the quest tracker. Make the current zone, turn-ins and section progress easy to scan. Test narrow widths, long titles, minimal mode, all four skins, collapsed sections, combat and quest item clicks.
 - [x] Consolidate quest, arrival, profession, restock and discovery alerts at the saved banner position. Prioritize urgent messages, deduplicate repeats and respect sound preferences.
@@ -50,7 +51,7 @@ Follow-up ideas include reconciling vendor receipts with bag changes and profili
 
 - [ ] **Dungeons** — illustrated headers, readable quest-state icons with text, gold completion marks, clearer rewards and locations. Build a readiness checklist for missing prerequisites, available quests, supplies and party coverage. Link each gap to a useful next action.
 - [ ] **Secrets** — collectible artwork or model previews, a connected step list, highlighted next objective, collapsible completed instructions and completion seals. Keep manual overrides and waypoint actions accessible.
-- [ ] **Market** — label each comparison period, surface stale data, add configurable price alerts and a basket estimate before purchase. Show crafting margins after fees and distinguish estimates from locked totals.
+- [ ] **Market** — label each comparison period, surface stale data, add configurable price alerts and a basket estimate before purchase. Before a big purchase, flag an item whose price has just moved a lot or is likely to fall soon (for example mana potions after the 17 December patch doubled drops). Show crafting margins after fees and distinguish estimates from locked totals.
 - [ ] **Settings and Tweaks** — group related controls, shorten clipped instructions, make unavailable options understandable, and test keyboard bindings and reset behavior.
 - [ ] **First run** — optional playstyle presets with a preview, clear opt-ins for purchases and gear changes, and a skip option. Preserve existing users' choices.
 
@@ -76,6 +77,8 @@ EZGG's data collector records quest givers and turn-ins, NPC and object spots, d
 
 ## Later candidates
 
+- [ ] **Dev mode.** One `Dev/` folder and `/ezgg dev` switch for dev-only features and tools. `package.ps1` removes them from release zips and fails the build if any remain. Design: [DEV-MODE.md](DEV-MODE.md).
+- [ ] **Activity planner (dev-only).** Rank activities by how far they move your goals per hour, compare buying with farming, and combine goals in one trip. Kept out of release packages until reviewed. Design: [ACTIVITY-PLANNER.md](ACTIVITY-PLANNER.md).
 - [ ] Character profiles for copying HUD layouts and settings. Keep inventory, purchases, quest progress and gear identities character-specific.
 - [ ] Daily overview of ready crafts, incomplete goals, supply shortages and watched market opportunities. Link to existing screens and keep it optional.
 - [ ] Evaluate a compact readiness score alongside the dungeon checklist. Keep blockers visible even if the score is high.

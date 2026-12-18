@@ -145,6 +145,12 @@ assert(R.Specs("DRUID")[R.DetectSpec("DRUID")].name=="Feral Cat")
 assert(R.Specs("HUNTER")[R.DetectSpec("HUNTER")].name=="Marksmanship")
 GetTalentTabInfo=function(i) return i,"Tree"..i,"desc","icon",({0,0,41})[i] end
 assert(R.Specs("PALADIN")[R.DetectSpec("PALADIN")].name=="Retribution")
+-- Forever: no talent tabs; points come from the trait tree (Talents.lua).
+GetTalentTabInfo=nil
+FP.Talents={PointsByTree=function() return {5,35,6} end}
+assert(R.Specs("HUNTER")[R.DetectSpec("HUNTER")].name=="Marksmanship", "trait tree points pick Marksmanship")
+FP.Talents=nil
+assert(R.DetectSpec("HUNTER")==1, "no talent data at all: first plan")
 
 -- Prices: cost of the shortfall from the Market's lowest buyout; vendor reagents unpriced.
 local prices={[13446]={5000,false},[18042]={2,true}}

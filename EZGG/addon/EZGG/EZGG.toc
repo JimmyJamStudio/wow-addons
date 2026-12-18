@@ -34,6 +34,9 @@ RaidData.lua
 Raid.lua
 CombatLog.lua
 Talents.lua
+PartyWatch.lua
+Rep.lua
+Session.lua
 Attune.lua
 Secrets.lua
 Undermine.lua

@@ -388,4 +388,30 @@ FP.db.travel.savedNormal[10] = { id = 20002, link = LINK[20002], name = "Devilsa
 Travel.RestoreNormal(false)
 fails(printed[#printed] and printed[#printed]:find("Already wearing your normal", 1, true), "a click on Restore still answers")
 
+-- 12. Died on a mount: the game refuses gear changes while you're dead or a ghost. EZGG waits
+-- quietly (no "Still in Travel Gear" warning) and swaps back once you're alive.
+local dead = false
+function UnitIsDeadOrGhost() return dead end
+local realEquip = EquipCursorItem
+EquipCursorItem = function(invSlot) if dead then cursor = nil; return end realEquip(invSlot) end
+mounted = true; Travel.SyncMounted()
+fails(FP.db.travel.wearing == true and equipped[10] == LINK[20001], "riding in Travel Gear before dying")
+printed = {}
+dead = true
+mounted = false; Travel.SyncMounted()
+fire("PLAYER_REGEN_ENABLED")
+fails(equipped[10] == LINK[20001] and FP.db.travel.wearing == true, "dead: gear left alone, still owed a swap back")
+fails(not saidStill() and #printed == 0, "dead: nothing printed")
+fire("PLAYER_ALIVE") -- released spirit: still a ghost
+fails(equipped[10] == LINK[20001], "released spirit as a ghost: still waiting")
+Travel.Toggle()
+fails(printed[#printed] and printed[#printed]:find("can't change gear while dead", 1, true),
+    "a click while dead explains why nothing happened")
+dead = false
+fire("PLAYER_UNGHOST")
+fails(equipped[10] == LINK[20002] and FP.db.travel.wearing == false, "alive again: normal gear back on")
+fails(not saidStill(), "no 'Still in Travel Gear' warning after dying")
+EquipCursorItem = realEquip
+UnitIsDeadOrGhost = nil
+
 print("OK travel & spellranks")

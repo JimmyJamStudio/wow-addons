@@ -591,6 +591,15 @@ local confirmTries = 0
 -- castWait: an automatic swap back is waiting for your cast to end.
 -- loading: between leaving the world and entering it again (the zone-in check swaps back).
 local castWait, loading = false, false
+-- deadWait: a swap back was due while you were dead or a ghost. The game refuses gear changes
+-- then, so EZGG waits and swaps back once you're alive again.
+local deadWait = false
+local function isDeadNow()
+    if not UnitIsDeadOrGhost then return false end
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    if not ok or (issecretvalue and issecretvalue(dead)) then return false end
+    return dead == true
+end
 -- Last "Normal gear not found in bags" set reported by an automatic retry: banked/mailed gear is
 -- retried quietly after every fight (db.wearing & savedNormal are kept so nothing is lost), but
 -- the same missing set is only announced once.
@@ -681,6 +690,13 @@ function Travel.RestoreNormal(quiet, auto)
         pendingRestore = true
         pendingEquip = false
         if not quiet then FP:Print("|cffffd240In combat|r — normal gear will auto-restore the moment combat ends!") end
+        return false
+    end
+    if isDeadNow() then
+        deadWait = true
+        if not quiet and not auto then
+            FP:Print("|cffffd240You can't change gear while dead.|r Your normal gear goes back on when you're alive.")
+        end
         return false
     end
     -- Automatic swaps wait for a cast (Hearthstone off a mount) or a loading screen to finish.
@@ -790,6 +806,7 @@ function Travel.ConfirmRestore()
     local db = travelDB()
     if (InCombatLockdown and InCombatLockdown()) or isMountedNow() then return end -- after the fight / at dismount
     if loading then return end -- the zone-in check takes over
+    if isDeadNow() then deadWait = true; return end -- tried again when you're alive
     if castingNow() then castWait = true; return end -- tried again when the cast ends
     local left = {}
     for invSlot, item in pairs(db.savedNormal) do
@@ -815,7 +832,7 @@ function Travel.ConfirmRestore()
         confirmTries = 0
         table.sort(left)
         FP:Print("|cffffd240Still in Travel Gear:|r " .. table.concat(left, ", ")
-            .. ". The game didn't take the swap back; click Restore Normal Gear in /ezgg gear, or dismount again.")
+            .. ". Type |cffffffff/ezgg travel|r to swap back.")
     end
 end
 
@@ -941,6 +958,23 @@ FP:On("PLAYER_ENTERING_WORLD", function()
         end
     end)
 end)
+-- Alive again (resurrected, or back at your corpse): finish the swap back that waited.
+-- PLAYER_ALIVE also fires on releasing your spirit, while still a ghost; that one is skipped.
+local function backAlive()
+    if not deadWait or isDeadNow() then return end
+    deadWait = false
+    FP:Schedule("travelalive", 1, function()
+        local db = travelDB()
+        if db.wearing and not isMountedNow() and not isDeadNow()
+            and not (InCombatLockdown and InCombatLockdown()) then
+            confirmTries = 0
+            lastAutoMounted = false
+            Travel.RestoreNormal(false, true)
+        end
+    end)
+end
+FP:On("PLAYER_ALIVE", backAlive)
+FP:On("PLAYER_UNGHOST", backAlive)
 for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_SHAPESHIFT_FORM" }) do
     FP:On(ev, scheduleTravelSync)
 end

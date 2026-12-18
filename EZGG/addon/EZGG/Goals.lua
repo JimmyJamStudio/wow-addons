@@ -1036,9 +1036,9 @@ local function showTrackerOptions(anchor, opts)
           value = function() G.ToggleTracker() end }
 
     entries[#entries + 1] = { divider = true }
-    entries[#entries + 1] = { text = "|cff33f29eAll settings & HUD options...|r",
+    entries[#entries + 1] = { text = "|cff33f29eAll settings & HUD options|r",
           value = function() if FP.UI and FP.UI.ToggleOptions then FP.UI.ToggleOptions() end end }
-    entries[#entries + 1] = { text = "EZGG menu...",
+    entries[#entries + 1] = { text = "EZGG main menu",
           value = function() if FP.UI and FP.UI.ShowMenu then FP.UI.ShowMenu(tracker) end end }
     FP.UI.PickList(target, entries, function(fn) fn() end, opts)
 end
