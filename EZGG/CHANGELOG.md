@@ -6,6 +6,7 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Added
 
+- EZGG records your class's talent tree (names, ranks and tooltip text) at login, or on demand with `/ezgg talents`, so raid logs can be read with talent names. Raid logs list talents only as ID numbers. The record is account-wide and holds no character names.
 - Floating buttons (mount, fishing, trinket and your own) snap to any edge of the Quick Potion Bar when you Shift-drag them. They snap flush left, centered, flush right or anywhere along the edge. A green "SNAP" or "DOCK" preview shows where a button will land; hold Alt to place it freely.
 
 ### Changed

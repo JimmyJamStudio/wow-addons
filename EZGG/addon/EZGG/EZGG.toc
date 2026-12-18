@@ -33,6 +33,7 @@ Buttons.lua
 RaidData.lua
 Raid.lua
 CombatLog.lua
+Talents.lua
 Attune.lua
 Secrets.lua
 Undermine.lua

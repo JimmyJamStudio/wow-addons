@@ -302,6 +302,7 @@ local HELP = {
     "/ezgg writs - your Craftsman's Writs (where to deliver) and every order",
     "/ezgg favor - Merchant's Favor recipes: price, skill, Honored; your standing",
     "/ezgg raid - raid readiness, enchants and supplies (/ezgg prep)",
+    "/ezgg talents - record your class's talent tree for the raid log analyzer",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
@@ -659,6 +660,8 @@ SlashCmdList.EZGG = function(msg)
         end
     elseif cmd == "log" or cmd == "combatlog" or cmd == "logging" then
         if FP.CombatLog then FP.CombatLog.Command(rest) end
+    elseif cmd == "talents" or cmd == "talent" then
+        if FP.Talents then FP.Talents.Record(true) end
     elseif cmd == "sync" or cmd == "partysync" then
         if FP.PartySync and FP.PartySync.RequestSync then
             FP.PartySync.RequestSync(true)

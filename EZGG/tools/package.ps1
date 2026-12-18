@@ -56,6 +56,7 @@ if ($luajit) {
             @("tools\test-gather.lua",     "addon\EZGG"),
             @("tools\test-raid.lua",       "addon\EZGG"),
             @("tools\test-combatlog.lua",  "addon\EZGG"),
+            @("tools\test-talents.lua",    "addon\EZGG"),
             @("tools\test-questdata.lua",   "addon\EZGG"),
             @("tools\test-questpins.lua",   "addon\EZGG"),
             @("tools\test-questinfo.lua",   "addon\EZGG"),

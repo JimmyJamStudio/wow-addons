@@ -85,7 +85,7 @@ local ALLOWED_GGET = setOf({
     "GetSubZoneText", "GetMinimapZoneText", "GetBindLocation", "GetInstanceInfo",
     "GetQuestResetTime", "C_DateAndTime", "DressUpItemLink",
     "InRepairMode", "PutItemInBackpack", "PutItemInBag", "ContainerIDToInventoryID", "GetMaxBattlefieldID", "MAX_BATTLEFIELD_QUEUES", "GetBattlefieldPortExpiration", "GetBattlefieldStatus", "GetLFGProposal", "FlashClientIcon", "LFGDungeonReadyDialog", "STATICPOPUP_NUMDIALOGS", "PVPReadyDialog", "GetWatchedFactionInfo", "SetWatchedFactionIndex", "IsXPUserDisabled", "GetMaxPlayerLevel", "UnitPosition", "MAX_PLAYER_LEVEL", "GetInboxHeaderInfo", "GetInboxInvoiceInfo",
-    "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "GetInventoryItemDurability", "GetTalentTabInfo", "GetPetFoodTypes", "LoggingCombat", "BreakUpLargeNumbers", "IsTradeskillTrainer", "time", "date",
+    "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "GetInventoryItemDurability", "GetTalentTabInfo", "GetNumTalentTabs", "GetNumTalents", "GetTalentInfo", "GetTalentLink", "GetPetFoodTypes", "LoggingCombat", "BreakUpLargeNumbers", "IsTradeskillTrainer", "time", "date",
     "C_AuctionHouse", "GetAuctionItemInfo", "GetNumAuctionItems", "QueryAuctionItems", "CanSendAuctionQuery",
     "EZGGMarketDB", "EZGGLedgerDB", "EZGGAccountDB",
     "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIcon", "GetItemQualityColor",
