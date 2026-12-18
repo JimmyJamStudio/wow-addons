@@ -1,0 +1,238 @@
+-- EZGG: your equipped gear, recorded. Each item's name, item level and tooltip text, plus your
+-- hit, crit and attack power as the game reports them, so a gear plan (hit cap, upgrades) and
+-- the local raid log analyzer work from real numbers. Raid logs list gear only as item IDs.
+--   * EZGGCharDB.gear: what this character wears, and its stats.
+--   * EZGGAccountDB.items[itemID]: name and tooltip lines of items you've worn (no names of
+--     people), so the analyzer can name the item IDs it sees in a log.
+-- Read at login and after you change gear, out of combat. /ezgg gear shows the hit summary.
+local _, FP = ...
+local G = {}
+FP.Gear = G
+
+local SLOTS = {
+    { 1, "Head" }, { 2, "Neck" }, { 3, "Shoulder" }, { 15, "Back" }, { 5, "Chest" }, { 9, "Wrist" },
+    { 10, "Hands" }, { 6, "Waist" }, { 7, "Legs" }, { 8, "Feet" }, { 11, "Ring" }, { 12, "Ring" },
+    { 13, "Trinket" }, { 14, "Trinket" }, { 16, "Main hand" }, { 17, "Off hand" }, { 18, "Ranged" },
+}
+G.SLOTS = SLOTS
+
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
+local function num(v) v = plain(v); return type(v) == "number" and v or nil end
+local function str(v) v = plain(v); return (type(v) == "string" and v ~= "") and v or nil end
+local function pass(ok, ...) if ok then return ... end return nil end
+local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    return pass(pcall(fn, ...))
+end
+
+---------------------------------------------------------------------------
+-- Reading an item
+---------------------------------------------------------------------------
+local function isGray(c)
+    return type(c) == "table" and c.r and math.abs(c.r - c.g) < 0.05 and math.abs(c.g - c.b) < 0.05 and c.r < 0.6
+end
+
+-- Tooltip lines of the item in an equipment slot: { "text", ... } and, per line, whether it's
+-- an inactive set bonus (shown gray). nil when the tooltip isn't ready yet.
+local function slotLines(slot)
+    if not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return nil end
+    local ok, info = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if not (ok and type(info) == "table" and type(info.lines) == "table") then return nil end
+    local lines, inactive = {}, {}
+    for _, l in ipairs(info.lines) do
+        local left, right = str(l.leftText), str(l.rightText)
+        local text = left and right and (left .. "  " .. right) or left or right
+        if text then
+            lines[#lines + 1] = text
+            if text:find("Set:", 1, true) and isGray(l.leftColor) then inactive[#lines] = true end
+        end
+    end
+    if #lines == 0 then return nil end
+    return lines, inactive
+end
+
+-- Hit from one item's tooltip: percent ("Improves your chance to hit by 1%") and rating
+-- ("+10 Hit Rating"). Inactive set bonuses don't count. Set bonuses are returned apart, because
+-- every piece of a set shows the same bonus.
+function G.HitFromLines(lines, inactive)
+    local pct, rating, set = 0, 0, {}
+    for i, t in ipairs(lines or {}) do
+        local low = t:lower()
+        local p = tonumber(low:match("chance to hit[^%d]*(%d+%.?%d*)%%"))
+        local r = tonumber(low:match("%+(%d+) hit rating") or low:match("hit rating by (%d+)"))
+        if low:find("set:", 1, true) then
+            if not (inactive and inactive[i]) and (p or r) then set[t] = { pct = p or 0, rating = r or 0 } end
+        else
+            pct = pct + (p or 0)
+            rating = rating + (r or 0)
+        end
+    end
+    return pct, rating, set
+end
+
+---------------------------------------------------------------------------
+-- Recording
+---------------------------------------------------------------------------
+local function stats()
+    local s = {}
+    s.hit = num(call(GetHitModifier))
+    if GetCombatRatingBonus and CR_HIT_RANGED then s.hitRating = num(call(GetCombatRatingBonus, CR_HIT_RANGED)) end
+    s.crit = num(call(GetCritChance))
+    s.rangedCrit = num(call(GetRangedCritChance))
+    if UnitRangedAttackPower then
+        local base, pos, neg = call(UnitRangedAttackPower, "player")
+        base, pos, neg = num(base), num(pos), num(neg)
+        if base then s.rap = base + (pos or 0) + (neg or 0) end
+    end
+    if UnitStat then
+        local _, agi = call(UnitStat, "player", 2)
+        s.agi = num(agi)
+    end
+    return s
+end
+
+local function itemStore()
+    EZGGAccountDB = EZGGAccountDB or {}
+    EZGGAccountDB.items = EZGGAccountDB.items or {}
+    return EZGGAccountDB.items
+end
+
+-- Reads every slot. Returns the record and whether every tooltip was ready.
+function G.Record()
+    if not FP.db then return nil, false end
+    local rec = { at = (time and time()) or 0, slots = {}, stats = stats() }
+    local complete = true
+    local items = itemStore()
+    for _, s in ipairs(SLOTS) do
+        local slot = s[1]
+        local id = num(call(GetInventoryItemID, "player", slot))
+        if id then
+            local name, _, quality, ilvl = call((C_Item and C_Item.GetItemInfo) or GetItemInfo, id)
+            local lines, inactive = slotLines(slot)
+            if not lines then complete = false end
+            local pct, rating, set = G.HitFromLines(lines, inactive)
+            rec.slots[slot] = { id = id, name = str(name), q = num(quality), ilvl = num(ilvl),
+                                hit = pct, hitRating = rating, set = set }
+            if lines then items[id] = { n = str(name), l = lines } end
+        end
+    end
+    FP.db.gear = rec
+    return rec, complete
+end
+
+-- Hit from gear: { total, items = { {slot, name, pct} }, sets = { {text, pct} } }.
+function G.HitSummary(rec)
+    rec = rec or (FP.db and FP.db.gear)
+    if not rec then return nil end
+    local out = { total = 0, rating = 0, items = {}, sets = {} }
+    local seenSet = {}
+    local names = {}
+    for _, s in ipairs(SLOTS) do names[s[1]] = s[2] end
+    for _, s in ipairs(SLOTS) do
+        local it = rec.slots[s[1]]
+        if it then
+            if (it.hit or 0) > 0 or (it.hitRating or 0) > 0 then
+                out.items[#out.items + 1] = { slot = names[s[1]], name = it.name or ("item " .. it.id), pct = it.hit or 0, rating = it.hitRating or 0 }
+                out.total = out.total + (it.hit or 0)
+                out.rating = out.rating + (it.hitRating or 0)
+            end
+            for text, b in pairs(it.set or {}) do
+                if not seenSet[text] then
+                    seenSet[text] = true
+                    out.sets[#out.sets + 1] = { text = text, pct = b.pct }
+                    out.total = out.total + b.pct
+                    out.rating = out.rating + b.rating
+                end
+            end
+        end
+    end
+    return out
+end
+
+local tries = 0
+local function attempt()
+    if InCombatLockdown and InCombatLockdown() then G.pending = true; return end
+    local _, complete = G.Record()
+    if not complete and tries < 3 then
+        tries = tries + 1
+        FP:Schedule("gear-retry", 5, attempt)
+    end
+end
+
+-- An item by link ("|Hitem:252483:...|h"), ID, or name from your AH scans.
+local function findItem(arg)
+    local id = tonumber(arg:match("item:(%d+)") or arg:match("^%s*(%d+)%s*$"))
+    if id then return id end
+    local want = arg:lower():gsub("^%s+", ""):gsub("%s+$", "")
+    local M = FP.Market
+    local db = M and M.DB and M.DB()
+    for itemID, rec in pairs(db and db.items or {}) do
+        if type(rec) == "table" and rec.name and rec.name:lower() == want then return itemID end
+    end
+    return nil
+end
+
+local STAT_WORDS = { "hit", "critical", "attack power", "agility", "set:" }
+
+-- What an item gives that matters for a hunter's damage, from its tooltip.
+function G.Check(arg)
+    local id = findItem(arg or "")
+    if not id then
+        FP:Print("Shift-click an item into |cffffffff/ezgg gear|r, or give its item ID or exact name.")
+        return
+    end
+    local lines
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, info = pcall(C_TooltipInfo.GetItemByID, id)
+        if ok and type(info) == "table" and type(info.lines) == "table" then
+            lines = {}
+            for _, l in ipairs(info.lines) do
+                local t = str(l.leftText)
+                if t then lines[#lines + 1] = t end
+            end
+        end
+    end
+    if not lines or #lines == 0 then
+        FP:Print("That item isn't loaded yet. Try again in a moment (hovering it once helps).")
+        return
+    end
+    itemStore()[id] = { n = lines[1], l = lines }
+    local pct = G.HitFromLines(lines)
+    FP:Print(string.format("|cffffffff%s|r: hit |cff33f29e%d%%|r from the item itself.", lines[1], pct))
+    for i = 2, #lines do
+        local low = lines[i]:lower()
+        for _, w in ipairs(STAT_WORDS) do
+            if low:find(w, 1, true) then FP:Print("  " .. lines[i]); break end
+        end
+    end
+end
+
+function G.Command(rest)
+    if rest and rest:find("%S") then return G.Check(rest) end
+    local rec = G.Record()
+    if not rec then FP:Print("Gear isn't readable yet. Try again in a moment."); return end
+    local h = G.HitSummary(rec)
+    local st = rec.stats or {}
+    local hit = st.hit or st.hitRating
+    FP:Print(string.format("Hit: |cffffffff%s|r (the game's number, gear and talents together). From your gear: |cffffffff%d%%|r%s.",
+        hit and string.format("%.1f%%", hit) or "?", h.total, h.rating > 0 and string.format(" and %d hit rating", h.rating) or ""))
+    for _, it in ipairs(h.items) do
+        FP:Print(string.format("  %s: %s |cff33f29e+%d%%|r%s", it.slot, it.name, it.pct,
+            it.rating > 0 and string.format(" +%d rating", it.rating) or ""))
+    end
+    for _, s in ipairs(h.sets) do FP:Print("  " .. s.text) end
+    if hit and h.total > 0 and hit - h.total > 0.5 then
+        FP:Print(string.format("  The other %.1f%% comes from talents (Surefooted gives 3%%).", hit - h.total))
+    end
+    local extra = {}
+    if st.rangedCrit then extra[#extra + 1] = string.format("ranged crit %.1f%%", st.rangedCrit) end
+    if st.rap then extra[#extra + 1] = string.format("ranged attack power %d", st.rap) end
+    if st.agi then extra[#extra + 1] = string.format("agility %d", st.agi) end
+    if #extra > 0 then FP:Print("  Also: " .. table.concat(extra, ", ") .. ".") end
+end
+
+FP:On("PLAYER_LOGIN", function() FP:Schedule("gear", 8, attempt) end)
+FP:On("PLAYER_EQUIPMENT_CHANGED", function() tries = 0; FP:Schedule("gear", 3, attempt) end)
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if G.pending then G.pending = false; FP:Schedule("gear", 2, attempt) end
+end)

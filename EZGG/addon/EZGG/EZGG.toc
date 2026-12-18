@@ -37,6 +37,8 @@ Talents.lua
 PartyWatch.lua
 Rep.lua
 Session.lua
+Gear.lua
+ShotTimer.lua
 Attune.lua
 Secrets.lua
 Undermine.lua

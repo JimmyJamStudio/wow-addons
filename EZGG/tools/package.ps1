@@ -60,6 +60,8 @@ if ($luajit) {
             @("tools\test-partywatch.lua", "addon\EZGG"),
             @("tools\test-rep.lua",       "addon\EZGG"),
             @("tools\test-session.lua",   "addon\EZGG"),
+            @("tools\test-gear.lua",      "addon\EZGG"),
+            @("tools\test-shottimer.lua", "addon\EZGG"),
             @("tools\test-questdata.lua",   "addon\EZGG"),
             @("tools\test-questpins.lua",   "addon\EZGG"),
             @("tools\test-questinfo.lua",   "addon\EZGG"),

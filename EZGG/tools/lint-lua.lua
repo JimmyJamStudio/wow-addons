@@ -61,6 +61,8 @@ local ALLOWED_GGET = setOf({
     "C_MountJournal", "C_NamePlate", "C_PetInfo", "C_QuestLog", "C_Reputation",
     "C_Spell", "C_SpellBook", "C_StableInfo", "C_SuperTrack", "C_Timer", "C_TooltipInfo",
     "C_TradeSkillUI", "C_Traits", "C_ClassTalents", "C_UI", "C_VignetteInfo",
+    "GetHitModifier", "GetCombatRatingBonus", "CR_HIT_RANGED", "GetCritChance", "GetRangedCritChance",
+    "UnitRangedAttackPower", "UnitStat",
     "TooltipDataProcessor", "EventRegistry", "UiMapPoint", "CreateVector2D", "GetPlayerFacing",
     "ContainerFrameCombinedBags", "ContainerFrame_Update", "NUM_CONTAINER_FRAMES",
     "LE_PARTY_CATEGORY_INSTANCE", "INVSLOT_RANGED", "issecretvalue", "ERR_NOT_IN_GROUP",

@@ -6,6 +6,16 @@ Jimmy Jam Studio's World of Warcraft add-ons. Each add-on project lives in its o
 | --- | --- | --- |
 | [EZGG](EZGG/) | All-in-One Forever HUD & Companion: Quest & Dungeon Tracker, Party Sync, Travel Gear Swap, Item Locks, Crafting & Queue, Restock | WoW: Forever |
 
+## Setting up another computer
+
+1. Clone the repo: `git clone https://github.com/JimmyJamStudio/wow-addons.git`
+2. Turn on the commit checks once: `git config core.hooksPath .githooks`
+3. Install LuaJIT for the tests and syntax checks: `winget install DEVCOM.LuaJIT`
+4. Link the add-on into the game, using that computer's paths (see [Working on an add-on in game](#working-on-an-add-on-in-game)). If an `EZGG` folder from CurseForge is already in `Interface\AddOns`, move it out first.
+5. Check everything: `pwsh EZGG/tools/package.ps1` runs every test and builds the zips in `EZGG/dist/`.
+
+Saved data (`WTF\...\SavedVariables\EZGG*.lua`) isn't in git. A new computer starts with empty AH prices and history unless you copy those files across while the game is closed.
+
 ## Layout
 
 Each project folder holds its own README, docs and tools. The in-game add-on folders live under `<project>/addon/`.
