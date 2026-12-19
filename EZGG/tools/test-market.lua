@@ -652,4 +652,26 @@ do
     sub, zone = "", "Orgrimmar"
 end
 
+-- Several scans a day: hourly points (latest in the hour wins, 48 hours kept) and
+-- today's candle keeps the day's low plus the latest scan.
+do
+    local id = 990001
+    local t0 = 1699923600 -- 01:00 UTC, so all three scans share a day
+    M.RecordItemSnapshot(id, "Hourly Test", 1, 1, { 500 }, 3, 1, t0)
+    M.RecordItemSnapshot(id, "Hourly Test", 1, 1, { 450 }, 3, 1, t0 + 600)
+    M.RecordItemSnapshot(id, "Hourly Test", 1, 1, { 700 }, 2, 1, t0 + 3600)
+    local rec = M.GetRecord(id)
+    fails(#rec.hr == 2, "two hours scanned give two hourly points, got " .. #rec.hr)
+    fails(rec.hr[1].lo == 450, "the later scan in the same hour wins")
+    fails(rec.hr[2].lo == 700, "next hour is its own point")
+    local c = rec.hist[#rec.hist]
+    fails(c.lo == 450 and c.last == 700, "day keeps its low (450) and the latest scan (700)")
+    M.RecordItemSnapshot(id, "Hourly Test", 1, 1, { 650 }, 2, 1, t0 + 3 * 86400)
+    fails(#rec.hr == 1 and rec.hr[1].lo == 650, "hourly points older than 48 hours are dropped")
+    rec.hr[1].t = t0
+    M.PruneHistory(t0 + 3 * 86400)
+    fails(rec.hr == nil, "login prune clears expired hourly points")
+    M.DB().items[id] = nil
+end
+
 print("OK market")

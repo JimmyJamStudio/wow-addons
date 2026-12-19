@@ -25,7 +25,7 @@ local activeTab = "movers"  -- "movers" | "sell" | "watch" | "all"
 local userPickedTab = false
 local dropsShown = 10
 local risesShown = 10
-local activeRange = 14      -- 7 | 14 | 30 | 45
+local activeRange = 14      -- 0 (48 hours, hourly) | 7 | 14 | 30 | 45 days
 local selectedID = nil
 local activeShopKey = nil
 local searchQuery = ""
@@ -44,6 +44,50 @@ local function dayLabel(dayNum)
         if ok and s then return s end
     end
     return "D" .. tostring(dayNum)
+end
+
+local function hourLabel(ts)
+    local dateFn = date or (_G.os and _G.os.date)
+    if dateFn and ts then
+        local ok, s = pcall(dateFn, "%a %H:%M", ts)
+        if ok and s then return s end
+    end
+    return ""
+end
+
+-- Chart points: { p = price plotted, lo, med, hi, v, label, last }. Days plot the day's
+-- lowest price, except today, which plots the latest scan. The 48H view plots one point
+-- per hour you scanned in.
+local function chartPoints(analysis)
+    local pts = {}
+    local now = (time and time()) or 0
+    if activeRange == 0 then
+        for _, h in ipairs(analysis.hours or {}) do
+            if h.t and h.t >= now - 2 * 86400 then
+                pts[#pts + 1] = { p = h.lo or h.med, lo = h.lo, med = h.med, hi = h.hi, v = h.v,
+                                  label = hourLabel(h.t) }
+            end
+        end
+        return pts
+    end
+    local full = analysis.hist or {}
+    local nFull = #full
+    if nFull == 0 then return pts end
+    local today = math.floor(now / 86400)
+    local latestDay = full[nFull].d or 0
+    for i = 1, nFull do
+        local c = full[i]
+        if activeRange >= 45 or (latestDay - (c.d or latestDay)) <= activeRange then
+            local isToday = c.d == today and c.last
+            pts[#pts + 1] = { p = (isToday and c.last) or c.lo or c.med, lo = c.lo, med = c.med, hi = c.hi,
+                              v = c.v, label = dayLabel(c.d), last = isToday and c.last or nil }
+        end
+    end
+    if #pts == 0 then
+        local c = full[nFull]
+        pts[1] = { p = c.lo or c.med, lo = c.lo, med = c.med, hi = c.hi, v = c.v, label = dayLabel(c.d) }
+    end
+    return pts
 end
 
 ---------------------------------------------------------------------------
@@ -75,26 +119,22 @@ end
 
 local function renderChart(canvas, analysis)
     clearChartPool()
-    if not (canvas and analysis and analysis.hist and #analysis.hist > 0) then
-        if canvas and canvas.emptyFs then canvas.emptyFs:Show() end
+    local pts = (canvas and analysis and analysis.hist and #analysis.hist > 0) and chartPoints(analysis) or {}
+    if canvas and canvas.emptyFs and canvas.emptyFs.defaultText then
+        canvas.emptyFs:SetText(canvas.emptyFs.defaultText)
+    end
+    if #pts == 0 then
+        if canvas and canvas.emptyFs then
+            if analysis and activeRange == 0 then
+                canvas.emptyFs:SetText("|cff8a909eNo scans of this item in the last 48 hours.\nScan the AH a few times a day to see hour-by-hour prices.|r")
+            end
+            canvas.emptyFs:Show()
+        end
         if canvas and canvas.avgLine then canvas.avgLine:Hide() end
         if canvas and canvas.avgLbl  then canvas.avgLbl:Hide() end
         return
     end
     if canvas.emptyFs then canvas.emptyFs:Hide() end
-
-    -- Slice history to selected day range
-    local full = analysis.hist
-    local nFull = #full
-    local latestDay = full[nFull].d or 0
-    local pts = {}
-    for i = 1, nFull do
-        local c = full[i]
-        if activeRange >= 45 or (latestDay - (c.d or latestDay)) <= activeRange then
-            pts[#pts + 1] = c
-        end
-    end
-    if #pts == 0 then pts[1] = full[nFull] end
 
     local n = #pts
     local plotL, plotR = 12, 68  -- leave 68px on right for gold/silver Y-axis labels
@@ -109,7 +149,7 @@ local function renderChart(canvas, analysis)
     -- Min/Max price and Max volume across sliced range
     local minP, maxP, maxV = math.huge, 0, 1
     for _, c in ipairs(pts) do
-        local p = c.lo or c.med or 1
+        local p = c.p or 1
         if p < minP then minP = p end
         if p > maxP then maxP = p end
         if (c.v or 0) > maxV then maxV = c.v or 0 end
@@ -164,7 +204,7 @@ local function renderChart(canvas, analysis)
 
     for i, c in ipairs(pts) do
         local cx = plotL + (i - 0.5) * colW
-        local p = c.lo or c.med or minP
+        local p = c.p or minP
         local cy = priceBaseY + ((p - minP) / spanP) * priceH
         coords[i] = { x = cx, y = cy, c = c }
 
@@ -201,8 +241,13 @@ local function renderChart(canvas, analysis)
         hit:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(itemTitle .. " — " .. dayLabel(cRef.d), 0.2, 0.95, 0.62)
-            GameTooltip:AddDoubleLine("Min Buyout:", Mk.FormatGold(cRef.lo), 0.80, 0.85, 0.92, 1, 1, 1)
+            GameTooltip:AddLine(itemTitle .. " — " .. cRef.label, 0.2, 0.95, 0.62)
+            if cRef.last then
+                GameTooltip:AddDoubleLine("Latest scan:", Mk.FormatGold(cRef.last), 0.80, 0.85, 0.92, 1, 1, 1)
+                GameTooltip:AddDoubleLine("Lowest today:", Mk.FormatGold(cRef.lo), 0.80, 0.85, 0.92, 1, 1, 1)
+            else
+                GameTooltip:AddDoubleLine("Min Buyout:", Mk.FormatGold(cRef.lo), 0.80, 0.85, 0.92, 1, 1, 1)
+            end
             if cRef.med then
                 GameTooltip:AddDoubleLine("Median:", Mk.FormatGold(cRef.med), 0.80, 0.85, 0.92, 1, 1, 1)
             end
@@ -250,9 +295,9 @@ local function renderChart(canvas, analysis)
     end
 
     -- X-axis date labels (start, middle, latest)
-    if canvas.xStart then canvas.xStart:SetText(dayLabel(pts[1].d)) end
-    if canvas.xMid   then canvas.xMid:SetText(n >= 3 and dayLabel(pts[math.ceil(n / 2)].d) or "") end
-    if canvas.xEnd   then canvas.xEnd:SetText(n >= 2 and dayLabel(pts[n].d) or "") end
+    if canvas.xStart then canvas.xStart:SetText(pts[1].label) end
+    if canvas.xMid   then canvas.xMid:SetText(n >= 3 and pts[math.ceil(n / 2)].label or "") end
+    if canvas.xEnd   then canvas.xEnd:SetText(n >= 2 and pts[n].label or "") end
 end
 
 ---------------------------------------------------------------------------
@@ -601,13 +646,22 @@ local function buildWindow()
     -- Chart Header + Timeframe Pills (7D / 14D / 30D / ALL)
     local cHdr = right:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     cHdr:SetPoint("TOPLEFT", 12, -142)
-    cHdr:SetText("|cff33f29ePRICE & VOLUME HISTORY|r  |cff7c8594(hover bars for daily breakdown)|r")
+    cHdr:SetText("|cff33f29ePRICE & VOLUME HISTORY|r  |cff7c8594(hover a bar for details)|r")
 
     win.rangeBtns = {}
-    local rDefs = { { 7, "7D" }, { 14, "14D" }, { 30, "30D" }, { 45, "ALL" } }
+    local rDefs = { { 0, "48H" }, { 7, "7D" }, { 14, "14D" }, { 30, "30D" }, { 45, "ALL" } }
     for idx, rd in ipairs(rDefs) do
         local rb = T.Button(right, 38, 18, rd[2], { small = true })
-        rb:SetPoint("TOPRIGHT", -10 - (4 - idx) * 42, -138)
+        rb:SetPoint("TOPRIGHT", -10 - (#rDefs - idx) * 42, -138)
+        if rd[1] == 0 then
+            rb:HookScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine("Last 48 hours", 1, 1, 1)
+                GameTooltip:AddLine("One point per hour you scanned in. Scan a few times a day to see prices move within the day.", 0.8, 0.85, 0.92, true)
+                GameTooltip:Show()
+            end)
+            rb:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        end
         rb._days = rd[1]
         local dVal = rd[1]
         rb:SetScript("OnClick", function()
@@ -671,6 +725,7 @@ local function buildWindow()
     canvas.emptyFs:SetWidth(420)
     canvas.emptyFs:SetJustifyH("CENTER")
     canvas.emptyFs:SetText("|cff8a909eNo Auction House history yet.\nVisit any Auctioneer and click |cff33f29eScan AH|r (or browse normally) to start tracking price & volume charts!|r")
+    canvas.emptyFs.defaultText = canvas.emptyFs:GetText()
     win.canvas = canvas
 
     -- Bottom Actionable Insight Card

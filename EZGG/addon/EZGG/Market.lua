@@ -9,6 +9,8 @@ FP.Market = M
 
 local MAX_HISTORY_DAYS = 45
 local DAY_SEC = 86400
+local HOUR_SEC = 3600
+local HOURLY_KEEP_SEC = 2 * DAY_SEC -- hourly points (several scans a day) are kept this long
 local PROCESS_BATCH_SIZE = 450 -- chunk size per frame so 25k auctions never freeze the client
 local STALE_DAYS = 7           -- prices last seen longer ago than this never raise Buy/Sell signals
 -- Signals. A full scan only sees each item's cheapest listing, and on a thin AH that floor
@@ -234,7 +236,8 @@ function M.RecordItemSnapshot(itemID, name, icon, quality, prices, totalVol, lis
     rec.vol  = totalVol or #prices
     rec.cnt  = listingCount or #prices
 
-    -- Update today's candle or append a new daily candle
+    -- Update today's candle or append a new daily candle. lo is the day's lowest;
+    -- last is the latest scan's cheapest, which the chart shows for today.
     local hist = rec.hist
     local lastC = hist[#hist]
     if lastC and lastC.d == day then
@@ -242,11 +245,28 @@ function M.RecordItemSnapshot(itemID, name, icon, quality, prices, totalVol, lis
         lastC.hi  = math.max(lastC.hi or hi, hi)
         lastC.med = med
         lastC.v   = math.max(lastC.v or 0, rec.vol)
+        lastC.last = lo
     else
-        hist[#hist + 1] = { d = day, lo = lo, hi = hi, med = med, v = rec.vol }
+        hist[#hist + 1] = { d = day, lo = lo, hi = hi, med = med, v = rec.vol, last = lo }
         while #hist > MAX_HISTORY_DAYS do
             table.remove(hist, 1)
         end
+    end
+
+    -- Hourly points for the 48H chart: one per hour, the latest scan in that hour wins.
+    local hour = math.floor(nowT / HOUR_SEC) * HOUR_SEC
+    local hr = rec.hr or {}
+    rec.hr = hr
+    local at = #hr + 1
+    while at > 1 and hr[at - 1].t >= hour do at = at - 1 end
+    local same = hr[at]
+    if same and same.t == hour then
+        same.lo, same.med, same.hi, same.v = lo, med, hi, rec.vol
+    else
+        table.insert(hr, at, { t = hour, lo = lo, med = med, hi = hi, v = rec.vol })
+    end
+    while hr[1] and hr[1].t < nowT - HOURLY_KEEP_SEC do
+        table.remove(hr, 1)
     end
     return rec
 end
@@ -1450,6 +1470,7 @@ local function analyzeCore(itemID)
         bagValue  = 0,
         days      = n,
         hist      = hist,
+        hours     = rec.hr,
     }
     -- Don't cache an unresolved name/icon: the item info may arrive a moment later.
     if resolvedName and resolvedIcon then
@@ -2074,6 +2095,13 @@ function M.PruneHistory(nowT)
                     if (c.d or 0) >= cutoffDay then keep[#keep + 1] = c end
                 end
                 if #keep ~= #hist then rec.hist = keep end
+            end
+            if rec.hr then
+                local keep = {}
+                for _, h in ipairs(rec.hr) do
+                    if (h.t or 0) >= nowT - HOURLY_KEEP_SEC then keep[#keep + 1] = h end
+                end
+                rec.hr = #keep > 0 and keep or nil
             end
             if not watch[id] and (rec.last or 0) < cutoffT then
                 rdb.items[id] = nil

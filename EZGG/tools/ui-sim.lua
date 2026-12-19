@@ -762,6 +762,20 @@ if target == "all" or target == "market" then
     FP.MarketUI.Update()
     snap("market_chart", "EZGG Market — Price & Volume Stock Chart", _G.EZGGMarketFrame)
 
+    -- Several scans a day: the 48H view plots one point per scanned hour.
+    local intraday = { 10400, 10100, 9900, 10600, 11200, 10800, 9700, 9500, 9800 }
+    for i, p in ipairs(intraday) do
+        FP.Market.RecordItemSnapshot(13466, "Plaguebloom", 134218, 1, { p, p + 600 }, 90 + i * 2, 14, nowTS - (#intraday - i) * 5 * 3600)
+    end
+    local function pickRange(days)
+        for _, f in ipairs(allFrames) do
+            if f._days == days then f:Click() end
+        end
+    end
+    pickRange(0)
+    snap("market_48h", "EZGG Market — 48 hour view (several scans a day)", _G.EZGGMarketFrame)
+    pickRange(14)
+
     -- A full scan's worth of items: the All list must scroll to the last one.
     for i = 1, 300 do
         FP.Market.RecordItemSnapshot(50000 + i, string.format("Scan Item %03d", i), 134400, 1, { 1000 + i, 1100 + i }, 10, 2, nowTS)
