@@ -73,7 +73,8 @@ if ($luajit) {
             @("tools\test-fishing.lua",    "addon\EZGG"),
             @("tools\test-core.lua",       "addon\EZGG"),
             @("tools\test-restock.lua",    "addon\EZGG"),
-            @("tools\test-market-mail.lua", "addon\EZGG")
+            @("tools\test-market-mail.lua", "addon\EZGG"),
+            @("tools\test-news.lua",       "addon\EZGG")
         )
         foreach ($t in $tests) {
             & $luajit $t[0] $t[1] | Out-Null
@@ -86,11 +87,23 @@ if ($luajit) {
     } finally { Pop-Location }
 }
 
+# The data uploader isn't part of the add-on, but its tests run with the rest.
+Write-Host "== Testing the data uploader..." -ForegroundColor Cyan
+& pwsh -NoProfile -File (Join-Path $toolsDir "uploader\test-uploader.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: tools\uploader\test-uploader.ps1" -ForegroundColor Red; exit 1 }
+Write-Host "  OK tools\uploader\test-uploader.ps1" -ForegroundColor Green
+
 # 3. Read version from EZGG.toc
 $version = "0.1.0"
 $tocFile = Join-Path $addonSrc "EZGG.toc"
 $verLine = Get-Content $tocFile | Where-Object { $_ -match "^##\s*Version:\s*(.+)$" } | Select-Object -First 1
 if ($verLine -match "^##\s*Version:\s*(.+)$") { $version = $Matches[1].Trim() }
+
+# Players see News.lua's card after updating; a release without one says nothing.
+$newsFile = Join-Path $addonSrc "News.lua"
+if (-not (Select-String -Path $newsFile -SimpleMatch "version = `"$version`"" -Quiet)) {
+    Write-Host "Note: News.lua has no 'What's new' card for $version. Add one before releasing if anything changes how EZGG works." -ForegroundColor Yellow
+}
 
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 $stageBase = Join-Path $distDir "_stage"

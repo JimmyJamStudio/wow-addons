@@ -14,3 +14,10 @@ __pycache__/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Secrets
+.env
+.env.*
+
+# Cloudflare local dev state
+.wrangler/

@@ -1,0 +1,12 @@
+name = "ezgg-data"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ezgg-data"
+database_id = "REPLACE_AFTER_CREATE"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "ezgg-uploads"
