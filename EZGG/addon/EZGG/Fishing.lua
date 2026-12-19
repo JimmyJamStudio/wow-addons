@@ -1096,23 +1096,16 @@ local function buildButton()
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
     hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
-    b:SetScript("OnDragStart", function(self)
-        if InCombatLockdown and InCombatLockdown() then return end
-        if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
-            self._dragging = true
-            self:StartMoving()
-            if FP.Layout and FP.Layout.BeginUtilityDrag then FP.Layout.BeginUtilityDrag("fishBtn", self) end
-        end
-    end)
-    b:SetScript("OnDragStop", function(self) FP.Layout.FinishUtilityDrag("fishBtn", self) end)
+    b:SetScript("OnDragStart", function(self) FP.Layout.StartButtonDrag("fishBtn", self) end)
+    b:SetScript("OnDragStop", function(self) FP.Layout.StopButtonDrag("fishBtn", self) end)
     b:SetScript("OnMouseWheel", function(self, delta)
         if (InCombatLockdown and InCombatLockdown()) or not (IsControlKeyDown and IsControlKeyDown()) then return end
         local nxt = math.floor(((self:GetScale() or 1) + delta * 0.05) * 100 + 0.5) / 100
         if FP.Layout and FP.Layout.SetHUDScale then FP.Layout.SetHUDScale("fishBtn", self, nxt) end
     end)
     b:SetScript("OnClick", function(self, button)
-        if self._dragAt and GetTime and GetTime() - self._dragAt < 0.2 then return end
-        if button == "RightButton" then
+        if FP.Layout.JustDragged(self) then return end
+        if not FP.Layout.IsUseClick(button) then
             FP.UI.PickList(self, {
                 { header = "Fishing" },
                 { text = "Fishing options (key, double-click, lures)", value = function() if FP.Tweaks and FP.Tweaks.Show then FP.Tweaks.Show() end end },
@@ -1135,10 +1128,11 @@ local function buildButton()
 end
 
 function F.ShowTooltip(self)
+    local use, edit = FP.Layout.ClickWords()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     if F.GearOn() then
         GameTooltip:AddLine("Fishing gear: ON", 0.20, 0.95, 0.62)
-        GameTooltip:AddLine("Click: put your gear back on", 1, 1, 1, true)
+        GameTooltip:AddLine(use .. ": put your gear back on", 1, 1, 1, true)
         for _, e in pairs(gearDB().saved) do
             if e.id then GameTooltip:AddLine("   " .. (e.name or itemName(e.id)), 0.75, 0.78, 0.84) end
         end
@@ -1148,7 +1142,7 @@ function F.ShowTooltip(self)
         GameTooltip:AddLine("Mounting up puts it back too.", 0.85, 0.88, 0.94, true)
     else
         GameTooltip:AddLine("Fishing gear: OFF", 0.75, 0.78, 0.84)
-        GameTooltip:AddLine("Click: put on", 1, 1, 1, true)
+        GameTooltip:AddLine(use .. ": put on", 1, 1, 1, true)
         local pole = F.FindBestPoleInBags()
         if pole then GameTooltip:AddLine("   " .. itemName(pole), 0.75, 0.78, 0.84) end
         for _, c in pairs(F.PlanGear()) do
@@ -1157,7 +1151,8 @@ function F.ShowTooltip(self)
         GameTooltip:AddLine("Your own gear is remembered and locked until it's back on.", 0.85, 0.88, 0.94, true)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: options / hide  ·  Shift+Drag: move or snap to bar (Alt: free)  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint(edit .. ": options / hide"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint(FP.Layout.MOVE_HINT), 1, 1, 1, true)
     GameTooltip:Show()
 end
 

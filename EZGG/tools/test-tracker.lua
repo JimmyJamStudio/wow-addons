@@ -148,7 +148,7 @@ local FP = {
     db = {
         goals = {},
         bank = { all = {} },
-        tracker = { zoneQuests = true, showTrackedInZones = false, autoCollapseZones = true, hideBlizzTracker = false },
+        tracker = { zoneQuests = true, showTrackedInZones = false, autoCollapseZones = true, hideBlizzTracker = true },
         hudStyle = "glass",
         hudFont = "sans",
         hudFontSize = "normal",

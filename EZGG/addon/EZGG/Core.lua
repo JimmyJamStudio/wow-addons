@@ -113,7 +113,7 @@ local DEFAULTS = {
         zoneQuests = true,
         showTrackedInZones = true, -- tracked dungeon/attunement quests also listed under their zone
         autoCollapseZones = true,
-        hideBlizzTracker = false,
+        hideBlizzTracker = true,  -- EZGG's tracker replaces Blizzard's and Questie's on-screen lists
     },
     mountBtn = { shown = true, onlyMounted = false, preferEpic = true, mode = "random", pick = nil },
     triggers = {
@@ -240,6 +240,11 @@ FP:On("ADDON_LOADED", function(_, name)
         FP.db.minimap.v2DefaultShown = true
     end
     fill(FP.db, DEFAULTS)
+    -- Hiding other trackers used to be off by default; switch it on once, then respect unticking it.
+    if FP.db.tracker.hideExtDefaultOn == nil then
+        FP.db.tracker.hideBlizzTracker = true
+        FP.db.tracker.hideExtDefaultOn = true
+    end
     FP.VERSION = getAddonVersion()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, VER_PREFIX)
@@ -322,6 +327,7 @@ local HELP = {
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
     "/ezgg minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/ezgg macros - class macros and the weapon swap builder",
+    "/ezgg news - what changed in the latest update",
     "/ezgg version - add-on and recipe data versions",
     "/ezgg addons - optional add-ons EZGG works with, and which you have",
     "/ezgg counter - show or hide the on-screen counter",
@@ -623,6 +629,8 @@ SlashCmdList.EZGG = function(msg)
             FP:Print(string.format("  %s%s|r: %s%s%s", have and "|cff40ff40" or "|cffffd240", o.name,
                 o.with, have and "" or (" |cff808080(without it: " .. o.without .. ")|r"), link))
         end
+    elseif cmd == "news" or cmd == "whatsnew" or cmd == "new" then
+        if FP.News then FP.News.Show(true) end
     elseif cmd == "version" then
         local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         local mine = meta and meta(ADDON, "Version") or "?"

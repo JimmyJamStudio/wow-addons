@@ -58,16 +58,26 @@ local function paint(b)
     b.text:SetText(text or "")
 end
 
+-- Put the action on the mouse button(s) the click mode uses; the other click opens the menu.
+local function applyAction(b, a)
+    for _,s in ipairs({"1","2"}) do
+        for _,name in ipairs({"type","item","spell","macro"}) do b:SetAttribute(name..s, nil) end
+    end
+    b:SetAttribute("shift-type2", nil)
+    if a and (a.kind == "spell" or a.kind == "item" or a.kind == "macro") then
+        local value = a.kind == "item" and ("item:"..a.id) or a.id
+        for _,s in ipairs(L.UseSuffixes()) do
+            b:SetAttribute(a.kind..s, value)
+            b:SetAttribute("type"..s, a.kind)
+        end
+        -- "" is a no-op; nil would fall back to type2 and use the item instead of opening the menu.
+        if L.ClickMode() == "both" then b:SetAttribute("shift-type2", "") end
+    end
+end
+
 local function bind(b, a)
     config()[b.index] = a
-    b:SetAttribute("type1", nil)
-    b:SetAttribute("item1", nil)
-    b:SetAttribute("spell1", nil)
-    b:SetAttribute("macro1", nil)
-    if a.kind == "spell" or a.kind == "item" or a.kind == "macro" then
-        b:SetAttribute(a.kind.."1", a.kind == "item" and ("item:"..a.id) or a.id)
-        b:SetAttribute("type1", a.kind)
-    end
+    applyAction(b, a)
     paint(b)
     if manager and manager:IsShown() then manager:refresh() end
 end
@@ -129,8 +139,10 @@ local function tooltip(b)
     elseif a.kind == "macro" then GameTooltip:AddLine("Macro  "..a.id)
     elseif byName[a.id] then GameTooltip:AddLine(byName[a.id][2])
     else GameTooltip:AddLine("Floating button "..b.index,0.2,0.95,0.62) end
-    GameTooltip:AddLine("Drop an item, spell or macro. Right-click for options.",0.9,0.93,1,true)
-    GameTooltip:AddLine("Shift-drag to snap  ·  Alt to skip  ·  Ctrl-wheel to resize",0.7,0.8,0.9,true)
+    local use, edit = L.ClickWords()
+    GameTooltip:AddLine("Drop an item, spell or macro.",0.9,0.93,1,true)
+    GameTooltip:AddLine(T.FormatHint(use..": use  ·  "..edit..": options"),1,1,1,true)
+    GameTooltip:AddLine(T.FormatHint(L.MOVE_HINT),1,1,1,true)
     GameTooltip:Show()
 end
 
@@ -165,21 +177,31 @@ local function create(i)
     b:SetScript("OnEnter",tooltip)
     b:SetScript("OnLeave",function() GameTooltip:Hide() end)
     b:SetScript("OnDragStart",function(self)
-        if not IsShiftKeyDown() or blocked() or (FP.db.counter and FP.db.counter.locked) then return end
-        self._dragging = true
-        self:StartMoving()
-        if L.BeginUtilityDrag then L.BeginUtilityDrag(key, self) end
+        if blocked() then return end
+        L.StartButtonDrag(key, self)
     end)
-    b:SetScript("OnDragStop",function(self) L.FinishUtilityDrag(key,self) end)
+    b:SetScript("OnDragStop",function(self) L.StopButtonDrag(key,self) end)
     b:SetScript("OnMouseWheel",function(self,delta)
         if IsControlKeyDown() and not blocked() then
             L.SetHUDScale(key,self,self:GetScale()+delta*0.05)
         end
     end)
+    -- Letting go after a drag must not use the item: blank the action for this one click.
+    b:SetScript("PreClick",function(self)
+        if L.JustDragged(self) and not (InCombatLockdown and InCombatLockdown()) then
+            self._blanked = true
+            for _,s in ipairs({"1","2"}) do self:SetAttribute("type"..s, "") end
+        end
+    end)
     b:SetScript("PostClick",function(self,button)
-        if self._dragging or (self._dragAt and GetTime()-self._dragAt<0.2) then return end
+        if self._blanked then
+            self._blanked = nil
+            applyAction(self, config()[i])
+            return
+        end
+        if L.JustDragged(self) then return end
         local a = config()[i]
-        if button=="RightButton" or not a.kind then menu(self)
+        if not a.kind or not L.IsUseClick(button) then menu(self)
         elseif a.kind=="shortcut" and byName[a.id] and not blocked() then byName[a.id][4]() end
     end)
     L.RegisterHUD({
@@ -204,11 +226,11 @@ local function add(preferred)
     for i=1,B.limit do
         if not config()[i] and (not preferred or preferred==i) then
             local b = show(i,{})
-            FP:Print("Button "..i.." created. Drop an item, spell or macro, or right-click for shortcuts.")
+            FP:Print("Button "..i.." created. Drop an item, spell or macro, or "..select(2, L.ClickWords()):lower().." for shortcuts.")
             return b
         end
     end
-    FP:Print("All "..B.limit.." floating buttons are in use. Right-click one to change or remove it.")
+    FP:Print("All "..B.limit.." floating buttons are in use. "..select(2, L.ClickWords()).." one to change or remove it.")
 end
 
 function B.Add() return add() end
@@ -227,7 +249,7 @@ function B.Manager(win)
         return fs
     end
     local summary=label(manager,0,4,670)
-    label(manager,0,28,880):SetText("Drop a spell, macro or bag item on a button. Shift-drag to snap, hold Alt to place freely, or Ctrl-scroll to resize.")
+    label(manager,0,28,880):SetText("Drop a spell, macro or bag item on a button. Drag to move or snap, Shift-drag to move its group, hold Alt to place freely, or Ctrl-scroll to resize.")
     local move=T.Button(manager,128,24,"Move buttons",{primary=true})
     move:SetPoint("TOPRIGHT",-4,0)
     move:SetScript("OnClick",function()
@@ -304,6 +326,12 @@ local function restore()
 end
 FP:On("PLAYER_LOGIN",restore)
 FP:On("PLAYER_REGEN_ENABLED",function() if pending then restore() end end)
+-- The potion bar's click mode changed: move every action to the new mouse button.
+function B.ApplyClickMode()
+    if InCombatLockdown and InCombatLockdown() then pending=true return end
+    for i,b in pairs(frames) do applyAction(b, config()[i]) end
+end
+
 local function repaint()
     for _,b in pairs(frames) do if b:IsShown() then paint(b) end end
 end

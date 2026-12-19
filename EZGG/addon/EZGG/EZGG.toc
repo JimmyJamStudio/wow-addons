@@ -16,6 +16,7 @@ libs\LibProfessionDB\LibProfessionDB.xml
 
 Core.lua
 Theme.lua
+News.lua
 Waypoint.lua
 RecipeFixes.lua
 Items.lua

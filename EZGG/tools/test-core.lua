@@ -146,4 +146,15 @@ secrets["V:9.9.9"] = true
 fire("CHAT_MSG_ADDON", "EZGGVer", "V:9.9.9", "GUILD", "Secret")
 fails(FP.newestPeerVersion == "0.5.1", "Secret payload is ignored")
 
+-- 4. Hiding Blizzard's and Questie's trackers is on by default, switched on once for older characters
+EZGGCharDB = nil
+fire("ADDON_LOADED", "EZGG")
+fails(FP.db.tracker.hideBlizzTracker == true, "New character hides other trackers")
+EZGGCharDB = { tracker = { hideBlizzTracker = false } }
+fire("ADDON_LOADED", "EZGG")
+fails(FP.db.tracker.hideBlizzTracker == true, "Older character saved with it off is switched on once")
+FP.db.tracker.hideBlizzTracker = false
+fire("ADDON_LOADED", "EZGG")
+fails(FP.db.tracker.hideBlizzTracker == false, "Unticking it afterwards is kept")
+
 print("OK core")

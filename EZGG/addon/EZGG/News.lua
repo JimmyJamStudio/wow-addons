@@ -1,0 +1,153 @@
+-- EZGG: "What's new" after an update. One short card per version with the changes
+-- that alter how something works, written to be understood at a glance. Shown once
+-- per account after updating (never on a fresh install); /ezgg news shows it again.
+local _, FP = ...
+local N = {}
+FP.News = N
+
+-- Newest first. Only what a player would trip over: one headline and one plain line
+-- each, three or four per version. The full list stays in CHANGELOG.md.
+N.ENTRIES = {
+    {
+        version = "0.3.45",
+        items = {
+            { "Right-click uses, left-click opens the menu",
+              "The mount, fishing, Argent Dawn and floating buttons now work like the potion bar. The bar's Click mode changes them all." },
+            { "Drag moves a button, Shift-drag moves the group",
+              "Shift-drag a button docked on the potion bar to move the bar with everything on it." },
+            { "Questie's quest list is hidden",
+              "EZGG's tracker replaces it, so the two don't overlap. Questie's map pins stay. Turn it back on in the tracker's menu." },
+        },
+    },
+}
+
+local function parts(v)
+    local a, b, c = tostring(v or ""):match("^(%d+)%.?(%d*)%.?(%d*)")
+    return tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
+end
+
+-- True when version a is newer than version b.
+function N.Newer(a, b)
+    local a1, a2, a3 = parts(a)
+    local b1, b2, b3 = parts(b)
+    if a1 ~= b1 then return a1 > b1 end
+    if a2 ~= b2 then return a2 > b2 end
+    return a3 > b3
+end
+
+-- Entries newer than `seen`, up to the running version.
+function N.Pending(seen, current)
+    local out = {}
+    for _, e in ipairs(N.ENTRIES) do
+        if N.Newer(e.version, seen) and not N.Newer(e.version, current) then out[#out + 1] = e end
+    end
+    return out
+end
+
+local function account()
+    if type(EZGGAccountDB) ~= "table" then EZGGAccountDB = {} end
+    return EZGGAccountDB
+end
+
+-- Read before anything else saves data, so a fresh install can be told apart from an update.
+local upgradedFrom, hadData
+FP:On("ADDON_LOADED", function(_, name)
+    if name ~= "EZGG" then return end
+    upgradedFrom = FP.db and FP.db.lastVersion
+    hadData = (type(EZGGMarketDB) == "table" and next(EZGGMarketDB) ~= nil)
+        or (type(EZGGLedgerDB) == "table" and next(EZGGLedgerDB) ~= nil)
+end)
+
+-- Which version's news has this account already seen? nil means nothing to show.
+function N.StartingPoint(seen, prevChar, existing, current)
+    if seen then return seen end
+    if prevChar then return prevChar end
+    if existing then return "0.0.0" end -- older EZGG on another character: show the latest card
+    return nil                          -- fresh install
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+local win
+
+local function build(list)
+    local T = FP.Theme
+    if not win then
+        win = T.Window("EZGGNewsWindow", 460, 300, "What's new in EZGG")
+        win.body = CreateFrame("Frame", nil, win)
+        win.body:SetPoint("TOPLEFT", 20, -50)
+        win.body:SetPoint("TOPRIGHT", -20, -50)
+        win.ok = T.Button(win, 120, 26, "Got it", { primary = true })
+        win.ok:SetPoint("BOTTOMRIGHT", -16, 14)
+        win.ok:SetScript("OnClick", function() win:Hide() end)
+        win.foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        win.foot:SetPoint("BOTTOMLEFT", 20, 20)
+        win.foot:SetText("/ezgg news shows this again")
+        win.lines = {}
+    end
+    for _, fs in ipairs(win.lines) do fs:Hide() end
+    local used, y = 0, 0
+    local function line(font, text, color, gap)
+        used = used + 1
+        local fs = win.lines[used]
+        if not fs then
+            fs = win.body:CreateFontString(nil, "OVERLAY", font)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(true)
+            win.lines[used] = fs
+        end
+        fs:SetFontObject(font)
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", 0, -y)
+        fs:SetWidth(420)
+        fs:SetText(text)
+        fs:SetTextColor(color[1], color[2], color[3])
+        fs:Show()
+        y = y + (fs:GetStringHeight() or 12) + (gap or 4)
+    end
+    for i, entry in ipairs(list) do
+        if i > 2 then break end -- someone who skipped many updates sees the two newest
+        line("GameFontDisableSmall", "Version " .. entry.version, { 0.62, 0.66, 0.72 }, 6)
+        for _, item in ipairs(entry.items) do
+            line("GameFontNormal", "•  " .. item[1], { 0.20, 0.95, 0.62 }, 2)
+            line("GameFontHighlightSmall", item[2], { 0.88, 0.90, 0.94 }, 10)
+        end
+        y = y + 4
+    end
+    win.body:SetHeight(math.max(y, 1))
+    win:SetHeight(50 + y + 50)
+    win:Show()
+end
+
+-- Shows the cards for what changed since `seen` (or the newest card when asked for).
+function N.Show(force)
+    local current = FP.VERSION
+    local list
+    if force then
+        list = { N.ENTRIES[1] }
+    else
+        local db = account()
+        local from = N.StartingPoint(db.newsSeen, upgradedFrom, hadData, current)
+        if current then db.newsSeen = current end
+        if not from then return end
+        list = N.Pending(from, current)
+        if #list == 0 then return end
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        N.waiting = list
+        return
+    end
+    build(list)
+end
+
+FP:On("PLAYER_LOGIN", function()
+    if C_Timer and C_Timer.After then C_Timer.After(4, function() N.Show() end) else N.Show() end
+end)
+FP:On("PLAYER_REGEN_ENABLED", function()
+    if N.waiting then
+        local list = N.waiting
+        N.waiting = nil
+        build(list)
+    end
+end)

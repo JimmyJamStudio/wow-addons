@@ -816,6 +816,12 @@ if target == "all" or target == "alerts" then
     GetTime = before
 end
 
+if target == "all" or target == "news" then
+    assert(loadfile(dir .. "/News.lua"))("EZGG", FP)
+    FP.News.Show(true)
+    snap("news", "What's new card after an update", _G.EZGGNewsWindow)
+end
+
 local f = assert(io.open(outPath, "w"))
 f:write(toJSON({ snapshots = snapshots }))
 f:close()

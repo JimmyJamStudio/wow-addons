@@ -1535,7 +1535,7 @@ function L.SetUtilityDock(on)
     if InCombatLockdown and InCombatLockdown() then
         FP:Print("Utility dock changes will apply after combat.")
     else
-        FP:Print(on and "Utility dock enabled. Shift-drag a button away to detach it." or "Utility buttons restored to their individual positions.")
+        FP:Print(on and "Utility dock enabled. Drag a button away to detach it." or "Utility buttons restored to their individual positions.")
     end
 end
 
@@ -1710,6 +1710,84 @@ function L.FinishUtilityDrag(key, frame)
     end
     frame:StopMovingOrSizing()
     L.SaveHUD(key, frame)
+end
+
+-- Every EZGG button follows the potion bar's click mode: "right" (Right-click
+-- uses, Left-click opens the menu; the default), "left", or "both" (either
+-- click uses, Shift+Right-click opens the menu).
+function L.ClickMode()
+    local m = FP.db and FP.db.potionBar and FP.db.potionBar.useClick
+    if m == "left" or m == "both" then return m end
+    return "right"
+end
+
+function L.IsUseClick(button)
+    local m = L.ClickMode()
+    if m == "both" then
+        return not (button == "RightButton" and IsShiftKeyDown and IsShiftKeyDown())
+    end
+    return button == (m == "left" and "LeftButton" or "RightButton")
+end
+
+-- Secure attribute suffixes ("1" left, "2" right) that should use the button.
+function L.UseSuffixes()
+    local m = L.ClickMode()
+    if m == "left" then return { "1" } end
+    if m == "right" then return { "2" } end
+    return { "1", "2" }
+end
+
+-- Tooltip wording: which click uses, which opens the menu.
+function L.ClickWords()
+    local m = L.ClickMode()
+    if m == "left" then return "Left-click", "Right-click" end
+    if m == "both" then return "Click", "Shift+Right-click" end
+    return "Right-click", "Left-click"
+end
+
+L.MOVE_HINT = "Drag: move  ·  Shift+Drag: move with the bar or group (Alt: free)  ·  Ctrl+Wheel: resize"
+
+-- The frame a Shift-drag moves: the potion bar for a docked button, otherwise
+-- the first button of the snapped chain.
+local function groupRoot(key)
+    local seen = {}
+    while key and not seen[key] do
+        seen[key] = true
+        local f = peekHUDFrame(key)
+        if isUtility[key] and f and f._dockX then return "potionBar" end
+        local snap = link(key)
+        if not snap then return key end
+        key = snap.to
+    end
+    return key
+end
+
+-- Drag moves one button; Shift-drag moves the bar or group it belongs to.
+function L.StartButtonDrag(key, frame)
+    if (InCombatLockdown and InCombatLockdown()) or (FP.db.counter and FP.db.counter.locked) then return end
+    local rootKey = (IsShiftKeyDown and IsShiftKeyDown()) and groupRoot(key) or key
+    local root = (rootKey == key) and frame or peekHUDFrame(rootKey)
+    if not (root and root.StartMoving) then return end
+    frame._groupRoot = (root ~= frame) and rootKey or nil
+    frame._dragging = true -- also set when the group moves, so the release isn't taken as a click
+    root._dragging = true
+    root:StartMoving()
+    L.BeginUtilityDrag(rootKey, root)
+end
+
+function L.StopButtonDrag(key, frame)
+    local rootKey = frame._groupRoot
+    if not rootKey then return L.FinishUtilityDrag(key, frame) end
+    frame._groupRoot = nil
+    frame._dragging = nil
+    frame._dragAt = GetTime and GetTime() or 0
+    local root = peekHUDFrame(rootKey)
+    if root then L.FinishUtilityDrag(rootKey, root) end
+end
+
+-- True right after a drag ends, when the mouse release must not count as a click.
+function L.JustDragged(frame)
+    return frame._dragging or (frame._dragAt and GetTime and (GetTime() - frame._dragAt) < 0.2) or false
 end
 
 -- Re-place the stacking pop-ups after something in their column shows or hides.

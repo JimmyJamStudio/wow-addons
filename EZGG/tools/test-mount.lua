@@ -219,8 +219,8 @@ local mb = _G.EZGGMountButton
 fails(not mb or not mb:IsShown(), "Character with 0 mounts keeps Mount button hidden cleanly")
 
 local function clickMount(mb)
-    if mb._scripts.PreClick then mb._scripts.PreClick(mb, "LeftButton") end
-    if mb._scripts.PostClick then mb._scripts.PostClick(mb, "LeftButton") end
+    if mb._scripts.PreClick then mb._scripts.PreClick(mb, "RightButton") end
+    if mb._scripts.PostClick then mb._scripts.PostClick(mb, "RightButton") end
 end
 
 -- 2. Level 40 with a 60% bag mount (Horn of the Brown Wolf): preferEpic=true falls back to 60%!
@@ -230,8 +230,8 @@ UI.UpdateMountButton()
 mb = _G.EZGGMountButton
 fails(mb and mb:IsShown(), "Character with 60% bag mount shows Mount button")
 clickMount(mb)
-fails(mb:GetAttribute("macrotext1") and mb:GetAttribute("macrotext1"):find("item:5668"),
-    "preferEpic=true falls back to 60% bag mount when no epic mount is usable: " .. tostring(mb:GetAttribute("macrotext1")))
+fails(mb:GetAttribute("macrotext2") and mb:GetAttribute("macrotext2"):find("item:5668"),
+    "preferEpic=true falls back to 60% bag mount when no epic mount is usable: " .. tostring(mb:GetAttribute("macrotext2")))
 
 -- 3. Level 60 with BOTH 60% + 100% epic mount -> preferEpic=true ONLY summons the 100% epic mount (ID 2)!
 playerLevel = 60
@@ -1199,30 +1199,118 @@ do
     GetCursorInfo=function() return "item",13446 end
     ClearCursor=function() end
     a._scripts.OnReceiveDrag(a)
-    fails(a:GetAttribute("item1")=="item:13446" and a:GetAttribute("type1")=="item","Bag drop")
+    fails(a:GetAttribute("item2")=="item:13446" and a:GetAttribute("type2")=="item","Bag drop")
     GetCursorInfo=function() return "spell",1,"spell",455 end
     a._scripts.OnReceiveDrag(a)
-    fails(a:GetAttribute("spell1")==455 and not a:GetAttribute("item1"),"Spell ID replaces item")
+    fails(a:GetAttribute("spell2")==455 and not a:GetAttribute("item2"),"Spell ID replaces item")
     local menu
     FP.UI.PickList=function(_,entries) menu=entries end
-    a._scripts.PostClick(a,"RightButton")
+    a._scripts.PostClick(a,"LeftButton")
     InCombatLockdown=function() return true end
     menu[#menu].value()
     fails(a:IsShown() and not FP.Buttons.Add(),"No combat removal or creation")
     InCombatLockdown=function() return false end
     menu[#menu].value()
     fails(not a:IsShown() and b.at[2]==UIParent and not L.GetHUD(b.key).snap,"Removing middle preserves branch")
-    fails(FP.Buttons.Add()==a and not a:GetAttribute("type1"),"Clean slot reuse")
+    fails(FP.Buttons.Add()==a and not a:GetAttribute("type2"),"Clean slot reuse")
     for i=3,12 do fails(FP.Buttons.Add(),"Add button "..i) end
     fails(not FP.Buttons.Add(),"Per-character cap")
     local panel=FP.Buttons.Manager(makeFrame("Frame"))
-    a._scripts.PostClick(a,"RightButton")
+    a._scripts.PostClick(a,"LeftButton")
     menu[4].value()
     fails(FP.db.floatingButtons[1].id=="Hub","Manager reflects an EZGG shortcut")
     menu[#menu].value()
     fails(not FP.db.floatingButtons[1],"Remove with manager open")
     panel:Hide()
     GetCursorInfo,ClearCursor,FP.UI.PickList=oldCursor,oldClear,oldPick
+end
+
+-- Every button follows the potion bar's click mode; drag moves one, Shift-drag moves the group.
+do
+    local L = FP.Layout
+    local oldPick = FP.UI.PickList
+    -- Snapping has its own tests above; here only which frame moves matters.
+    local oldBegin, oldSave = L.BeginUtilityDrag, L.SaveHUD
+    local saved
+    L.BeginUtilityDrag = function() end
+    L.SaveHUD = function(key) saved = key end
+    local menuOpened
+    FP.UI.PickList = function() menuOpened = true end
+    FP.db.floatingButtons = {}
+    local f = FP.Buttons.Add()
+    local oldCursor, oldClear = GetCursorInfo, ClearCursor
+    GetCursorInfo = function() return "item", 13446 end
+    ClearCursor = function() end
+    f._scripts.OnReceiveDrag(f)
+    GetCursorInfo, ClearCursor = oldCursor, oldClear
+    FP.db.potionBar = FP.db.potionBar or {}
+
+    FP.db.potionBar.useClick = "left"
+    FP.Buttons.ApplyClickMode()
+    fails(f:GetAttribute("type1") == "item" and f:GetAttribute("type2") == nil, "Left-click mode puts the item on left-click")
+    menuOpened = nil
+    f._scripts.PostClick(f, "RightButton")
+    fails(menuOpened, "Left-click mode: right-click opens the menu")
+    FP.db.potionBar.useClick = "both"
+    FP.Buttons.ApplyClickMode()
+    fails(f:GetAttribute("type1") == "item" and f:GetAttribute("type2") == "item" and f:GetAttribute("shift-type2") == "",
+        "Either mode: both clicks use, Shift+Right-click doesn't")
+    FP.db.potionBar.useClick = nil
+    FP.Buttons.ApplyClickMode()
+    fails(f:GetAttribute("type2") == "item" and f:GetAttribute("type1") == nil, "Default: right-click uses")
+    menuOpened = nil
+    f._scripts.PostClick(f, "LeftButton")
+    fails(menuOpened, "Default: left-click opens the menu")
+
+    -- Plain drag moves just this button (placed well away from everything else).
+    f._x, f._y = 900, 700
+    function f:GetLeft() return self._x end
+    function f:GetBottom() return self._y end
+    function f:SetPoint(...) self.at = {...} end
+    function f:GetPoint() return unpack(self.at or { "CENTER", UIParent, "CENTER", 0, 0 }) end
+    function f:ClearAllPoints() self.at = nil end
+    local moved
+    f.StartMoving = function(self) moved = self end
+    f.StopMovingOrSizing = function() end
+    IsShiftKeyDown = nil
+    f._scripts.OnDragStart(f)
+    fails(moved == f and f._dragging, "Drag moves the button itself")
+    -- Letting go over the button must not use the item or open the menu.
+    menuOpened = nil
+    f._scripts.PreClick(f, "RightButton")
+    fails(f:GetAttribute("type2") == "", "Release after a drag blanks the action")
+    f._scripts.PostClick(f, "RightButton")
+    fails(f:GetAttribute("type2") == "item" and not menuOpened, "Action restored after the release, no menu")
+    f._scripts.OnDragStop(f)
+    fails(not f._dragging, "Drag ends")
+
+    -- Shift-drag on a docked button moves the potion bar with everything on it.
+    local pbar = _G.EZGGPotionBar
+    local mount = _G.EZGGMountButton
+    local oldDock = mount._dockX
+    mount._dockX = 4
+    moved = nil
+    pbar.StartMoving = function(self) moved = self end
+    pbar.StopMovingOrSizing = function() end
+    mount.StartMoving = function(self) moved = self end
+    IsShiftKeyDown = function() return true end
+    mount._scripts.OnDragStart(mount)
+    IsShiftKeyDown = nil
+    fails(moved == pbar and pbar._dragging, "Shift-drag on a docked button moves the bar")
+    mount._scripts.OnDragStop(mount)
+    fails(not pbar._dragging and not mount._dragging and L.JustDragged(mount), "Bar drop ends the drag; the release isn't a click")
+    fails(saved == "potionBar", "The bar's new position is saved, not the button's")
+    mount._dockX, mount._dragAt = oldDock, nil
+
+    -- Locked layout: nothing moves.
+    FP.db.counter = FP.db.counter or {}
+    FP.db.counter.locked = true
+    moved = nil
+    f._scripts.OnDragStart(f)
+    fails(moved == nil, "Locked: drag doesn't move")
+    FP.db.counter.locked = nil
+    FP.UI.PickList = oldPick
+    L.BeginUtilityDrag, L.SaveHUD = oldBegin, oldSave
 end
 
 -- Both HUD menus share the same duration and suppression options.

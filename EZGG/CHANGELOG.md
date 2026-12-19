@@ -6,6 +6,7 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Added
 
+- A "What's new" card after updating EZGG: a few short lines on what changed in how things work, so nobody is caught out. It shows once per account a few seconds after login (never in combat, never on a fresh install). `/ezgg news` shows it again.
 - EZGG records your class's talent tree (names, ranks and tooltip text) at login, or on demand with `/ezgg talents`, so raid logs can be read with talent names. Raid logs list talents only as ID numbers. The record is account-wide and holds no character names.
 - Floating buttons (mount, fishing, trinket and your own) snap to any edge of the Quick Potion Bar when you Shift-drag them. They snap flush left, centered, flush right or anywhere along the edge. A green "SNAP" or "DOCK" preview shows where a button will land; hold Alt to place it freely.
 
@@ -17,6 +18,8 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Changed
 
+- All EZGG buttons now work the same way. Right-click uses a button and left-click opens its menu, like the potion bar. That covers the mount, fishing, Argent Dawn and floating buttons. Drag moves one button, and Shift-drag moves the whole group, or the potion bar with everything on it. Letting go after a drag never uses the button. If you switch the potion bar to left-click or either-click use, every button follows.
+- EZGG's tracker now hides Blizzard's and Questie's on-screen quest lists by default, so the two no longer overlap. Questie's map and minimap pins stay. Characters that had it off get it switched on once; untick "Hide Blizzard / Questie tracker" in the tracker's ≡ menu to show them again.
 - The status bar shows only icons and counts inside dungeons and raids, so it takes less of the screen. Hover it for the names. The right-click menu's new "Labels" row cycles between this, always showing labels, and icons only everywhere.
 - Restock messages show your target, as in "Food 12/20", the same as the counter and vendor panel. The "time for a food upgrade" note names the vendor tier you could buy, says food and drink in one line, and no longer nags at 60 when you already carry the best vendor food.
 

@@ -1452,17 +1452,8 @@ local function buildMountButton()
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
     hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
-    b:SetScript("OnDragStart", function(self)
-        if InCombatLockdown and InCombatLockdown() then return end
-        if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
-            self._dragging = true
-            self:StartMoving()
-            if FP.Layout and FP.Layout.BeginUtilityDrag then FP.Layout.BeginUtilityDrag("mountBtn", self) end
-        end
-    end)
-    b:SetScript("OnDragStop", function(self)
-        FP.Layout.FinishUtilityDrag("mountBtn", self)
-    end)
+    b:SetScript("OnDragStart", function(self) FP.Layout.StartButtonDrag("mountBtn", self) end)
+    b:SetScript("OnDragStop", function(self) FP.Layout.StopButtonDrag("mountBtn", self) end)
     b:SetScript("OnMouseWheel", function(self, delta)
         if not (IsControlKeyDown and IsControlKeyDown()) then return end
         if InCombatLockdown and InCombatLockdown() then return end
@@ -1475,45 +1466,47 @@ local function buildMountButton()
         else self:SetScale(nxt) end
     end)
 
+    -- The mount is picked at click time and put on the mouse button that was pressed
+    -- ("1" left, "2" right), so it follows the potion bar's click mode.
     b:SetScript("PreClick", function(self, button)
-        if button ~= "LeftButton" or self._dragging then
-            if not (InCombatLockdown and InCombatLockdown()) then self:SetAttribute("type1", nil) end
-            return
-        end
-        if self._dragAt and GetTime and (GetTime() - self._dragAt) < 0.2 then
-            if not (InCombatLockdown and InCombatLockdown()) then self:SetAttribute("type1", nil) end
-            return
-        end
-        local mounted = (IsMounted and IsMounted()) and true or false
         local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
-        if mounted then
-            if not inCombat then self:SetAttribute("type1", nil) end
+        local function clear()
+            if inCombat then return end
+            self:SetAttribute("type1", nil)
+            self:SetAttribute("type2", nil)
+        end
+        if FP.Layout.JustDragged(self) or not FP.Layout.IsUseClick(button) then
+            clear()
+            return
+        end
+        if IsMounted and IsMounted() then
+            clear()
             return
         end
         if inCombat then return end
+        clear()
         local m = chooseMount()
+        local n = (button == "RightButton") and "2" or "1"
         if m and m.kind == "item" then
             lastMountKey = m.key
             lastMountIcon = m.icon
             self._pendingSummon = nil
-            self:SetAttribute("type1", "macro")
-            self:SetAttribute("macrotext1", "/use item:" .. m.id)
+            self:SetAttribute("type" .. n, "macro")
+            self:SetAttribute("macrotext" .. n, "/use item:" .. m.id)
         else
             self._pendingSummon = m
-            self:SetAttribute("type1", nil)
         end
     end)
 
     b:SetScript("PostClick", function(self, button)
-        if self._dragAt and GetTime and (GetTime() - self._dragAt) < 0.2 then
+        if FP.Layout.JustDragged(self) then
             self._pendingSummon = nil
             return
         end
-        if button == "RightButton" then
+        if not FP.Layout.IsUseClick(button) then
             UI.PickList(self, mountPickEntries(true), function(fn) fn() end)
             return
         end
-        if button ~= "LeftButton" then return end
         if IsMounted and IsMounted() then
             self._pendingSummon = nil
             if Dismount then pcall(Dismount) end
@@ -1529,7 +1522,7 @@ local function buildMountButton()
             lastMountKey = m.key
             lastMountIcon = m.icon
             pcall(C_MountJournal.SummonByID, m.id)
-        elseif not m and self:GetAttribute("type1") == nil then
+        elseif not m and self:GetAttribute((button == "RightButton") and "type2" or "type1") == nil then
             FP:Print("No usable mounts found in your Mount Journal or bags.")
         end
     end)
@@ -1537,19 +1530,21 @@ local function buildMountButton()
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         local mounted = (IsMounted and IsMounted()) and true or false
+        local use, edit = FP.Layout.ClickWords()
         if mounted then
-            GameTooltip:AddLine("Click to Dismount", 1, 0.82, 0.25)
+            GameTooltip:AddLine(use .. " to Dismount", 1, 0.82, 0.25)
             if self._activeMountName then
                 GameTooltip:AddLine("Mounted on: " .. self._activeMountName, 0.85, 0.88, 0.94)
             end
         else
-            GameTooltip:AddLine("Click to Mount Up", 0.20, 0.95, 0.62)
+            GameTooltip:AddLine(use .. " to Mount Up", 0.20, 0.95, 0.62)
             local cfg = mountDB()
             local epicNote = (cfg.mode ~= "pick" and cfg.preferEpic ~= false) and " |cffa335ee(epic preferred)|r" or ""
             GameTooltip:AddLine("Mode: " .. mountModeLabel() .. epicNote, 0.90, 0.92, 0.96)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: pick mount or hide  ·  Shift+Drag: move or snap to bar (Alt: free)  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+        GameTooltip:AddLine(FP.Theme.FormatHint(edit .. ": pick mount or hide"), 1, 1, 1, true)
+        GameTooltip:AddLine(FP.Theme.FormatHint(FP.Layout.MOVE_HINT), 1, 1, 1, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2879,9 +2874,10 @@ local function showPotionSlotPicker(anchor, slotIdx)
     }
     entries[#entries + 1] = {
         text = string.format("Click mode: |cff33f29e%s|r", clickLabels[curClick]),
-        tip = "Switch between Right-click to use (bag style), Left-click to use (action bar style), or Either click uses (Shift+Right-click to edit).",
+        tip = "Switch between Right-click to use (bag style), Left-click to use (action bar style), or Either click uses (Shift+Right-click to edit). The mount, fishing, Dawn and floating buttons follow the same setting.",
         value = function()
             cfg.useClick = nextClick
+            if FP.Buttons and FP.Buttons.ApplyClickMode then FP.Buttons.ApplyClickMode() end
             UI.UpdatePotionBar()
             if UI.Update then UI.Update() end
         end,
@@ -2890,7 +2886,7 @@ local function showPotionSlotPicker(anchor, slotIdx)
         local enabled = FP.Layout.DockEnabled()
         entries[#entries + 1] = {
             text = enabled and "Separate utility buttons" or "|cff33f29eDock Mount and Dawn|r",
-            tip = "Group Mount and Dawn beside the potion bar. Shift-drag either away to detach it. /ezgg dock on reattaches both.",
+            tip = "Group Mount and Dawn beside the potion bar. Drag either away to detach it; Shift-drag moves the bar with them. /ezgg dock on reattaches both.",
             value = function() FP.Layout.SetUtilityDock(not enabled) end,
         }
     end
@@ -3264,20 +3260,20 @@ local function buildPotionBar()
                 end
                 GameTooltip:AddLine(useHint, 0.90, 0.93, 0.96)
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar and its buttons  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             elseif spec and spec.kind == "auto" and POT_AUTO_META[spec.auto] then
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx, 0.2, 0.95, 0.62)
                 GameTooltip:AddLine(POT_AUTO_META[spec.auto].label, 1, 0.82, 0.25)
                 GameTooltip:AddLine("None found in your bags right now — it will auto-fill as soon as you loot or buy one.", 0.85, 0.55, 0.45, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(editHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar and its buttons  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             else
                 GameTooltip:AddLine("EZGG Quick Potion Slot " .. slotIdx .. " (Empty)", 0.2, 0.95, 0.62)
                 GameTooltip:AddLine("Click to pick any potion, elixir, bandage, or buff food from your bags (or set Auto-Best), or drag one from your bags onto this slot.", 0.85, 0.88, 0.94, true)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(useHint, 0.72, 0.78, 0.86)
-                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
+                GameTooltip:AddLine(FP.Theme.FormatHint("Drag: Swap slots  ·  Shift+Drag: Move bar and its buttons  ·  Ctrl+Wheel: Resize"), 1, 1, 1, true)
             end
             GameTooltip:Show()
         end)
@@ -4414,6 +4410,7 @@ local function buildOptions()
         cb:SetPoint("LEFT", prevClk, "RIGHT", idx == 1 and 6 or 4, 0)
         cb:SetScript("OnClick", function()
             potDB().useClick = ck
+            if FP.Buttons and FP.Buttons.ApplyClickMode then FP.Buttons.ApplyClickMode() end
             UI.UpdatePotionBar()
             UI.Update()
         end)

@@ -354,17 +354,8 @@ local function build()
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
     hl:SetColorTexture(1, 0.86, 0.62, 0.10)
 
-    b:SetScript("OnDragStart", function(self)
-        if InCombatLockdown and InCombatLockdown() then return end
-        if (IsShiftKeyDown and IsShiftKeyDown()) and not (FP.db.counter and FP.db.counter.locked) then
-            self._dragging = true
-            self:StartMoving()
-            if FP.Layout and FP.Layout.BeginUtilityDrag then FP.Layout.BeginUtilityDrag("dawnBtn", self) end
-        end
-    end)
-    b:SetScript("OnDragStop", function(self)
-        FP.Layout.FinishUtilityDrag("dawnBtn", self)
-    end)
+    b:SetScript("OnDragStart", function(self) FP.Layout.StartButtonDrag("dawnBtn", self) end)
+    b:SetScript("OnDragStop", function(self) FP.Layout.StopButtonDrag("dawnBtn", self) end)
     b:SetScript("OnMouseWheel", function(self, delta)
         if inCombat() or not (IsControlKeyDown and IsControlKeyDown()) then return end
         local nxt = math.floor(((self:GetScale() or 1) + delta * 0.05) * 100 + 0.5) / 100
@@ -372,8 +363,8 @@ local function build()
         else self:SetScale(math.max(0.7, math.min(1.6, nxt))) end
     end)
     b:SetScript("OnClick", function(self, button)
-        if self._dragAt and GetTime and GetTime() - self._dragAt < 0.2 then return end
-        if button == "RightButton" then
+        if FP.Layout.JustDragged(self) then return end
+        if not FP.Layout.IsUseClick(button) then
             local c = cfg()
             local function mark(v) return (c.replace == v) and "|cff33f29e> |r" or "    " end
             FP.UI.PickList(self, {
@@ -398,6 +389,7 @@ local function build()
 end
 
 function D.ShowTooltip(self)
+    local use, edit = FP.Layout.ClickWords()
     local id, slot = D.Equipped()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     if id then
@@ -406,13 +398,13 @@ function D.ShowTooltip(self)
         local r = cfg().restore
         local best = D.BestBagTrinket()
         if r and r.slot == slot and r.itemID and findInBags(r.itemID) then
-            GameTooltip:AddLine("Click: swap " .. itemName(r.itemID) .. " back on", 1, 1, 1, true)
+            GameTooltip:AddLine(use .. ": swap " .. itemName(r.itemID) .. " back on", 1, 1, 1, true)
         elseif r and r.slot == slot and r.empty then
-            GameTooltip:AddLine("Click: take it off (the slot was empty)", 1, 1, 1, true)
+            GameTooltip:AddLine(use .. ": take it off (the slot was empty)", 1, 1, 1, true)
         elseif best then
-            GameTooltip:AddLine("Click: put on " .. itemName(best) .. " (your best trinket in your bags)", 1, 1, 1, true)
+            GameTooltip:AddLine(use .. ": put on " .. itemName(best) .. " (your best trinket in your bags)", 1, 1, 1, true)
         else
-            GameTooltip:AddLine("Click: take it off", 1, 1, 1, true)
+            GameTooltip:AddLine(use .. ": take it off", 1, 1, 1, true)
         end
     else
         local bagID = D.InBags()
@@ -420,7 +412,7 @@ function D.ShowTooltip(self)
         if bagID then
             local s = D.WorstSlot()
             local cur = equippedID(s)
-            GameTooltip:AddLine("Click: put " .. itemName(bagID) .. " on" ..
+            GameTooltip:AddLine(use .. ": put " .. itemName(bagID) .. " on" ..
                 (cur and (" in place of " .. itemName(cur)) or ""), 1, 1, 1, true)
         end
         if D.InDawnZone() then
@@ -429,7 +421,8 @@ function D.ShowTooltip(self)
     end
     if pending then GameTooltip:AddLine("Switching " .. pending .. " when combat ends.", 1, 0.82, 0.25) end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: which trinket / hide  ·  Shift+Drag: move or snap to bar (Alt: free)  ·  Ctrl+Wheel: resize"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint(edit .. ": which trinket / hide"), 1, 1, 1, true)
+    GameTooltip:AddLine(FP.Theme.FormatHint(FP.Layout.MOVE_HINT), 1, 1, 1, true)
     GameTooltip:Show()
 end
 
