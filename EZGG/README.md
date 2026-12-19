@@ -20,7 +20,7 @@
 
 ### Floating buttons
 
-Use **Gear & Macros → Floating Buttons**, `/ezgg button` or **+ Floating button** in the minimap or potion bar menu to add up to 12 per character. Drag a bag item, spellbook spell or existing macro onto one. Right-click to use it. Left-click to choose an EZGG shortcut, clear the assignment, add another button or remove it. Every EZGG button follows the potion bar's click mode, so switching the bar to left-click use switches these too.
+Use **Gear & Macros → Floating Buttons**, `/ezgg button` or **+ Floating button** in the minimap or potion bar menu to add up to 12 per character. Drag a bag item, spellbook spell or existing macro onto one. Left-click to use it, like an action bar. Right-click to choose an EZGG shortcut, clear the assignment, add another button or remove it. The mount, fishing and Argent Dawn buttons work the same way. To use right-click or either click instead, pick "Click mode" in any of these buttons' menus. The potion bar holds bag items, so it uses right-click like your bags and has its own click mode.
 
 Drag a button next to another button, or onto any side of the potion bar, and release within 16 UI units to snap above, below, left or right with a four-unit gap. Along the bar it snaps flush left, centered, flush right or anywhere in between. Drag moves one button; Shift-drag moves the whole group, or the bar with everything on it. Pull a follower away to split the group, or hold Alt as you release to skip snapping. Ctrl-wheel resizes a button. You can also use `/ezgg move`. Edit assignments and positions outside combat.
 

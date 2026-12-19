@@ -2866,7 +2866,22 @@ local function showPotionSlotPicker(anchor, slotIdx)
             if UI.Update then UI.Update() end
         end,
     }
-    entries[#entries + 1] = FP.Layout.ClickModeEntry()
+    local curClick = cfg.useClick or "right"
+    local nextClick = (curClick == "right" and "left") or (curClick == "left" and "both") or "right"
+    local clickLabels = {
+        right = "Right-click uses (bag style)",
+        left  = "Left-click uses (action bar style)",
+        both  = "Either click uses (Shift+Right edits)",
+    }
+    entries[#entries + 1] = {
+        text = string.format("Click mode: |cff33f29e%s|r", clickLabels[curClick]),
+        tip = "Switch between Right-click to use (bag style), Left-click to use (action bar style), or Either click uses (Shift+Right-click to edit). This is the potion bar's own setting; the mount, fishing, Argent Dawn and floating buttons have theirs in their menus.",
+        value = function()
+            cfg.useClick = nextClick
+            UI.UpdatePotionBar()
+            if UI.Update then UI.Update() end
+        end,
+    }
     if FP.Layout then
         local enabled = FP.Layout.DockEnabled()
         entries[#entries + 1] = {
@@ -4329,6 +4344,23 @@ local function buildOptions()
         GameTooltip:Show()
     end)
     mountRow.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Click mode of the mount, fishing, Argent Dawn and floating buttons.
+    mountRow:SetSize(616, 70)
+    mountRow.clickLbl = mountRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    mountRow.clickLbl:SetPoint("TOPLEFT", 4, -52)
+    mountRow.clickLbl:SetText("Mount, fishing, Dawn & floating buttons use:")
+    mountRow.clickBtns = {}
+    local prevB = mountRow.clickLbl
+    for idx, cd in ipairs({ { "left", "Left-click" }, { "right", "Right-click" }, { "both", "Either" } }) do
+        local ck, cl = cd[1], cd[2]
+        local cb = T.Button(mountRow, idx == 3 and 56 or 76, 20, cl, { small = true })
+        cb:SetPoint("LEFT", prevB, "RIGHT", idx == 1 and 6 or 4, 0)
+        cb:SetScript("OnClick", function() FP.Layout.SetClickMode(ck) end)
+        addTip(cb, "Which click uses these buttons",
+            "Left-click (default) works like an action bar. The other click opens the button's menu" .. (ck == "both" and " (Shift+Right-click when either click uses)." or ".") .. " Each button's menu can change it too. The potion bar has its own setting below.")
+        mountRow.clickBtns[ck] = cb
+        prevB = cb
+    end
     options.mountRow = mountRow
 
     options.secPot = makeSectionHeader(body, "QUICK POTION / CONSUMABLE BAR")
@@ -4384,8 +4416,8 @@ local function buildOptions()
         function(v) potDB().collapseExtra = v; UI.UpdatePotionBar() end, { small = true })
     potRow.collapse:SetPoint("TOPLEFT", 2, -52)
     potRow.clickLbl = potRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    potRow.clickLbl:SetPoint("TOPLEFT", 252, -56)
-    potRow.clickLbl:SetText("Every button uses:")
+    potRow.clickLbl:SetPoint("TOPLEFT", 292, -56)
+    potRow.clickLbl:SetText("Use:")
     potRow.clickBtns = {}
     local clickDefs = { { "right", "Right-click" }, { "left", "Left-click" }, { "both", "Either" } }
     local prevClk = potRow.clickLbl
@@ -4393,9 +4425,13 @@ local function buildOptions()
         local ck, cl = cd[1], cd[2]
         local cb = T.Button(potRow, idx == 3 and 56 or 76, 20, cl, { small = true })
         cb:SetPoint("LEFT", prevClk, "RIGHT", idx == 1 and 6 or 4, 0)
-        cb:SetScript("OnClick", function() FP.Layout.SetClickMode(ck) end)
-        addTip(cb, "Which click uses a button",
-            "Every EZGG button follows this: the potion bar and the mount, fishing, Argent Dawn and floating buttons. The other click opens the button's menu" .. (ck == "both" and " (Shift+Right-click when either click uses)." or ".") .. " Each button's menu can change it too.")
+        cb:SetScript("OnClick", function()
+            potDB().useClick = ck
+            UI.UpdatePotionBar()
+            UI.Update()
+        end)
+        addTip(cb, "Which click uses a potion bar slot",
+            "Right-click (default) works like your bags. The other click edits the slot" .. (ck == "both" and " (Shift+Right-click when either click uses)." or ".") .. " The mount, fishing, Argent Dawn and floating buttons have their own setting above.")
         potRow.clickBtns[ck] = cb
         prevClk = cb
     end
@@ -4858,7 +4894,9 @@ local function updateOptions()
         options.mountRow.only.refresh()
         options.mountRow.epic.refresh()
         options.mountRow.btn:SetText(mountModeLabel())
-        y = y - 58
+        local curBtnClk = FP.Layout.ClickMode()
+        for ck, cb in pairs(options.mountRow.clickBtns or {}) do cb:SetActive(curBtnClk == ck) end
+        y = y - 82
 
         options.secPot:ClearAllPoints()
         options.secPot:SetPoint("TOPLEFT", 16, y)

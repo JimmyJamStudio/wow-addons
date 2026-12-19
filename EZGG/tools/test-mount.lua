@@ -219,8 +219,8 @@ local mb = _G.EZGGMountButton
 fails(not mb or not mb:IsShown(), "Character with 0 mounts keeps Mount button hidden cleanly")
 
 local function clickMount(mb)
-    if mb._scripts.PreClick then mb._scripts.PreClick(mb, "RightButton") end
-    if mb._scripts.PostClick then mb._scripts.PostClick(mb, "RightButton") end
+    if mb._scripts.PreClick then mb._scripts.PreClick(mb, "LeftButton") end
+    if mb._scripts.PostClick then mb._scripts.PostClick(mb, "LeftButton") end
 end
 
 -- 2. Level 40 with a 60% bag mount (Horn of the Brown Wolf): preferEpic=true falls back to 60%!
@@ -230,8 +230,8 @@ UI.UpdateMountButton()
 mb = _G.EZGGMountButton
 fails(mb and mb:IsShown(), "Character with 60% bag mount shows Mount button")
 clickMount(mb)
-fails(mb:GetAttribute("macrotext2") and mb:GetAttribute("macrotext2"):find("item:5668"),
-    "preferEpic=true falls back to 60% bag mount when no epic mount is usable: " .. tostring(mb:GetAttribute("macrotext2")))
+fails(mb:GetAttribute("macrotext1") and mb:GetAttribute("macrotext1"):find("item:5668"),
+    "preferEpic=true falls back to 60% bag mount when no epic mount is usable: " .. tostring(mb:GetAttribute("macrotext1")))
 
 -- 3. Level 60 with BOTH 60% + 100% epic mount -> preferEpic=true ONLY summons the 100% epic mount (ID 2)!
 playerLevel = 60
@@ -1199,24 +1199,24 @@ do
     GetCursorInfo=function() return "item",13446 end
     ClearCursor=function() end
     a._scripts.OnReceiveDrag(a)
-    fails(a:GetAttribute("item2")=="item:13446" and a:GetAttribute("type2")=="item","Bag drop")
+    fails(a:GetAttribute("item1")=="item:13446" and a:GetAttribute("type1")=="item","Bag drop")
     GetCursorInfo=function() return "spell",1,"spell",455 end
     a._scripts.OnReceiveDrag(a)
-    fails(a:GetAttribute("spell2")==455 and not a:GetAttribute("item2"),"Spell ID replaces item")
+    fails(a:GetAttribute("spell1")==455 and not a:GetAttribute("item1"),"Spell ID replaces item")
     local menu
     FP.UI.PickList=function(_,entries) menu=entries end
-    a._scripts.PostClick(a,"LeftButton")
+    a._scripts.PostClick(a,"RightButton")
     InCombatLockdown=function() return true end
     menu[#menu].value()
     fails(a:IsShown() and not FP.Buttons.Add(),"No combat removal or creation")
     InCombatLockdown=function() return false end
     menu[#menu].value()
     fails(not a:IsShown() and b.at[2]==UIParent and not L.GetHUD(b.key).snap,"Removing middle preserves branch")
-    fails(FP.Buttons.Add()==a and not a:GetAttribute("type2"),"Clean slot reuse")
+    fails(FP.Buttons.Add()==a and not a:GetAttribute("type1"),"Clean slot reuse")
     for i=3,12 do fails(FP.Buttons.Add(),"Add button "..i) end
     fails(not FP.Buttons.Add(),"Per-character cap")
     local panel=FP.Buttons.Manager(makeFrame("Frame"))
-    a._scripts.PostClick(a,"LeftButton")
+    a._scripts.PostClick(a,"RightButton")
     menu[4].value()
     fails(FP.db.floatingButtons[1].id=="Hub","Manager reflects an EZGG shortcut")
     menu[#menu].value()
@@ -1243,24 +1243,24 @@ do
     ClearCursor = function() end
     f._scripts.OnReceiveDrag(f)
     GetCursorInfo, ClearCursor = oldCursor, oldClear
-    FP.db.potionBar = FP.db.potionBar or {}
-
-    FP.db.potionBar.useClick = "left"
+    FP.db.buttonClick = "right"
     FP.Buttons.ApplyClickMode()
-    fails(f:GetAttribute("type1") == "item" and f:GetAttribute("type2") == nil, "Left-click mode puts the item on left-click")
+    fails(f:GetAttribute("type2") == "item" and f:GetAttribute("type1") == nil, "Right-click mode puts the item on right-click")
     menuOpened = nil
-    f._scripts.PostClick(f, "RightButton")
-    fails(menuOpened, "Left-click mode: right-click opens the menu")
-    FP.db.potionBar.useClick = "both"
+    f._scripts.PostClick(f, "LeftButton")
+    fails(menuOpened, "Right-click mode: left-click opens the menu")
+    FP.db.buttonClick = "both"
     FP.Buttons.ApplyClickMode()
     fails(f:GetAttribute("type1") == "item" and f:GetAttribute("type2") == "item" and f:GetAttribute("shift-type2") == "",
         "Either mode: both clicks use, Shift+Right-click doesn't")
-    FP.db.potionBar.useClick = nil
+    FP.db.buttonClick = nil
+    FP.db.potionBar.useClick = "right"
     FP.Buttons.ApplyClickMode()
-    fails(f:GetAttribute("type2") == "item" and f:GetAttribute("type1") == nil, "Default: right-click uses")
+    fails(f:GetAttribute("type1") == "item" and f:GetAttribute("type2") == nil,
+        "Default: left-click uses, like an action bar, while the potion bar stays right-click")
     menuOpened = nil
-    f._scripts.PostClick(f, "LeftButton")
-    fails(menuOpened, "Default: left-click opens the menu")
+    f._scripts.PostClick(f, "RightButton")
+    fails(menuOpened, "Default: right-click opens the menu")
     local clickLine
     for _, e in ipairs(type(menuOpened) == "table" and menuOpened or {}) do
         if type(e.text) == "string" and e.text:find("Click mode", 1, true) then clickLine = e end
@@ -1268,9 +1268,9 @@ do
     fails(clickLine, "The floating button menu has the click mode line")
     if clickLine then
         clickLine.value()
-        fails(FP.db.potionBar.useClick == "left" and f:GetAttribute("type1") == "item",
-            "Its click mode line switches every button to left-click")
-        FP.Layout.SetClickMode("right")
+        fails(FP.db.buttonClick == "right" and f:GetAttribute("type2") == "item" and FP.db.potionBar.useClick == "right",
+            "Its click mode line switches the buttons, not the potion bar")
+        FP.Layout.SetClickMode(nil)
     end
 
     -- Plain drag moves just this button (placed well away from everything else).
@@ -1288,10 +1288,10 @@ do
     fails(moved == f and f._dragging, "Drag moves the button itself")
     -- Letting go over the button must not use the item or open the menu.
     menuOpened = nil
-    f._scripts.PreClick(f, "RightButton")
-    fails(f:GetAttribute("type2") == "", "Release after a drag blanks the action")
-    f._scripts.PostClick(f, "RightButton")
-    fails(f:GetAttribute("type2") == "item" and not menuOpened, "Action restored after the release, no menu")
+    f._scripts.PreClick(f, "LeftButton")
+    fails(f:GetAttribute("type1") == "", "Release after a drag blanks the action")
+    f._scripts.PostClick(f, "LeftButton")
+    fails(f:GetAttribute("type1") == "item" and not menuOpened, "Action restored after the release, no menu")
     f._scripts.OnDragStop(f)
     fails(not f._dragging, "Drag ends")
 

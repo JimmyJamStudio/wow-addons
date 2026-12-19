@@ -1712,13 +1712,14 @@ function L.FinishUtilityDrag(key, frame)
     L.SaveHUD(key, frame)
 end
 
--- Every EZGG button follows the potion bar's click mode: "right" (Right-click
--- uses, Left-click opens the menu; the default), "left", or "both" (either
--- click uses, Shift+Right-click opens the menu).
+-- Click mode of the mount, fishing, Argent Dawn and floating buttons: "left" (Left-click
+-- uses like an action bar, Right-click opens the menu; the default), "right", or "both"
+-- (either click uses, Shift+Right-click opens the menu). The potion bar holds bag items,
+-- so it has its own setting (potionBar.useClick) that defaults to right-click.
 function L.ClickMode()
-    local m = FP.db and FP.db.potionBar and FP.db.potionBar.useClick
-    if m == "left" or m == "both" then return m end
-    return "right"
+    local m = FP.db and FP.db.buttonClick
+    if m == "right" or m == "both" then return m end
+    return "left"
 end
 
 function L.IsUseClick(button)
@@ -1746,30 +1747,28 @@ function L.ClickWords()
 end
 
 local CLICK_LABEL = {
+    left  = "Left-click uses (action bar style)",
     right = "Right-click uses (bag style)",
-    left  = "Left-click uses (bar style)",
     both  = "Either click uses (Shift+Right edits)",
 }
 
 function L.SetClickMode(mode)
-    FP.db.potionBar = FP.db.potionBar or {}
-    FP.db.potionBar.useClick = mode
+    FP.db.buttonClick = mode
     if FP.Buttons and FP.Buttons.ApplyClickMode then FP.Buttons.ApplyClickMode() end
-    if FP.UI and FP.UI.UpdatePotionBar then FP.UI.UpdatePotionBar() end
     if FP.UI and FP.UI.Update then FP.UI.Update() end
 end
 
--- A menu line that cycles the click mode. The potion bar and every button's own menu
--- show it, so the setting is wherever people click.
+-- A menu line in each button's own menu that cycles the click mode, so the setting is
+-- where people click.
 function L.ClickModeEntry()
     local cur = L.ClickMode()
-    local nxt = (cur == "right" and "left") or (cur == "left" and "both") or "right"
+    local nxt = (cur == "left" and "right") or (cur == "right" and "both") or "left"
     return {
         text = string.format("Click mode: |cff33f29e%s|r", CLICK_LABEL[cur]),
-        tip = "Click to switch to: " .. CLICK_LABEL[nxt] .. ".\nEvery EZGG button follows this: the potion bar and the mount, fishing, Argent Dawn and floating buttons. Also in /ezgg Settings > Mount & UI.",
+        tip = "Click to switch to: " .. CLICK_LABEL[nxt] .. ".\nThe mount, fishing, Argent Dawn and floating buttons follow this. The potion bar has its own click mode in its menu. Also in /ezgg Settings > Mount & UI.",
         value = function()
             L.SetClickMode(nxt)
-            FP:Print("Click mode: " .. CLICK_LABEL[nxt] .. ". Change it from any EZGG button's menu, or in /ezgg Settings > Mount & UI.")
+            FP:Print("Button click mode: " .. CLICK_LABEL[nxt] .. ". Change it in any button's menu, or in /ezgg Settings > Mount & UI.")
         end,
     }
 end

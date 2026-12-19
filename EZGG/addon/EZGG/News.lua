@@ -11,10 +11,10 @@ N.ENTRIES = {
     {
         version = "0.3.45",
         items = {
-            { "Right-click uses, left-click opens the menu",
-              "The mount, fishing, Argent Dawn and floating buttons now work like the potion bar. Prefer left-click? Pick \"Click mode\" in any button's menu." },
             { "Drag moves a button, Shift-drag moves the group",
               "Shift-drag a button docked on the potion bar to move the bar with everything on it." },
+            { "Pick which click uses a button",
+              "Left-click still uses the mount, fishing, Argent Dawn and floating buttons. Prefer right-click? Pick \"Click mode\" in a button's menu." },
             { "Questie's quest list is hidden",
               "EZGG's tracker replaces it, so the two don't overlap. Questie's map pins stay. Turn it back on in the tracker's menu." },
         },

@@ -18,7 +18,8 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Changed
 
-- All EZGG buttons now work the same way. Right-click uses a button and left-click opens its menu, like the potion bar. That covers the mount, fishing, Argent Dawn and floating buttons. Drag moves one button, and Shift-drag moves the whole group, or the potion bar with everything on it. Letting go after a drag never uses the button. To use left-click or either click instead, pick "Click mode" in any EZGG button's menu, or "Every button uses" in Settings > Mount & UI. Every button follows the same choice.
+- Drag moves one EZGG button, and Shift-drag moves the whole group, or the potion bar with everything on it. Letting go after a drag never uses the button.
+- The mount, fishing, Argent Dawn and floating buttons have a click mode of their own. Left-click uses them, like an action bar, and right-click opens their menu, as before. To use right-click or either click instead, pick "Click mode" in any of their menus, or in Settings > Mount & UI. The potion bar keeps right-click, like your bags, with its own setting.
 - EZGG's tracker now hides Blizzard's and Questie's on-screen quest lists by default, so the two no longer overlap. Questie's map and minimap pins stay. Characters that had it off get it switched on once; untick "Hide Blizzard / Questie tracker" in the tracker's ≡ menu to show them again.
 - The status bar shows only icons and counts inside dungeons and raids, so it takes less of the screen. Hover it for the names. The right-click menu's new "Labels" row cycles between this, always showing labels, and icons only everywhere.
 - Restock messages show your target, as in "Food 12/20", the same as the counter and vendor panel. The "time for a food upgrade" note names the vendor tier you could buy, says food and drink in one line, and no longer nags at 60 when you already carry the best vendor food.

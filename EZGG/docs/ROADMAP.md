@@ -41,7 +41,7 @@ Follow-up ideas include reconciling vendor receipts with bag changes and profili
 - [x] Add 12 optional floating buttons per character with saved bindings, four-way snapping and group movement. Cover mixed scales, occupied edges, detachment, combat restrictions and slot reuse in test-mount.
 - [ ] Verify spellbook, bag and macro drops in Forever. Try a row and a column beside a manually placed Mount, reload, change scale, drag the first button, then remove a middle one. Confirm normal clicks work during combat for item and spell actions.
 - [ ] Check the dock in game with row, grid and vertical potion layouts. Drag a button out and back, Shift-drag a docked button to move the bar, hide Dawn, scale the buttons separately, test the left edge and verify positions after reload. Try `/ezgg dock off` in combat and verify it takes effect after combat ends.
-- [ ] Live check of the shared click mode: a floating Hearthstone, the mount and the fishing button use on right-click and open their menu on left-click. Switch the bar to Left-click and Either and check again. Dragging a button and letting go over it must not use it or open its menu.
+- [ ] Live check of the button click mode: a floating Hearthstone, the mount and the fishing button use on left-click and open their menu on right-click, while the potion bar stays right-click. Switch the buttons to Right-click and Either from a button's menu and check again. Dragging a button and letting go over it must not use it or open its menu.
 
 ## 3. Hub polish
 
