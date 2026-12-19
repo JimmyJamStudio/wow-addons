@@ -6,8 +6,6 @@ FP.CraftUI = UI
 local C = FP.Crafting
 local T = FP.Theme
 local ROW_H = 21
-local SECTION_LIMIT = 1000
-local SEARCH_LIMIT = 1000
 local WIDTH = (T and T.HUB_W) or 926
 local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
@@ -336,8 +334,7 @@ local function isSecCollapsed(secKey, defaultCollapsed)
     return v and true or false
 end
 
-local function addSection(title, list, render, empty, limit, secKey, defaultCollapsed)
-    limit = limit or SECTION_LIMIT
+local function addSection(title, list, render, empty, secKey, defaultCollapsed)
     local collapsed = isSecCollapsed(secKey, defaultCollapsed)
     local arrow = secKey and ((collapsed and T.ICON_EXPAND or T.ICON_COLLAPSE) .. " ") or ""
     local hint = (secKey and collapsed and #list > 0) and "  |cff707c90· click to expand|r" or ""
@@ -355,8 +352,7 @@ local function addSection(title, list, render, empty, limit, secKey, defaultColl
     }
     if not collapsed then
         if #list == 0 then addLine("note", "|cff8a909e" .. empty .. "|r") end
-        for i = 1, math.min(#list, limit) do render(list[i]) end
-        if #list > limit then addLine("note", string.format("|cff8a909e...and %d more|r", #list - limit)) end
+        for i = 1, #list do render(list[i]) end
     end
     addLine("gap")
 end
@@ -475,7 +471,7 @@ local function buildKnown(prof, text)
             mid = "|cff9d9d9dNeed " .. table.concat(parts, ", ") .. "|r"
         end
         addLine("known", colored(e), mid, e.chance > 0 and pct(e.chance) or "", e, plus(e))
-    end, "No known recipes found.", 400)
+    end, "No known recipes found.")
 end
 
 -- Complete recipe catalog for a profession: every recipe & where to get it.
@@ -530,7 +526,7 @@ local function buildAllRecipes(prof, text)
                 local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
                 local right = e.learned and "|cff33f29eKnown|r" or ""
                 addLine("all", levelTag(e) .. colored(e) .. sp, e._srcStr, right, e, not e.nameOnly and plus(e) or nil)
-            end, "", 700, "allset:" .. prof.id .. ":" .. g.name, false)
+            end, "", "allset:" .. prof.id .. ":" .. g.name, false)
         end
     else
         local title = needle ~= "" and ("Recipes matching \"" .. text .. "\"")
@@ -541,7 +537,7 @@ local function buildAllRecipes(prof, text)
             local sp = e._spTag and (" |cffb894ff[" .. e._spTag .. "]|r") or ""
             local right = e.learned and "|cff33f29eKnown|r" or ""
             addLine("all", levelTag(e) .. colored(e) .. sp, e._srcStr, right, e, not e.nameOnly and plus(e) or nil)
-        end, "No recipes match your filter.", 700)
+        end, "No recipes match your filter.")
     end
 end
 
@@ -721,7 +717,7 @@ local function buildProfit(prof, text)
     local key = "profit:" .. prof.id .. ":"
     addSection("Money makers", groups.profit, row,
         needle ~= "" and "No profitable recipes match." or "Nothing you know makes a profit at the prices EZGG has seen.",
-        500, key .. "win", false)
+        key .. "win", false)
 
     -- Recipes you don't know yet that would make money: where to learn them and the payback.
     local learnable = {}
@@ -759,10 +755,10 @@ local function buildProfit(prof, text)
     addSection("Recipes you could learn", learnable, learnRow,
         needle ~= "" and "No learnable money makers match." or
         string.format("No recipe you don't know (up to %d skill above yours) makes a profit at the prices EZGG has seen.", P.LEARN_AHEAD),
-        30, key .. "learn", false)
-    addSection("Break even or a loss", groups.loss, row, "None.", 500, key .. "loss", true)
+        key .. "learn", false)
+    addSection("Break even or a loss", groups.loss, row, "None.", key .. "loss", true)
     addSection("Missing prices", groups.unpriced, row,
-        "Every recipe has prices.", 500, key .. "unpriced", true)
+        "Every recipe has prices.", key .. "unpriced", true)
     if #groups.unpriced > 0 then
         addLine("note", "|cffc4c9d2Missing prices fill in as you scan the AH and visit vendors that sell the materials.|r")
     end
@@ -802,7 +798,7 @@ local function buildProfession(plan)
             local spTag = sp and (" |cffb894ff[" .. sp .. "]|r") or ""
             local status = e.learned and "|cff33f29eKnown|r" or sourceText(e, true)
             addLine("search", colored(e) .. spTag, withStat(e, status), e.chance > 0 and pct(e.chance) or ("|cff8a909e" .. e.req .. "|r"), e, plus(e))
-        end, "No recipe with that name or stat.", SEARCH_LIMIT)
+        end, "No recipe with that name or stat.")
         return
     end
 
@@ -883,7 +879,7 @@ local function buildProfession(plan)
     addSection("Ready to craft", plan.ready, function(e)
         local bank = e.crafts > e.fromBags and string.format(" |cff9d9d9d(%d need bank mats)|r", e.crafts - e.fromBags) or ""
         addLine("ready", colored(e), withStat(e, string.format("Can make %d%s", e.crafts, bank)), pct(e.chance), e, plus(e))
-    end, "Nothing that gives skill-ups can be made from your bags and bank.", nil, "ready:" .. prof.id)
+    end, "Nothing that gives skill-ups can be made from your bags and bank.", "ready:" .. prof.id)
 
     addSection("Skill-ups missing materials", plan.missing, function(e)
         local parts = {}
@@ -892,7 +888,7 @@ local function buildProfession(plan)
             parts[#parts + 1] = string.format("%d %s%s", m.need - m.have, itemName(m.id), tag)
         end
         addLine("missing", colored(e), withStat(e, "|cff8a909eNeed|r " .. table.concat(parts, ", ")), pct(e.chance), e, plus(e))
-    end, "No orange or yellow recipes are waiting on materials.", nil, "missing:" .. prof.id)
+    end, "No orange or yellow recipes are waiting on materials.", "missing:" .. prof.id)
 
     -- All other known recipes (green/gray or already known outside the skill-up lists above).
     -- Expanded by default so Cooking & utility recipes are immediately visible & skimmable!
@@ -935,18 +931,18 @@ local function buildProfession(plan)
         if FP.db.craftGroupBySet ~= false and C.GroupRecipesBySet then
             local groups = C.GroupRecipesBySet(prof.id, otherKnown)
             for _, g in ipairs(groups) do
-                addSection(g.name .. " |cff8a909e(known)|r", g.items, renderKnownRow, "", nil,
+                addSection(g.name .. " |cff8a909e(known)|r", g.items, renderKnownRow, "",
                     "knownset:" .. prof.id .. ":" .. g.name, false)
             end
         else
-            addSection("Known recipes (green & gray)", otherKnown, renderKnownRow, "", nil, "otherKnown:" .. prof.id, false)
+            addSection("Known recipes (green & gray)", otherKnown, renderKnownRow, "", "otherKnown:" .. prof.id, false)
         end
     end
 
     addSection("Learn next", plan.learn, function(e)
         local right = e.soon and ("At " .. e.req) or pct(e.chance)
         addLine("learn", colored(e), withStat(e, sourceText(e, true)), right, e, plus(e))
-    end, "No unlearned recipes give skill-ups at your level.", nil, "learn:" .. prof.id)
+    end, "No unlearned recipes give skill-ups at your level.", "learn:" .. prof.id)
 end
 
 ---------------------------------------------------------------------------
@@ -1184,7 +1180,7 @@ local function buildWrits(text)
                     if IsShiftKeyDown() then T.SearchAH({ x.id }) else T.WaypointWrit(x.id) end
                 end }
             if not done and not held[x.id] then shownOrders[#shownOrders + 1] = { id = x.id, dist = x.dist, n = #shownOrders } end
-        end, "No orders match.", 200)
+        end, "No orders match.")
     end
     -- "Search AH" takes the 10 nearest (or first, by zone) of what's listed.
     if here then
@@ -1248,7 +1244,7 @@ local function buildFavor(text)
                 tip = v and string.format("Sold by %s (%s %.1f, %.1f) for %d Merchant's Favor. Click for a map arrow.",
                     v.name, T.ZoneName(v.area), v.x, v.y, r.cost) or nil,
                 click = v and function() T.Waypoint(T.PROF_NAME[prof] .. " recipes", v.name, v.area, v.x, v.y) end }
-        end, searching and "No recipes match." or "No trade-company recipes.", 200)
+        end, searching and "No recipes match." or "No trade-company recipes.")
     end
     if #order == 0 then
         addLine("note", searching and "|cff808080No recipes match.|r" or "|cff808080Search to look up any profession's recipes.|r")

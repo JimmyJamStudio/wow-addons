@@ -1554,7 +1554,7 @@ local function showLockBagPicker(anchor)
     end
     table.sort(items, function(a, b) return a.name < b.name end)
     local entries = {}
-    for i = 1, math.min(#items, 28) do
+    for i = 1, #items do
         local it = items[i]
         entries[#entries + 1] = {
             id = it.id,

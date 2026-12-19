@@ -761,6 +761,25 @@ if target == "all" or target == "market" then
     if FP.Theme.ApplyAllWindowSkins then FP.Theme.ApplyAllWindowSkins() end
     FP.MarketUI.Update()
     snap("market_chart", "EZGG Market — Price & Volume Stock Chart", _G.EZGGMarketFrame)
+
+    -- A full scan's worth of items: the All list must scroll to the last one.
+    for i = 1, 300 do
+        FP.Market.RecordItemSnapshot(50000 + i, string.format("Scan Item %03d", i), 134400, 1, { 1000 + i, 1100 + i }, 10, 2, nowTS)
+    end
+    for _, tb in ipairs(allFrames) do
+        if tb._tkey == "all" then tb:Click() end
+    end
+    local sc = _G.EZGGMarketSideScroll
+    sc:SetVerticalScroll(304 * 39)
+    sc._scripts.OnVerticalScroll(sc, 304 * 39)
+    local all = FP.Market.Radar().all
+    local lastName = all[#all].name
+    local lastShown = false
+    for _, r in ipairs(allFrames) do
+        if r.title and r.price and r:IsShown() and (r.title:GetText() or ""):find(lastName, 1, true) then lastShown = true end
+    end
+    if not lastShown then print("WARNING: market All list did not reach its last item (" .. lastName .. ")") end
+    snap("market_all_end", "EZGG Market — All list scrolled to the end", _G.EZGGMarketFrame)
 end
 if target == "all" or target == "tweaks" then
     if FP.Tweaks and FP.Tweaks.Show then

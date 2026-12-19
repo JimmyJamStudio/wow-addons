@@ -3,7 +3,6 @@ local _, FP = ...
 local M = {}
 FP.Merchant = M
 
-local MAX_ROWS = 8
 local panel, rows
 local open = false
 local autoBoughtThisVisit = false
@@ -441,89 +440,93 @@ local function build()
     panel.title:SetText("|cff33f29eEZGG|r  |cff8a909erestock|r")
 
     rows = {}
-    for i = 1, MAX_ROWS do
-        local r = CreateFrame("Frame", nil, panel)
-        r:SetSize(358, 24)
-        r:SetPoint("TOPLEFT", 10, -28 - (i - 1) * 26)
-        r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.text:SetPoint("LEFT")
-        r.text:SetWidth(236)
-        r.text:SetJustifyH("LEFT")
-        r.text:SetWordWrap(false)
-        -- Choose which of this vendor's items to buy for this category.
-        r.choose = T.Button(r, 22, 20, "v", { small = true })
-        r.choose:SetPoint("LEFT", 240, 0)
-        r.choose:SetScript("OnClick", function(self)
-            local o = r.button.offer
-            if not o then return end
-            local choices = {}
-            for _, s in ipairs(o.choices or {}) do
-                choices[#choices + 1] = { id = s.id, name = s.info.name, level = s.rank }
-            end
-            table.sort(choices, function(a, b)
-                if a.level ~= b.level then return a.level > b.level end
-                return (a.name or "") < (b.name or "")
-            end)
-            FP.UI.PickList(self, FP.UI.BuyEntries(choices), function(value)
-                o.row.cfg.prefer = value or nil
-                M.Update()
-                FP.UI.Update()
-            end)
+end
+
+-- One restock line. Rows are made as needed, so every offer gets one.
+local function makeRow(i)
+    local T = FP.Theme
+    local r = CreateFrame("Frame", nil, panel)
+    r:SetSize(358, 24)
+    r:SetPoint("TOPLEFT", 10, -28 - (i - 1) * 26)
+    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetPoint("LEFT")
+    r.text:SetWidth(236)
+    r.text:SetJustifyH("LEFT")
+    r.text:SetWordWrap(false)
+    -- Choose which of this vendor's items to buy for this category.
+    r.choose = T.Button(r, 22, 20, "v", { small = true })
+    r.choose:SetPoint("LEFT", 240, 0)
+    r.choose:SetScript("OnClick", function(self)
+        local o = r.button.offer
+        if not o then return end
+        local choices = {}
+        for _, s in ipairs(o.choices or {}) do
+            choices[#choices + 1] = { id = s.id, name = s.info.name, level = s.rank }
+        end
+        table.sort(choices, function(a, b)
+            if a.level ~= b.level then return a.level > b.level end
+            return (a.name or "") < (b.name or "")
         end)
-        r.choose:SetScript("OnEnter", function(self)
+        FP.UI.PickList(self, FP.UI.BuyEntries(choices), function(value)
+            o.row.cfg.prefer = value or nil
+            M.Update()
+            FP.UI.Update()
+        end)
+    end)
+    r.choose:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Choose what to buy")
+        GameTooltip:AddLine("Your pick is remembered for every vendor. Change it any time in /ezgg.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.choose:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.button = T.Button(r, 88, 20, "", { small = true, primary = true })
+    r.button:SetPoint("RIGHT")
+    r.button:SetScript("OnEnter", function(self)
+        local o = self.offer
+        if o then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Choose what to buy")
-            GameTooltip:AddLine("Your pick is remembered for every vendor. Change it any time in /ezgg.", 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        r.choose:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        r.button = T.Button(r, 88, 20, "", { small = true, primary = true })
-        r.button:SetPoint("RIGHT")
-        r.button:SetScript("OnEnter", function(self)
-            local o = self.offer
-            if o then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetMerchantItem(o.index)
-                GameTooltip:AddLine(" ")
-                if o.goal then
-                    GameTooltip:AddLine(string.format("For your craft goals: %d of %d covered by bags + bank", o.row.count, o.row.target), 0.2, 1, 0.6, true)
-                elseif o.belowBest then
+            GameTooltip:SetMerchantItem(o.index)
+            GameTooltip:AddLine(" ")
+            if o.goal then
+                GameTooltip:AddLine(string.format("For your craft goals: %d of %d covered by bags + bank", o.row.count, o.row.target), 0.2, 1, 0.6, true)
+            elseif o.belowBest then
+                local cur = rankText(o.row.key, o.rank)
+                local exp = rankText(o.row.key, o.expectedRank)
+                GameTooltip:AddLine("WARNING: Lower tier than your level!", 1, 0.62, 0.22)
+                GameTooltip:AddLine(string.format("This vendor only sells %s %s; you can use up to %s.", cur, o.row.label:lower(), exp), 1, 0.85, 0.55, true)
+                if o.pickMissing then
+                    GameTooltip:AddLine("Also doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. ").", 1, 0.82, 0, true)
+                end
+                GameTooltip:AddLine("Click Buy anyway to purchase, or visit a higher-level vendor.", 0.78, 0.82, 0.88, true)
+            elseif o.picked then
+                if o.pickedBelowBest then
                     local cur = rankText(o.row.key, o.rank)
                     local exp = rankText(o.row.key, o.expectedRank)
-                    GameTooltip:AddLine("WARNING: Lower tier than your level!", 1, 0.62, 0.22)
-                    GameTooltip:AddLine(string.format("This vendor only sells %s %s; you can use up to %s.", cur, o.row.label:lower(), exp), 1, 0.85, 0.55, true)
-                    if o.pickMissing then
-                        GameTooltip:AddLine("Also doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. ").", 1, 0.82, 0, true)
-                    end
-                    GameTooltip:AddLine("Click Buy anyway to purchase, or visit a higher-level vendor.", 0.78, 0.82, 0.88, true)
-                elseif o.picked then
-                    if o.pickedBelowBest then
-                        local cur = rankText(o.row.key, o.rank)
-                        local exp = rankText(o.row.key, o.expectedRank)
-                        GameTooltip:AddLine("Your pick (" .. cur .. " — you can now use up to " .. exp .. ")", 1, 0.82, 0.25, true)
-                    else
-                        GameTooltip:AddLine("Your pick", 0.2, 1, 0.6)
-                    end
-                elseif o.pickMissing then
-                    GameTooltip:AddLine("This vendor doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. "), so this is the highest tier for your level.", 1, 0.82, 0, true)
-                elseif o.expectedRank then
-                    GameTooltip:AddLine("Highest tier for your level (" .. rankText(o.row.key, o.expectedRank) .. ")", 0.2, 1, 0.6)
+                    GameTooltip:AddLine("Your pick (" .. cur .. " — you can now use up to " .. exp .. ")", 1, 0.82, 0.25, true)
                 else
-                    GameTooltip:AddLine("Best for your level", 0.2, 1, 0.6)
+                    GameTooltip:AddLine("Your pick", 0.2, 1, 0.6)
                 end
-                GameTooltip:AddLine(string.format("Buys %d for %s", o.buys * o.per, FP.Money(o.cost)), 0.2, 1, 0.6)
-                GameTooltip:Show()
+            elseif o.pickMissing then
+                GameTooltip:AddLine("This vendor doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. "), so this is the highest tier for your level.", 1, 0.82, 0, true)
+            elseif o.expectedRank then
+                GameTooltip:AddLine("Highest tier for your level (" .. rankText(o.row.key, o.expectedRank) .. ")", 0.2, 1, 0.6)
+            else
+                GameTooltip:AddLine("Best for your level", 0.2, 1, 0.6)
             end
-        end)
-        r.button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        r.button:SetScript("OnClick", function(self)
-            if self.offer then
-                buy(self.offer)
-                self:Disable()
-            end
-        end)
-        rows[i] = r
-    end
+            GameTooltip:AddLine(string.format("Buys %d for %s", o.buys * o.per, FP.Money(o.cost)), 0.2, 1, 0.6)
+            GameTooltip:Show()
+        end
+    end)
+    r.button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.button:SetScript("OnClick", function(self)
+        if self.offer then
+            buy(self.offer)
+            self:Disable()
+        end
+    end)
+    rows[i] = r
+    return r
 end
 
 function M.Update()
@@ -552,6 +555,7 @@ function M.Update()
     else
         panel:SetPoint("CENTER", UIParent, "CENTER", 300, 0)
     end
+    for i = #rows + 1, #offers do makeRow(i) end
     for i, r in ipairs(rows) do
         local o = offers[i]
         if o then
@@ -581,7 +585,7 @@ function M.Update()
             r:Hide()
         end
     end
-    panel:SetHeight(32 + math.min(#offers, MAX_ROWS) * 26)
+    panel:SetHeight(32 + #offers * 26)
     panel:Show()
 end
 

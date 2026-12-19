@@ -476,6 +476,7 @@ local function buildWindow()
     win.sideBody = CreateFrame("Frame", nil, win.sideScroll)
     win.sideBody:SetSize(SIDE_W - 26, 440)
     win.sideScroll:SetScrollChild(win.sideBody)
+    win.sideScroll:HookScript("OnVerticalScroll", function() if win.sideDraw then win.sideDraw() end end)
 
     win.sideEmpty = win.sideBody:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     win.sideEmpty:SetPoint("TOPLEFT", 10, -18)
@@ -926,6 +927,7 @@ function UI.Update()
     if win.moversHdrRises then win.moversHdrRises:Hide() end
     if win.moversMoreRises then win.moversMoreRises:Hide() end
 
+    win.sideDraw = nil
     if isMovers then
         if #dropsList > 0 then
             local showD = math.min(#dropsList, dropsShown)
@@ -988,12 +990,24 @@ function UI.Update()
             end
         end
     else
-        local limit = math.min(#list, 120)
-        for i = 1, limit do
-            usedRows = usedRows + 1
-            renderSideRow(usedRows, list[i], y)
-            y = y - 39
+        -- Only the rows in view are drawn, so a full AH scan scrolls to the end
+        -- without a frame per item. Scrolling redraws through win.sideDraw.
+        local function drawVisible()
+            local h = math.max(win.sideScroll:GetHeight() or 0, 420)
+            local fit = math.ceil(h / 39) + 4
+            local first = math.max(1, math.floor((win.sideScroll:GetVerticalScroll() or 0) / 39) - 1)
+            first = math.max(1, math.min(first, #list - fit + 1))
+            local n = 0
+            for i = first, math.min(#list, first + fit - 1) do
+                n = n + 1
+                renderSideRow(n, list[i], -2 - (i - 1) * 39)
+            end
+            for i = n + 1, #sideRows do sideRows[i]:Hide() end
+            return n
         end
+        win.sideDraw = drawVisible
+        usedRows = drawVisible()
+        y = -2 - #list * 39
     end
 
     for i = usedRows + 1, #sideRows do sideRows[i]:Hide() end
