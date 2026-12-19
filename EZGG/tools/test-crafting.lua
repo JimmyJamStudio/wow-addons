@@ -412,4 +412,20 @@ fire("SPELL_UPDATE_COOLDOWN")
 fails(scans == 1, "One cooldown snapshot per refresh")
 C.ProfessionCooldowns = originalCooldowns
 
+-- Skill-up chance: Classic (gray - skill) / (gray - yellow), plus Working Overtime per rank.
+do
+    local diff = { 255, 275, 285, 295 }   -- Heavy Scorpid Belt
+    local function near(a, b) return math.abs(a - b) < 1e-9 end
+    local origBonus = C.OvertimeBonus
+    C.OvertimeBonus = function() return 0, 0 end
+    fails(C.Chance(diff, 270, 255, true) == 1, "orange is 100%")
+    fails(near(C.Chance(diff, 286, 255, true), 0.45), "green at 286 is 45%")
+    fails(C.Chance(diff, 295, 255, true) == 0, "gray is 0%")
+    C.OvertimeBonus = function() return 0.20, 2 end
+    fails(near(C.Chance(diff, 286, 255, true), 0.65), "Working Overtime 2 adds 20%")
+    fails(near(C.Chance(diff, 286, 255, true, true), 0.45), "noBonus leaves Working Overtime out")
+    fails(C.Chance(diff, 295, 255, true) == 0, "Working Overtime never lifts gray")
+    C.OvertimeBonus = origBonus
+end
+
 print("OK crafting")

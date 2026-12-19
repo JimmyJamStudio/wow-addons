@@ -103,7 +103,7 @@ local function entryFor(prof, id, r)
     local e = { id = id, prof = prof.id, name = r.name or ("Recipe " .. id), diff = diff, req = req,
                 color = C.Color(diff, prof.skill, req, learned), reagents = r.reagents, craftedItemId = r.craftedItemId,
                 yield = r.yield, chance = C.Chance(diff, prof.skill, req, learned), skillUps = 1, learned = learned,
-                spec = r.requiredSpec }
+                spec = r.requiredSpec, skill = prof.skill }
     if lib then
         e.autoTaught = lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id)
         e.sources = lib.GetRecipeSources and lib:GetRecipeSources(id)
@@ -144,8 +144,14 @@ local function recipeTooltip(row)
         GameTooltip:AddLine(string.format("Makes %d per craft.", e.yield), 1, 1, 1)
     end
     if e.chance > 0 then
-        local _, rank = C.OvertimeBonus()
-        local extra = rank > 0 and string.format(" (includes Working Overtime %d)", rank) or ""
+        -- Show the Classic base and the Working Overtime part separately: how the
+        -- talent adds up per rank is not confirmed yet.
+        local bonus, rank = C.OvertimeBonus()
+        local extra = ""
+        if rank > 0 and e.color ~= "orange" and e.diff and e.skill then
+            local base = C.Chance(e.diff, e.skill, e.req, e.learned, true)
+            extra = string.format(" (%s base + %s Working Overtime rank %d)", pct(base), pct(bonus), rank)
+        end
         local ups = e.skillUps > 1 and string.format(", %d points each", e.skillUps) or ""
         GameTooltip:AddLine("Skill-up chance: " .. pct(e.chance) .. extra .. ups, 0.2, 1, 0.6)
     end

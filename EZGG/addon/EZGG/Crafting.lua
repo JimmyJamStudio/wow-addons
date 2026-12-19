@@ -304,14 +304,14 @@ function C.Color(diff, skill, req, learned)
 end
 
 -- Classic formula: orange always, gray never, otherwise
--- (gray - skill) / (gray - yellow).
-function C.Chance(diff, skill, req, learned)
+-- (gray - skill) / (gray - yellow). noBonus leaves out Working Overtime.
+function C.Chance(diff, skill, req, learned, noBonus)
     local color = C.Color(diff, skill, req, learned)
     if color == "orange" then return 1 end
     if color ~= "yellow" and color ~= "green" then return 0 end
     local span = diff[4] - diff[2]
     local base = span > 0 and (diff[4] - skill) / span or 0
-    return math.min(1, math.max(0, base + C.OvertimeBonus()))
+    return math.min(1, math.max(0, base + (noBonus and 0 or C.OvertimeBonus())))
 end
 
 ---------------------------------------------------------------------------
@@ -408,7 +408,7 @@ function C.Plan(prof)
             local color = C.Color(diff, skill, req, learned)
             local e = { id = id, name = r.name or ("Recipe " .. id), color = color, diff = diff, req = req,
                         reagents = r.reagents, craftedItemId = r.craftedItemId, learned = learned,
-                        chance = C.Chance(diff, skill, req, learned), skillUps = skillUps(prof.id, id) }
+                        chance = C.Chance(diff, skill, req, learned), skillUps = skillUps(prof.id, id), skill = skill }
             if learned and craftable and color ~= "gray" and color ~= "red" then
                 e.crafts, e.fromBags = maxCrafts(r.reagents, bags, bank)
                 if e.crafts > 0 then
