@@ -1110,6 +1110,7 @@ local function buildButton()
                 { header = "Fishing" },
                 { text = "Fishing options (key, double-click, lures)", value = function() if FP.Tweaks and FP.Tweaks.Show then FP.Tweaks.Show() end end },
                 { divider = true },
+                FP.Layout.ClickModeEntry(),
                 { text = "Hide this button", value = function()
                     gearDB().shown = false
                     F.UpdateButton()

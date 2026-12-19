@@ -4,7 +4,7 @@
 -- The timing comes from the game (PLAYER_SWING, the same event ForeverAuras' swing timer uses),
 -- not from the combat log, so it works in raids. A swing the game marks secret is skipped.
 -- The Aimed Shot cast time is read live (haste from Quick Shots and Rapid Fire counts), or
--- measured from your last cast. On for hunters; /ezgg shot turns it off; move it in Edit Mode.
+-- measured from your last cast. Off by default; /ezgg shot turns it on; move it in Edit Mode.
 local _, FP = ...
 local ST = {}
 FP.ShotTimer = ST
@@ -23,10 +23,11 @@ local function now() return (GetTime and GetTime()) or 0 end
 function ST.Config()
     FP.db.shotTimer = FP.db.shotTimer or {}
     local c = FP.db.shotTimer
-    if c.enabled == nil then
-        local class
-        if UnitClass then class = select(2, UnitClass("player")) end
-        c.enabled = (class == "HUNTER")
+    -- Off for everyone until it's confirmed that casts delay Auto Shot on Forever (guides say
+    -- they no longer do). Hunters who had it on get it switched off once; /ezgg shot turns it on.
+    if not c.offUntilChecked then
+        c.enabled = false
+        c.offUntilChecked = true
     end
     return c
 end

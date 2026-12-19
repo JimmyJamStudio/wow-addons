@@ -124,6 +124,7 @@ local function menu(b,anchor)
         end }
     end
     entries[#entries+1] = { divider=true }
+    entries[#entries+1] = L.ClickModeEntry()
     entries[#entries+1] = { text="Clear assignment", value=function()
         if not blocked() then bind(b,{}) end
     end }

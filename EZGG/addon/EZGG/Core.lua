@@ -309,7 +309,7 @@ local HELP = {
     "/ezgg raid - raid readiness, enchants and supplies (/ezgg prep)",
     "/ezgg talents - record your class's talent tree for the raid log analyzer",
     "/ezgg rep - reputation gained in the last hour, with rep per kill (recorded automatically)",
-    "/ezgg shot - hunters: Auto Shot timer on/off (green = start Aimed Shot now, amber = instant shots)",
+    "/ezgg shot - hunters: Auto Shot timer on/off (off by default; green = start Aimed Shot now, amber = instant shots)",
     "/ezgg gear - your hit chance and which items give it (your gear is recorded for the raid log analyzer)",
     "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",

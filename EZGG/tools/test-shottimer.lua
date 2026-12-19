@@ -23,7 +23,12 @@ function issecretvalue(v) return v == secretVal end
 assert(loadfile(dir .. "ShotTimer.lua"))("EZGG", FP)
 local ST = FP.ShotTimer
 
-fails(ST.Config().enabled == true, "on by default for hunters")
+fails(ST.Config().enabled == false, "off by default, hunters too")
+FP.db = { shotTimer = { enabled = true } }
+fails(ST.Config().enabled == false, "a hunter who had it on gets it switched off once")
+ST.Toggle()
+fails(ST.Config().enabled == true, "/ezgg shot turns it back on")
+fails(ST.Config().enabled == true, "and it stays on")
 
 -- The phase math: 2.9s swing, 1.78s cast -> safe for the first 1.12s.
 local p, left, safe = ST.Phase(0.5, 2.9, 1.78)
@@ -50,7 +55,7 @@ fire("PLAYER_SWING", 2.9, 2)
 local s = ST.Current()
 fails(s and s.dur == 2.9 and s.start == 100, "ranged swing starts the timer")
 
--- Off for other classes by default, and the toggle.
+-- Off for other classes too, and the toggle.
 FP.db = {}
 class = "PRIEST"
 fails(ST.Config().enabled == false, "off by default for other classes")

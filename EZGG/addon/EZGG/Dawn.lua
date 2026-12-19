@@ -373,6 +373,7 @@ local function build()
                 { text = mark(TRINKET1) .. "Top trinket slot", value = function() c.replace = TRINKET1 end },
                 { text = mark(TRINKET2) .. "Bottom trinket slot", value = function() c.replace = TRINKET2 end },
                 { divider = true },
+                FP.Layout.ClickModeEntry(),
                 { text = "Hide this button", value = function() c.shown = false; D.Update()
                     FP:Print("Argent Dawn button hidden. Bring it back with /ezgg dawn.") end },
             }, function(fn) fn() end)

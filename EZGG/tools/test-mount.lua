@@ -1235,7 +1235,7 @@ do
     L.BeginUtilityDrag = function() end
     L.SaveHUD = function(key) saved = key end
     local menuOpened
-    FP.UI.PickList = function() menuOpened = true end
+    FP.UI.PickList = function(_, entries) menuOpened = entries or true end
     FP.db.floatingButtons = {}
     local f = FP.Buttons.Add()
     local oldCursor, oldClear = GetCursorInfo, ClearCursor
@@ -1261,6 +1261,17 @@ do
     menuOpened = nil
     f._scripts.PostClick(f, "LeftButton")
     fails(menuOpened, "Default: left-click opens the menu")
+    local clickLine
+    for _, e in ipairs(type(menuOpened) == "table" and menuOpened or {}) do
+        if type(e.text) == "string" and e.text:find("Click mode", 1, true) then clickLine = e end
+    end
+    fails(clickLine, "The floating button menu has the click mode line")
+    if clickLine then
+        clickLine.value()
+        fails(FP.db.potionBar.useClick == "left" and f:GetAttribute("type1") == "item",
+            "Its click mode line switches every button to left-click")
+        FP.Layout.SetClickMode("right")
+    end
 
     -- Plain drag moves just this button (placed well away from everything else).
     f._x, f._y = 900, 700

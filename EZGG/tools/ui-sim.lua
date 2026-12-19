@@ -841,6 +841,25 @@ if target == "all" or target == "news" then
     snap("news", "What's new card after an update", _G.EZGGNewsWindow)
 end
 
+-- The Settings window needs its layout pass, which the sim doesn't run yet: "settings" is opt-in.
+if target == "all" or target == "welcome" or target == "settings" then
+    _G.StaticPopupDialogs = _G.StaticPopupDialogs or {}
+    _G.UISpecialFrames = _G.UISpecialFrames or {}
+    _G.tinsert = _G.tinsert or table.insert
+    assert(loadfile(dir .. "/ShotTimer.lua"))("EZGG", FP)
+    assert(loadfile(dir .. "/UI.lua"))("EZGG", FP)
+    FP.db.windowSkin = "forged"
+    if target ~= "settings" then
+        FP.UI.ShowWelcome()
+        snap("welcome_hunter", "Welcome screen for a new hunter", _G.EZGGWelcome)
+        _G.EZGGWelcome:Hide()
+    end
+    if target == "settings" then
+        FP.UI.ShowOptions("mount")
+        snap("settings_mount", "Settings: Mount & UI tab on a hunter", _G.EZGGOptions)
+    end
+end
+
 local f = assert(io.open(outPath, "w"))
 f:write(toJSON({ snapshots = snapshots }))
 f:close()
