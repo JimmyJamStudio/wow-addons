@@ -428,4 +428,36 @@ do
     C.OvertimeBonus = origBonus
 end
 
+-- Legacy perks: found by name in the trait tree, value read from the tooltip at a rank,
+-- else a per-rank guess.
+do
+    local nodes = {
+        [1] = { currentRank = 2, maxRanks = 5, activeEntry = { entryID = 11 } },
+        [2] = { currentRank = 1, maxRanks = 5, activeEntry = { entryID = 12 } },
+    }
+    local defs = { [11] = { spellID = 9001 }, [12] = { spellID = 1225451 } }
+    C_Traits = {
+        GetConfigIDBySystemID = function() return 77 end,
+        GetConfigInfo = function() return { treeIDs = { 1187 } } end,
+        GetTreeNodes = function() return { 1, 2 } end,
+        GetNodeInfo = function(_, id) return nodes[id] end,
+        GetEntryInfo = function(_, id) return { definitionID = id } end,
+        GetDefinitionInfo = function(id) return defs[id] end,
+    }
+    C_Spell = { GetSpellName = function(id) return ({ [9001] = "Master Chef", [1225451] = "Working Overtime" })[id] end }
+    C_TooltipInfo = { GetTraitEntry = function(entryID, rank)
+        if entryID == 11 then return { lines = { { leftText = "Master Chef" }, { leftText = "Cooking recipes have a " .. (rank * 6) .. "% chance to create an extra result." } } } end
+        return nil
+    end }
+    fire("TRAIT_CONFIG_UPDATED")
+    local v, rank, max, best = C.MasterChef()
+    fails(math.abs(v - 0.12) < 1e-9 and rank == 2 and max == 5 and math.abs(best - 0.30) < 1e-9,
+        "Master Chef read from its tooltip: " .. tostring(v) .. " " .. tostring(best))
+    local ob, orank = C.OvertimeBonus()
+    fails(math.abs(ob - 0.10) < 1e-9 and orank == 1, "no tooltip: Working Overtime falls back to 10% per rank")
+    C_Traits, C_Spell, C_TooltipInfo = nil, nil, nil
+    fire("TRAIT_CONFIG_UPDATED")
+    fails(C.MasterChef() == 0, "no Legacy tree: no Master Chef")
+end
+
 print("OK crafting")

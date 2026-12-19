@@ -190,8 +190,10 @@ end
 ---------------------------------------------------------------------------
 -- e = { id, name, itemID, yield, reagents = { {id, need, unit, src, stale, have} },
 --       cost, priced, sell, revenue, profit, vsRaw, listed, trend, stale, seen,
---       vendorValue, crafts, fromBags }
-function P.Evaluate(id, r, bags, bank)
+--       vendorValue, crafts, fromBags,
+--       chef = { chance, rank, max, best, base, atMax } when Master Chef applies (cooking) }
+local COOKING = 185
+function P.Evaluate(id, r, bags, bank, profID)
     bags, bank = bags or {}, bank or {}
     local cut = 1 - P.Cut()
     local e = { id = id, name = r.name, itemID = r.item, yield = r.yield or 1, reagents = {},
@@ -216,6 +218,17 @@ function P.Evaluate(id, r, bags, bank)
     if sell then
         e.sell, e.seen = sell, seen
         e.revenue = math.floor(sell * e.yield * cut + 0.5)
+        -- Master Chef (Legacy talent): a chance of one more craft's worth of food.
+        local C = FP.Crafting
+        if profID == COOKING and C and C.MasterChef then
+            local chance, rank, max, best = C.MasterChef()
+            if max > 0 then
+                local base = e.revenue
+                e.revenue = math.floor(sell * e.yield * (1 + chance) * cut + 0.5)
+                e.chef = { chance = chance, rank = rank, max = max, best = best, baseRevenue = base,
+                           maxRevenue = math.floor(sell * e.yield * (1 + best) * cut + 0.5) }
+            end
+        end
         if stale then e.stale = true end
         local M = FP.Market
         local a = M and M.Summary and M.Summary(r.item)
@@ -225,7 +238,13 @@ function P.Evaluate(id, r, bags, bank)
     end
     local vs = vendorSellPrice(r.item)
     if vs then e.vendorValue = math.floor(vs * e.yield) end
-    if e.revenue and e.priced then e.profit = e.revenue - e.cost end
+    if e.revenue and e.priced then
+        e.profit = e.revenue - e.cost
+        if e.chef then
+            e.chef.base = e.chef.baseRevenue - e.cost
+            e.chef.atMax = e.chef.maxRevenue - e.cost
+        end
+    end
     if e.revenue and e.matsSaleKnown then e.vsRaw = e.revenue - math.floor(e.matsSale + 0.5) end
 
     local C = FP.Crafting
@@ -247,7 +266,7 @@ function P.ForProfession(profID)
     local C = FP.Crafting
     if C and C.Inventory then bags, bank = C.Inventory() end
     local list = {}
-    for id, r in pairs(recipes) do list[#list + 1] = P.Evaluate(id, r, bags, bank) end
+    for id, r in pairs(recipes) do list[#list + 1] = P.Evaluate(id, r, bags, bank, profID) end
     table.sort(list, function(a, b)
         local pa, pb = a.profit, b.profit
         if (pa ~= nil) ~= (pb ~= nil) then return pa ~= nil end
@@ -331,7 +350,7 @@ function P.Learnable(prof, bags, bank)
             local req = requiredSkill(r)
             if req <= skill + P.LEARN_AHEAD then
                 local e = P.Evaluate(id, { name = r.name, item = r.craftedItemId, yield = r.yield or 1,
-                                           reagents = r.reagents }, bags, bank)
+                                           reagents = r.reagents }, bags, bank, prof.id)
                 local a = M and M.Summary and M.Summary(r.craftedItemId)
                 if e.profit and e.profit > 0 and not e.stale and not (a and a.signal == "SPIKE") then
                     e.learn = P.LearnCost(lib, id, mine)
@@ -478,6 +497,18 @@ function P.TipBody(e)
             gold(e.sell), P.HouseName(), #extra > 0 and (" (" .. table.concat(extra, ", ") .. ")") or "", gold(e.revenue), cutPct)
         if e.profit then
             L[#L + 1] = "Profit per craft: " .. P.FormatSigned(e.profit)
+            local ch = e.chef
+            if ch and ch.base then
+                local pct = function(x) return math.floor(x * 100 + 0.5) .. "%" end
+                if ch.rank > 0 then
+                    L[#L + 1] = string.format("   Includes Master Chef %d/%d: %s chance of an extra result. Without it: %s",
+                        ch.rank, ch.max, pct(ch.chance), P.FormatSigned(ch.base))
+                end
+                if ch.rank < ch.max and ch.atMax ~= e.profit then
+                    L[#L + 1] = string.format("   With Master Chef %d/%d (Legacy talent, %s chance): %s",
+                        ch.max, ch.max, pct(ch.best), P.FormatSigned(ch.atMax))
+                end
+            end
         else
             L[#L + 1] = "|cffffb84dSome materials have no price yet: scan the AH or visit a vendor that sells them.|r"
         end

@@ -2,7 +2,7 @@
 
 All notable changes to **EZGG** are documented in this file.
 
-## [Unreleased]
+## [0.3.45] - 2026-12-19
 
 ### Added
 
@@ -15,6 +15,7 @@ All notable changes to **EZGG** are documented in this file.
 - Hunters get an Auto Shot timer: a bar that runs from one Auto Shot to the next. It's green while an Aimed Shot started now still finishes before your next Auto Shot is due, then amber when an Aimed Shot would delay it, so use instant shots instead. A white mark shows where the safe window ends. Swing timing comes from the game itself, the same source ForeverAuras uses, so it works in raids. Aimed Shot's cast time is read live, including haste from Quick Shots and Rapid Fire. It's off for now, because Forever guides say casts no longer delay Auto Shot, which would make the amber warning wrong. `/ezgg shot` turns it on to try it, and Edit Mode (`/ezgg move`) moves it.
 - EZGG records your equipped gear: each item's name, item level and tooltip text, plus your hit, crit and attack power as the game reports them. It reads them at login and after you change gear, never in combat. `/ezgg gear` shows your hit chance and which items give it, with set bonuses counted once. Shift-click any item into `/ezgg gear`, or give its exact name from your AH scans, to see its hit, crit, attack power and agility before you buy it. The local raid log analyzer can name the item IDs it finds in a log, because item text is kept account-wide with no character names.
 - Market charts show prices within the day. Scan the AH a few times a day and the new 48H view plots one point per hour you scanned in, kept for two days. The daily views still show one point per day (the day's lowest price), but today's point is now your latest scan, so a cheap listing that already sold no longer holds today's price down. Hovering today shows both the latest scan and the lowest seen today.
+- Cooking profits count the Master Chef Legacy talent. Its chance of an extra result raises what a craft earns, and the tooltip shows the profit with your rank, without it, and at 5/5 if you haven't maxed it. Legacy talent values are now read from the talent's own tooltip at your rank, so Working Overtime's skill-up bonus uses the game's number too (10% per rank is only the fallback when the tooltip can't be read).
 - `/ezgg debug party` finds out which addon makes the game say "You aren't in a party." While it's on, EZGG notes every message any addon sends to a party, raid or instance channel. When that line appears, EZGG names the addon that sent one just before. It's off until you turn it on, a `/reload` turns it off, and nothing is saved.
 
 ### Changed

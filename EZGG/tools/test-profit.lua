@@ -273,4 +273,24 @@ fails(P.FormatSigned(-330) == "|cffff6060-|r330c", "Signed loss: " .. P.FormatSi
 fails(P.FormatSigned(0):find("0", 1, true), "Zero profit")
 fails(P.HasPrices(), "HasPrices with AH data")
 
+-- Master Chef (Legacy talent) on cooking: expected extra results raise revenue; both numbers shown.
+do
+    FP.Crafting.MasterChef = function() return 0.30, 2, 5, 0.60 end
+    local r = P.Recipes(165)[1001]
+    local plain = P.Evaluate(1001, r, bags, bank, 165)
+    fails(not plain.chef, "Master Chef only counts for cooking")
+    local cook = P.Evaluate(1001, r, bags, bank, 185)
+    -- sell 2000 * 1.3 * 0.95 = 2470 - 1100 = 1370; without 800; at 5/5 2000 * 1.6 * 0.95 = 3040 - 1100 = 1940
+    fails(cook.profit == 1370, "Master Chef 30% adds expected results, got " .. tostring(cook.profit))
+    fails(cook.chef.base == 800 and cook.chef.atMax == 1940, "without and max-rank profits")
+    local t = P.TipBody(cook)
+    fails(t:find("Includes Master Chef 2/5: 30%", 1, true) and t:find("Without it:", 1, true)
+        and t:find("With Master Chef 5/5", 1, true), "tip shows with, without and max rank: " .. t)
+    FP.Crafting.MasterChef = function() return 0, 0, 5, 0.30 end
+    t = P.TipBody(P.Evaluate(1001, r, bags, bank, 185))
+    fails(not t:find("Includes Master Chef", 1, true) and t:find("With Master Chef 5/5 (Legacy talent, 30% chance)", 1, true),
+        "no rank: only the potential line: " .. t)
+    FP.Crafting.MasterChef = nil
+end
+
 print("OK test-profit")

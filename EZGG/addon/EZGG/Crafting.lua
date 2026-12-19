@@ -249,13 +249,26 @@ FP:On("NEW_RECIPE_LEARNED", function(_, recipeID)
 end)
 
 ---------------------------------------------------------------------------
--- Legacy Tree: Working Overtime raises skill-up chance
+-- Legacy Tree perks (Working Overtime, Master Chef, ...)
 ---------------------------------------------------------------------------
+-- Found by spell ID when known, else by the perk's English name. Each found perk:
+-- { rank, max, entryID, spellID }; a perk that isn't in the tree is false.
 local legacyCache = {}
 
-local function legacyRank(spellID)
-    if legacyCache[spellID] ~= nil then return legacyCache[spellID] end
-    local rank = 0
+local function spellName(id)
+    if C_Spell and C_Spell.GetSpellName then
+        local ok, n = pcall(C_Spell.GetSpellName, id)
+        if ok and n then return n end
+    end
+    if GetSpellInfo then
+        local ok, n = pcall(GetSpellInfo, id)
+        if ok and n then return n end
+    end
+end
+
+local function legacyPerk(key)
+    if legacyCache[key] ~= nil then return legacyCache[key] or nil end
+    local found = false
     local T = C_Traits
     if T and T.GetConfigIDBySystemID then
         pcall(function()
@@ -267,23 +280,60 @@ local function legacyRank(spellID)
                     local entryID = node and (node.activeEntry and node.activeEntry.entryID or (node.entryIDs and node.entryIDs[1]))
                     local entry = entryID and T.GetEntryInfo(cfg, entryID)
                     local def = entry and entry.definitionID and T.GetDefinitionInfo(entry.definitionID)
-                    if def and (def.spellID == spellID or def.overriddenSpellID == spellID) then
-                        rank = node.currentRank or 0
+                    local sid = def and (def.spellID or def.overriddenSpellID)
+                    if sid and (def.spellID == key or def.overriddenSpellID == key
+                            or (type(key) == "string" and spellName(sid) == key)) then
+                        found = { rank = node.currentRank or 0, max = node.maxRanks or 1, entryID = entryID, spellID = sid }
                         return
                     end
                 end
             end
         end)
     end
-    legacyCache[spellID] = rank
-    return rank
+    legacyCache[key] = found
+    return found or nil
 end
 FP:On("TRAIT_CONFIG_UPDATED", function() legacyCache = {} end)
 
--- Working Overtime: +10% skill-up chance per rank. The in-game text says
--- 10% at rank 1; we assume it's added per rank (unverified).
+-- The first percentage in the perk's own tooltip at a rank (the talent tree's text), as a
+-- fraction. nil when the game won't say.
+local function tooltipPercent(perk, rank)
+    local TI = C_TooltipInfo
+    if TI and TI.GetTraitEntry and perk.entryID then
+        local ok, data = pcall(TI.GetTraitEntry, perk.entryID, rank)
+        for _, line in ipairs(ok and type(data) == "table" and data.lines or {}) do
+            local pct = tonumber(((line.leftText or ""):match("(%d+%.?%d*)%%")))
+            if pct then return pct / 100, true end
+        end
+    end
+    return nil
+end
+
+-- What a perk gives at your rank (or at `atRank`), as a fraction, read from its tooltip.
+-- Falls back to perRank * rank when the tooltip can't be read (marked as a guess).
+-- Returns value, rank, maxRank, fromTooltip.
+function C.LegacyValue(key, perRank, atRank)
+    local perk = legacyPerk(key)
+    if not perk then return 0, 0, 0, false end
+    local rank = atRank or perk.rank
+    if rank <= 0 then return 0, 0, perk.max, false end
+    local v = tooltipPercent(perk, rank)
+    if v then return math.min(1, v), rank, perk.max, true end
+    return math.min(1, (perRank or 0) * rank), rank, perk.max, false
+end
+
+-- Working Overtime: +10% skill-up chance (the tooltip at 1/5 says 10%; per-rank guess).
 function C.OvertimeBonus()
-    return legacyRank(WORKING_OVERTIME) * 0.10, legacyRank(WORKING_OVERTIME)
+    local v, rank = C.LegacyValue(WORKING_OVERTIME, 0.10)
+    return v, rank
+end
+
+-- Master Chef: a chance for a cooking recipe to make an extra result. Returns
+-- the chance at your rank, your rank, the max rank, and the chance at max rank.
+function C.MasterChef()
+    local v, rank, max = C.LegacyValue("Master Chef", 0.06)
+    local best = max > 0 and C.LegacyValue("Master Chef", 0.06, max) or 0
+    return v, rank, max, best
 end
 
 ---------------------------------------------------------------------------
