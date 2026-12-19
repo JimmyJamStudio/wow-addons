@@ -720,10 +720,14 @@ local function buildProfit(prof, text)
         key .. "win", false)
 
     -- Recipes you don't know yet that would make money: where to learn them and the payback.
-    local learnable = {}
+    -- Split by whether your skill is high enough yet; each list is ranked by profit.
+    local learnable, later = {}, {}
     for _, e in ipairs(P.Learnable(prof)) do
         local hay = (e.name or P.ItemName(e.itemID)):lower()
-        if needle == "" or hay:find(needle, 1, true) then learnable[#learnable + 1] = e end
+        if needle == "" or hay:find(needle, 1, true) then
+            local into = e.needsSkill and later or learnable
+            into[#into + 1] = e
+        end
     end
     local function learnRow(e)
         local left = qualityName(e.itemID, e.name)
@@ -752,10 +756,15 @@ local function buildProfit(prof, text)
             end,
         }
     end
-    addSection("Recipes you could learn", learnable, learnRow,
+    addSection("Recipes you could learn now", learnable, learnRow,
         needle ~= "" and "No learnable money makers match." or
-        string.format("No recipe you don't know (up to %d skill above yours) makes a profit at the prices EZGG has seen.", P.LEARN_AHEAD),
+        (#later > 0 and "Nothing you can learn at your skill makes a profit yet. See the next list."
+            or string.format("No recipe you don't know (up to %d skill above yours) makes a profit at the prices EZGG has seen.", P.LEARN_AHEAD)),
         key .. "learn", false)
+    if #later > 0 then
+        addSection("Recipes you could learn with a little more skill",
+            later, learnRow, "", key .. "later", false)
+    end
     addSection("Break even or a loss", groups.loss, row, "None.", key .. "loss", true)
     addSection("Missing prices", groups.unpriced, row,
         "Every recipe has prices.", key .. "unpriced", true)

@@ -25,6 +25,7 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Fixed
 
+- The Profit tab's recipes to learn are in two lists, each with the most profitable first. "Recipes you could learn now" holds recipes your skill allows, and "Recipes you could learn with a little more skill" holds the rest. Before, the two were one list, so a small profit could appear above a large one with nothing to say why.
 - Long lists show every entry and scroll to the end instead of stopping at "...and 27 more". This covers every section of the Crafting window (including "Recipes you could learn" on the Profit tab), the Market window's item list after a full AH scan, the vendor restock panel, and the item lock picker in Gear & Macros.
 - Talent recording works on Forever. Forever has no classic talent tabs: its class talents are one trait tree with the three trees side by side. EZGG now reads that tree, splits it into its three trees by position, and records each talent's ID, name, rank and description. Clients that don't report how many trees or talents they have are read directly. EZGG also tries again a few times after login, and `/ezgg talents` says why nothing was recorded.
 - Raid readiness picks your spec from your talents on Forever. It was reading talents with a function Forever doesn't have, so it always picked the first spec (for example Beast Mastery for a Marksmanship hunter).
