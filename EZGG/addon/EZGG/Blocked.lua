@@ -34,12 +34,25 @@ function B.IsOwnFrame(fn)
     return tostring(fn or ""):match("^EZGG") ~= nil
 end
 
+-- The last game events EZGG saw (names, and the first argument only when it's a number,
+-- such as which kind of window opened), kept so a log entry shows what led up to it.
+local RECENT = 15
+local recent = {}
+function B.NoteEvent(event, arg1)
+    local entry = event
+    if type(arg1) == "number" and not (issecretvalue and issecretvalue(arg1)) then entry = event .. "(" .. arg1 .. ")" end
+    recent[#recent + 1] = entry
+    if #recent > RECENT then table.remove(recent, 1) end
+end
+FP.NoteEvent = B.NoteEvent
+
 local function log(event, fn)
     if type(EZGGAccountDB) ~= "table" then EZGGAccountDB = {} end
     local list = EZGGAccountDB.blocked or {}
     EZGGAccountDB.blocked = list
-    local version = FP.VERSION or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
-    list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version }
+    local version = FP.VERSION or FP.version or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
+    list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version,
+        before = table.concat(recent, " ") }
     while #list > KEEP do table.remove(list, 1) end
 end
 
@@ -75,11 +88,11 @@ local function buildNotice()
     return f
 end
 
-function B.Show(fn)
+function B.Show(fn, body)
     notice = notice or buildNotice()
     B.notice = notice
-    notice.body:SetText("The game blocked " .. B.Describe(fn) .. " and blamed EZGG. It stays blocked until you reload. "
-        .. "A reload (or typing /reload) fixes it; nothing is lost.")
+    notice.body:SetText(body or ("The game blocked " .. B.Describe(fn) .. " and blamed EZGG. It stays blocked until you reload. "
+        .. "A reload (or typing /reload) fixes it; nothing is lost."))
     notice:Show()
 end
 
@@ -94,3 +107,54 @@ end
 
 FP:On("ADDON_ACTION_FORBIDDEN", B.OnBlocked)
 FP:On("ADDON_ACTION_BLOCKED", B.OnBlocked)
+
+---------------------------------------------------------------------------
+-- Watch: catch the moment a Blizzard value picks up EZGG's taint, before anything is blocked.
+-- Every right-click on a bag item asks the bank window which bank it shows (BankPanel.bankType,
+-- set each time the bank opens). When the bank opens while EZGG's taint is on the game's
+-- window code, that value carries it, and from then on every bag item use is refused. So
+-- check it a few times a second: say so while the player is still at the bank, and keep the
+-- events that came just before so the cause can be found.
+---------------------------------------------------------------------------
+local WATCH = {
+    { label = "BankPanel.bankType", get = function() return _G.BankPanel end, key = "bankType",
+      what = "The bank window just opened with EZGG's taint on it, so using items from your bags will be blocked until you reload." },
+}
+local flagged = {}
+
+function B.CheckTaint()
+    if not issecurevariable then return end
+    for i, w in ipairs(WATCH) do
+        local t = not flagged[i] and w.get()
+        if type(t) == "table" then
+            local ok, secure, by = pcall(issecurevariable, t, w.key)
+            if ok and not secure and by == ADDON then
+                flagged[i] = true
+                log("TAINTED", w.label)
+                FP:Print(w.what .. " Type /reload when you're done here. Sorry about that!")
+                B.Show(nil, w.what .. " Reload when you're done here; nothing is lost.")
+            end
+        end
+    end
+end
+
+local watcher = CreateFrame("Frame")
+local since = 0
+watcher:SetScript("OnUpdate", function(_, elapsed)
+    since = since + (elapsed or 0)
+    if since < 0.25 then return end
+    since = 0
+    B.CheckTaint()
+end)
+B.watcher = watcher
+
+-- /ezgg blocked: what was refused or picked up taint, newest first.
+function B.PrintLog()
+    local list = type(EZGGAccountDB) == "table" and EZGGAccountDB.blocked or {}
+    if #list == 0 then FP:Print("Nothing has been blocked.") return end
+    for i = #list, math.max(1, #list - 4), -1 do
+        local e = list[i]
+        FP:Print(string.format("%s %s %s (v%s). Before: %s", date and date("%b %d %H:%M", e.t) or e.t,
+            e.e, e.fn, tostring(e.v), e.before or "?"))
+    end
+end

@@ -65,7 +65,7 @@ local ALLOWED_GGET = setOf({
     "UnitRangedAttackPower", "UnitStat",
     "TooltipDataProcessor", "EventRegistry", "UiMapPoint", "CreateVector2D", "GetPlayerFacing",
     "ContainerFrameCombinedBags", "ContainerFrame_Update", "NUM_CONTAINER_FRAMES",
-    "LE_PARTY_CATEGORY_INSTANCE", "INVSLOT_RANGED", "issecretvalue", "ERR_NOT_IN_GROUP",
+    "LE_PARTY_CATEGORY_INSTANCE", "INVSLOT_RANGED", "issecretvalue", "issecurevariable", "ERR_NOT_IN_GROUP",
 
     -- WoW API functions
     "hooksecurefunc", "geterrorhandler", "seterrorhandler", "securecall", "debugstack", "SendChatMessage",

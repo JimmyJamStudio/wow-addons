@@ -54,6 +54,7 @@ end
 frame:SetScript("OnEvent", function(_, event, arg1, ...)
     local list = handlers[event]
     if not list then return end
+    if FP.NoteEvent then FP.NoteEvent(event, arg1) end
     for i = 1, #list do
         local h = list[i]
         if not h.unit or (not (issecretvalue and issecretvalue(arg1)) and h.unit == arg1) then
@@ -326,6 +327,7 @@ local HELP = {
     "/ezgg reals - Undermine Reals: today's boss Reals, the weekly In Demand & Pix Xizzix's rewards",
     "/ezgg minimap - show or hide the minimap button (click the counter or tracker for the same menu)",
     "/ezgg macros - class macros and the weapon swap builder",
+    "/ezgg blocked - game actions that were blocked and blamed on EZGG, with what happened just before",
     "/ezgg news - what changed in the latest update",
     "/ezgg version - add-on and recipe data versions",
     "/ezgg addons - optional add-ons EZGG works with, and which you have",
@@ -489,6 +491,8 @@ SlashCmdList.EZGG = function(msg)
         if FP.Dungeons then FP.Dungeons.Show("dm") end
     elseif cmd == "sets" or cmd == "set" or cmd == "dsets" or cmd == "tier0" then
         if FP.Dungeons then FP.Dungeons.Show("sets") end
+    elseif cmd == "blocked" or cmd == "taint" then
+        FP.Blocked.PrintLog()
     elseif cmd == "keep" or cmd == "dontsell" or cmd == "questitems" then
         FP.Keep.PrintList()
     elseif cmd == "pins" or cmd == "questpins" or cmd == "qp" then

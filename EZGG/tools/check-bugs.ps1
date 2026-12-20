@@ -21,14 +21,25 @@ $hits = @()
 foreach ($f in $files) {
     $text = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
     if (-not $text) { continue }
-    $blocks = [regex]::Matches($text, '\{\s*\["message"\]\s*=\s*"((?:[^"\\]|\\.)*)"[\s\S]*?\["time"\]\s*=\s*"([^"]*)"[\s\S]*?\["counter"\]\s*=\s*(\d+)')
-    foreach ($m in $blocks) {
-        $msg = $m.Groups[1].Value -replace '\\n', "`n" -replace '\\"', '"'
+    # SavedVariables writes one field per line. Match within each error so a
+    # missing counter can't borrow the next record's count or timestamp.
+    foreach ($block in ($text -split '(?m)^[ \t]*\},?[ \t]*\r?$')) {
+        if ($block -notmatch '(?m)^[ \t]*\["message"\]\s*=\s*"((?:[^"\\]|\\.)*)"') { continue }
+        $msg = $Matches[1] -replace '\\n', "`n" -replace '\\"', '"'
         if ($msg -match 'EZGG') {
+            $stamp = 'unknown'
+            $count = 1
+            if ($block -match '(?m)^[ \t]*\["time"\]\s*=\s*"?([^",\r\n]+)') {
+                $stamp = $Matches[1].Trim()
+                if ($stamp -match '^\d{1,11}$') {
+                    $stamp = [DateTimeOffset]::FromUnixTimeSeconds([long]$stamp).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss')
+                }
+            }
+            if ($block -match '(?m)^[ \t]*\["counter"\]\s*=\s*(\d+)') { $count = [int]$Matches[1] }
             $hits += [PSCustomObject]@{
                 File    = $f.FullName
-                Time    = $m.Groups[2].Value
-                Count   = [int]$m.Groups[3].Value
+                Time    = $stamp
+                Count   = $count
                 Message = ($msg -split "`n" | Select-Object -First 4) -join "`n"
             }
         }

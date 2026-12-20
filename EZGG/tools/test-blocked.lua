@@ -58,4 +58,32 @@ fails(#EZGGAccountDB.blocked == 3 and last.fn == "UseContainerItem()" and last.v
 for i = 1, 30 do handlers.ADDON_ACTION_BLOCKED("ADDON_ACTION_BLOCKED", "EZGG", "X" .. i) end
 fails(#EZGGAccountDB.blocked == 20, "log keeps the last 20")
 
+
+-- Watch: the bank's bankType picking up EZGG's taint is caught before anything is blocked.
+local taintedBy = {}
+_G.issecurevariable = function(t, k) local by = taintedBy[k]; return by == nil, by end
+_G.BankPanel = { bankType = 1 }
+local n0, l0 = #printed, #EZGGAccountDB.blocked
+B.notice.shown = false
+B.NoteEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 8)
+B.NoteEvent("CHAT_MSG_WHISPER", "someone's message")
+B.CheckTaint()
+fails(#printed == n0 and not B.notice.shown, "a clean bank says nothing")
+taintedBy.bankType = "SomeOtherAddon"
+B.CheckTaint()
+fails(#printed == n0, "another add-on's taint is not ours to report")
+taintedBy.bankType = "EZGG"
+B.CheckTaint()
+fails(#printed == n0 + 1 and printed[#printed]:find("bank", 1, true) and printed[#printed]:find("/reload", 1, true), "says so at once: " .. tostring(printed[#printed]))
+fails(B.notice.shown and B.notice.body.text:find("bank window", 1, true), "the notice explains the bank")
+local w = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
+fails(w.e == "TAINTED" and w.fn == "BankPanel.bankType", "logged as tainted")
+fails(w.before:find("PLAYER_INTERACTION_MANAGER_FRAME_SHOW(8)", 1, true), "keeps the events before it: " .. tostring(w.before))
+fails(w.before:find("CHAT_MSG_WHISPER", 1, true) and not w.before:find("someone", 1, true), "event names only, never chat text")
+B.CheckTaint()
+fails(#printed == n0 + 1, "told once")
+for i = 1, 40 do B.NoteEvent("E" .. i) end
+B.PrintLog()
+fails(#printed == n0 + 1 + 5, "/ezgg blocked prints the last five")
+
 print("OK blocked")

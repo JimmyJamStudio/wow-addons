@@ -7,6 +7,7 @@ All notable changes to **EZGG** are documented in this file.
 ### Added
 
 - EZGG tells you when the game blocks something and blames EZGG. Sometimes an add-on upsets the game's own code, and then an ordinary click (right-clicking a bag item, buying a bank tab) stops working until you reload. Before, you only found out if you ran an error add-on. Now EZGG says what was blocked, once per session, with a Reload button. Each case is kept (no names) so it can be fixed.
+- EZGG now warns you while you're still at the bank if the bank window opened with its taint on it, instead of you finding out later when a bag item won't work. `/ezgg blocked` lists each case with the game events just before it (event names only), to track down the cause.
 - The Crafting window's Profit tab has a "+" on every money maker, so you can queue a craft from there instead of finding it again in My Recipes.
 
 ### Fixed
