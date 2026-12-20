@@ -860,7 +860,6 @@ if target == "all" or target == "welcome" or target == "settings" then
     _G.StaticPopupDialogs = _G.StaticPopupDialogs or {}
     _G.UISpecialFrames = _G.UISpecialFrames or {}
     _G.tinsert = _G.tinsert or table.insert
-    assert(loadfile(dir .. "/ShotTimer.lua"))("EZGG", FP)
     assert(loadfile(dir .. "/UI.lua"))("EZGG", FP)
     FP.db.windowSkin = "forged"
     if target ~= "settings" then

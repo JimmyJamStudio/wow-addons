@@ -2,6 +2,12 @@
 
 All notable changes to **EZGG** are documented in this file.
 
+## [Unreleased]
+
+### Removed
+
+- The hunter Auto Shot timer is hidden. Raid logs show that on Forever an Aimed Shot cast doesn't delay Auto Shot, so the timer's "Aimed Shot now / instant shots" colours had nothing to warn about. `/ezgg shot` is gone, and the bar no longer appears in Edit Mode. The code stays in case it's needed later.
+
 ## [0.3.45] - 2026-12-19
 
 ### Added
