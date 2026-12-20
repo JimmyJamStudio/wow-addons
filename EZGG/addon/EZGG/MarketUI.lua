@@ -466,7 +466,8 @@ local function buildWindow()
         GameTooltip:Show()
     end)
     win.houseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    win.search:SetScript("OnTextChanged", function(self)
+    -- HookScript, not SetScript: SetScript would drop T.Input's hook that hides the placeholder.
+    win.search:HookScript("OnTextChanged", function(self)
         searchQuery = self:GetText() or ""
         dropsShown = 10
         risesShown = 10
@@ -639,7 +640,7 @@ local function buildWindow()
     kpiRow:SetSize(RIGHT_W - 20, 48)
     local tw = math.floor((RIGHT_W - 20 - 18) / 4) -- ~144px each
     win.kpiMin  = makeKPITile(kpiRow, 0,              tw, "CURRENT MIN")
-    win.kpiAvg  = makeKPITile(kpiRow, (tw + 6) * 1,   tw, "7-DAY AVG")
+    win.kpiAvg  = makeKPITile(kpiRow, (tw + 6) * 1,   tw, "7-DAY TYPICAL")
     win.kpiSpan = makeKPITile(kpiRow, (tw + 6) * 2,   tw, "LOW / HIGH")
     win.kpiVol  = makeKPITile(kpiRow, (tw + 6) * 3,   tw, "LISTED SUPPLY")
 
@@ -1148,7 +1149,7 @@ function UI.Update()
     end
 
     win.kpiMin.val:SetText(Mk.FormatGold(sel.curMin))
-    win.kpiAvg.val:SetText(Mk.FormatGold(sel.avg7))
+    win.kpiAvg.val:SetText(Mk.FormatGold(sel.med7 or sel.avg7))
     win.kpiSpan.val:SetText(Mk.FormatGold(sel.allLow, true) .. " |cff646c7a/|r " .. Mk.FormatGold(sel.allHigh, true))
     win.kpiVol.val:SetText(string.format("|cffffffff%d|r |cff8a909e(avg %d · %d lots)|r", sel.volNow, sel.avgVol, sel.cnt))
 
@@ -1162,7 +1163,7 @@ function UI.Update()
     win.insight.body:SetText(sel.advice or "")
     win.insight.sub:SetText(sel.days < 2 and "Scan again on another day for a comparison."
         or sel.baselineDays == 30 and "Compared with the 30-day average. No earlier scans in the past 14 days."
-        or "Compared with earlier daily lows from the past 14 days. The 7-day average includes the latest scan.")
+        or "Compared with earlier daily lows from the past 14 days. The 7-day typical price is the middle daily low, so one odd day doesn't move it.")
 end
 
 function UI.Show(itemID)

@@ -641,15 +641,18 @@ fails(okCombat, "Tracker collapse & live updates succeed in combat without ADDON
 inCombat = false
 FP:Fire("PLAYER_REGEN_ENABLED")
 
--- 7. External Blizzard ObjectiveTrackerFrame hiding & OnShow suppression
+-- 7. Blizzard's ObjectiveTrackerFrame is made invisible, never hidden: Hide()/Show() from add-on
+--    code taints Blizzard's layout, and then bag items can't be right-clicked ("blocked by EZGG").
 FP.db.tracker.hideBlizzTracker = true
 G.ApplyExternalTrackerHide()
-fails(not ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 0, "hideBlizzTracker hides ObjectiveTrackerFrame")
+fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 0, "hideBlizzTracker makes ObjectiveTrackerFrame invisible without hiding it")
+ObjectiveTrackerFrame:SetAlpha(1)
+ObjectiveTrackerFrame:Hide()
 ObjectiveTrackerFrame:Show()
-fails(not ObjectiveTrackerFrame:IsShown(), "OnShow hook keeps ObjectiveTrackerFrame suppressed while enabled")
+fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 0, "OnShow hook keeps it invisible when Blizzard shows it again")
 FP.db.tracker.hideBlizzTracker = false
 G.ApplyExternalTrackerHide()
-fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 1, "Unchecking hideBlizzTracker cleanly restores ObjectiveTrackerFrame")
+fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 1, "Unchecking hideBlizzTracker makes it visible again")
 
 -- 8. Failed quest renders red [FAILED] badge and failed rail
 questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 5099, title = "Escort Gone Wrong", level = 51, isFailed = true }

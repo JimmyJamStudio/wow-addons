@@ -401,6 +401,7 @@ end
 local boughtSession = {}    -- [key] = manual "bought" marks for rows without an itemID (session only)
 local pendingPurchase = nil -- { id = itemID, qty = quantity } captured on ConfirmCommoditiesPurchase
 local pendingPrefill = nil  -- { id = itemID, qty = quantity } for auto-filling AH qty box
+local pendingSelect = nil   -- itemKey to open in the AH window once the game has its info
 -- Live 2-click buy helper inside the EZGG Shopping Drawer. Two kinds of AH listing:
 --   commodity: one price for any amount (StartCommoditiesPurchase -> Confirm).
 --   item: separate stacks, each bought whole (PlaceBid with its buyout). Forever sells many
@@ -1213,7 +1214,23 @@ function M.SearchOnAH(entry)
             quickBuy.kind, quickBuy.auctionID, quickBuy.itemKey = nil, nil, itemKey
             watchSearch()
             pendingPrefill = { id = entry.id, qty = qty }
-            pcall(ahf.SelectBrowseResult, ahf, { itemKey = itemKey })
+            -- SelectBrowseResult does nothing until the game has the item's AH info (often not
+            -- on the first search of a session): then search ourselves so the quote still
+            -- arrives, and open it in the AH window once ITEM_KEY_ITEM_INFO_RECEIVED says it's in.
+            local okInfo, keyInfo = pcall(C_AuctionHouse.GetItemKeyInfo or function() end, itemKey)
+            if okInfo and keyInfo then
+                pendingSelect = nil
+                pcall(ahf.SelectBrowseResult, ahf, { itemKey = itemKey })
+            else
+                pendingSelect = itemKey
+                if C_AuctionHouse.SendSearchQuery then
+                    local sorts = {}
+                    if Enum and Enum.AuctionHouseSortOrder then
+                        sorts[1] = { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false }
+                    end
+                    pcall(C_AuctionHouse.SendSearchQuery, itemKey, sorts, true)
+                end
+            end
             -- Try immediate prefill AND follow up after COMMODITY_SEARCH_RESULTS_UPDATED / 0.25s
             if not applyCommodityQuantityPrefill(entry.id) and C_Timer and C_Timer.After then
                 C_Timer.After(0.25, function() applyCommodityQuantityPrefill(entry.id) end)
@@ -1318,6 +1335,18 @@ local function analyzeCore(itemID)
     end
 
     local avg7  = (cnt7 > 0) and math.floor(sum7 / cnt7 + 0.5) or curMin
+    -- The typical price of the last 7 days: the middle daily low, so one odd day can't drag it.
+    local med7 = curMin
+    if cnt7 > 0 then
+        clearList(devs)
+        for i = 1, n do
+            if latestDay - (hist[i].d or latestDay) <= 7 then
+                devs[#devs + 1] = hist[i].lo or hist[i].med or curMin
+            end
+        end
+        table.sort(devs)
+        med7 = math.floor(medianOf(devs) + 0.5)
+    end
     local avg30 = (cnt30 > 0) and math.floor(sum30 / cnt30 + 0.5) or curMin
     local avgVol = (cntVol > 0) and math.floor(sumVol / cntVol + 0.5) or volNow
     local baseCnt = #baseVals
@@ -1337,14 +1366,20 @@ local function analyzeCore(itemID)
     local sellGate = math.max(SELL_PCT, 2 * swing)
     -- Where the day before today stood (a drop seen in one scan only gets a caution), and the
     -- highest low of any earlier day (a price never seen within half of it is a spike).
-    local prevPct, priorHigh = 0, 0
+    -- How many earlier days came within half of today's price: one odd day (itself a reset)
+    -- mustn't make today's reset look like an established price.
+    local prevPct, nearDays, prevNear = 0, 0, false
     if n >= 2 and baseline > 0 then
         prevPct = ((hist[n - 1].lo or curMin) - baseline) / baseline * 100
     end
     for i = 1, n - 1 do
         local lo = hist[i].lo or hist[i].med or 0
-        if lo > priorHigh then priorHigh = lo end
+        if lo * 2 >= curMin then
+            nearDays = nearDays + 1
+            if i == n - 1 then prevNear = true end
+        end
     end
+    local heldUp = prevNear or nearDays >= 2 -- the price was seen at this level before, not just now
     -- An NPC vendor sells it (EZGG remembers vendor windows): AH prices above that mean nothing.
     local vendorP = EZGGMarketDB and EZGGMarketDB.vendor and EZGGMarketDB.vendor[itemID]
     if vendorP and vendorP <= 0 then vendorP = nil end
@@ -1391,14 +1426,26 @@ local function analyzeCore(itemID)
         if prevPct > -buyGate then
             advice = advice .. " New this scan: it may be just one cheap listing, so check how many are at this price."
         end
-    elseif pctVsAvg >= SPIKE_PCT and priorHigh > 0 and curMin >= 2 * priorHigh then
+    elseif pctVsAvg >= SPIKE_PCT and n >= 2 and not heldUp then
         signal = "SPIKE"
-        advice = string.format("Jumped to %.1fx its usual %s in one scan. Usually the cheap ones were bought out and relisted high (a reset) — scan again another day before selling or farming for it.",
-            curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true))
+        advice = string.format("Jumped to %.1fx its usual %s in one scan%s. Usually the cheap ones were bought out and relisted high (a reset) — scan again another day before selling or farming for it.",
+            curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true),
+            (rec.cnt or 0) == 1 and ", from a single listing" or "")
     elseif pctVsAvg >= sellGate and avgVol >= 2 then
         signal = "SELL"
-        advice = string.format("%d%% above its recent average (%s) — surging price (good candidate to farm or sell!).",
-            pctVsAvg, M.FormatGold(math.floor(baseline + 0.5), true))
+        local usual = M.FormatGold(math.floor(baseline + 0.5), true)
+        local lots = rec.cnt or 0
+        if lots > 0 and lots <= 2 then
+            -- One or two listings: that's a seller's asking price, not where the market is.
+            advice = string.format("%d%% above its recent average (%s), but from only %d listing%s: that's one seller's asking price, not the market. Sell yours near it if you have some; don't farm for it.",
+                pctVsAvg, usual, lots, lots == 1 and "" or "s")
+        elseif prevPct >= sellGate then
+            advice = string.format("%d%% above its recent average (%s), and it was up the day before too: a good time to sell, and worth farming while it lasts.",
+                pctVsAvg, usual)
+        else
+            advice = string.format("%d%% above its recent average (%s) in this scan: a good time to sell what you have. Scan again another day before farming for it.",
+                pctVsAvg, usual)
+        end
     elseif volNow > 0 and avgVol >= 4 and volNow <= avgVol * 0.45 then
         signal = "LOW_SUPPLY"
         advice = string.format("Supply is unusually tight (%d listed vs %d avg) — prices may climb soon.", volNow, avgVol)
@@ -1449,6 +1496,7 @@ local function analyzeCore(itemID)
         curMin    = curMin,
         curMed    = curMed,
         avg7      = avg7,
+        med7      = med7,
         avg30     = avg30,
         baseline  = math.floor((baseline or curMin) + 0.5),
         allLow    = allLow,
@@ -1558,6 +1606,8 @@ function M.Radar(query)
     end)
     table.sort(sellBags, function(u, v)
         if (u.signal == "SELL") ~= (v.signal == "SELL") then return u.signal == "SELL" end
+        -- A one-scan spike's price may not hold: list it after the steady ones.
+        if (u.signal == "SPIKE") ~= (v.signal == "SPIKE") then return v.signal == "SPIKE" end
         if u.pctVsAvg ~= v.pctVsAvg then return u.pctVsAvg > v.pctVsAvg end
         return u.bagValue > v.bagValue
     end)
@@ -2171,6 +2221,17 @@ FP:On("COMMODITY_PURCHASE_SUCCEEDED", function()
 end)
 
 -- Per-stack (item) listings: results for the item being bought -> offer its cheapest stack.
+-- The item's AH info arrived: open it in the AH window, as the shopping list meant to.
+FP:On("ITEM_KEY_ITEM_INFO_RECEIVED", function(_, itemID)
+    local key = pendingSelect
+    if not (key and key.itemID == itemID) then return end
+    pendingSelect = nil
+    local ahf = _G.AuctionHouseFrame
+    if ahf and ahf.IsShown and ahf:IsShown() and ahf.SelectBrowseResult and quickBuy.id == itemID then
+        pcall(ahf.SelectBrowseResult, ahf, { itemKey = key })
+    end
+end)
+
 FP:On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
     local itemID = type(itemKey) == "table" and itemKey.itemID
     if not (quickBuy.id and itemID == quickBuy.id) then return end

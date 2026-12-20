@@ -426,14 +426,8 @@ function G.CraftNow(profID, recipeID, wantCrafts, name)
     end
     local T = C_TradeSkillUI
     if openProfession() ~= profID then
-        local opened = false
-        if T and T.OpenRecipe then opened = pcall(T.OpenRecipe, recipeID) end
-        if not opened and T and T.OpenTradeSkill then opened = pcall(T.OpenTradeSkill, profID) end
-        if opened then
-            FP:Print(string.format("Opened the profession. Click Craft again to make %s.", name))
-        else
-            FP:Print("Couldn't open the profession. Open it yourself, then click Craft.")
-        end
+        -- Not opened for you: that would block bag right-clicks until /reload (see C.AskToOpen).
+        C.AskToOpen(profID, ", then click Craft again to make " .. name)
         return
     end
     if not (T and T.CraftRecipe) then
@@ -773,12 +767,26 @@ local function shouldHideExternalTracker()
         and not FP.db.tracker.hidden and zoneQuestsEnabled() and true or false
 end
 
+-- Blizzard's own trackers are only made invisible, never hidden. Hide() or Show() from add-on code
+-- runs Blizzard's layout code tainted (the tracker sits in the same managed layout as the bags and
+-- bank), and then right-clicking a bag item or buying a bank tab is blocked "because of EZGG".
+-- Questie's tracker is an add-on frame and can be hidden safely.
+local BLIZZ_TRACKERS = { QuestWatchFrame = true, WatchFrame = true, ObjectiveTrackerFrame = true }
+
 local function applyExternalTrackerHide()
     local hide = shouldHideExternalTracker()
     local inCombat = InCombatLockdown and InCombatLockdown()
     for _, name in ipairs(EXT_TRACKER_NAMES) do
         local f = _G[name]
-        if f and type(f) == "table" and f.Hide and f.Show then
+        if f and type(f) == "table" and BLIZZ_TRACKERS[name] and f.SetAlpha then
+            if not extTrackerHooked[name] and f.HookScript then
+                extTrackerHooked[name] = true
+                pcall(f.HookScript, f, "OnShow", function(self)
+                    if shouldHideExternalTracker() then pcall(self.SetAlpha, self, 0) end
+                end)
+            end
+            pcall(f.SetAlpha, f, hide and 0 or 1)
+        elseif f and type(f) == "table" and f.Hide and f.Show then
             if not extTrackerHooked[name] then
                 extTrackerHooked[name] = true
                 if f.HookScript then
@@ -1620,7 +1628,11 @@ local function trackerRow(i)
     r.btn:EnableMouseWheel(true)
     r.btn:SetScript("OnMouseWheel", function(_, delta) scrollTrackerBy(delta) end)
     r.btn:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
-    r.btn:SetScript("OnEnter", function(self) showSplitTip(self, self.tip) end)
+    r.btn:SetScript("OnEnter", function(self)
+        showSplitTip(self, self.tip)
+        -- Profession not open: the first click opens it safely (see C.CoverWithOpener).
+        if self.prof then C.CoverWithOpener(self, self.prof, " to make " .. (self.craftName or "it")) end
+    end)
     r.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Sleek frameless hover-revealed 16x16 "x" button (quiet until hovered).
@@ -2121,10 +2133,10 @@ layoutTracker = function()
             r.btn:SetFrameLevel(r.hit:GetFrameLevel() + 3)
             r.btn:SetPoint("TOPRIGHT", tracker.content, "TOPRIGHT", line.remove and -22 or -2, isSec and (y - math.floor((h - 16) / 2)) or y)
             r.btn:SetText(line.craft.text)
-            r.btn.fn, r.btn.tip = line.craft.fn, line.craft.tip
+            r.btn.fn, r.btn.tip, r.btn.prof, r.btn.craftName = line.craft.fn, line.craft.tip, line.craft.prof, line.craft.name
             r.btn:Show()
         else
-            r.btn.fn = nil
+            r.btn.fn, r.btn.prof = nil, nil
             r.btn:Hide()
         end
         r._useItemID = line.useItem or nil
@@ -2182,7 +2194,8 @@ local function trackerCraft(profID, recipeID, crafts, name)
     local can = G.CraftCount(profID, recipeID, crafts)
     if can <= 0 then return nil end
     return { text = "Craft " .. can,
-             tip = string.format("Craft %d %s.\n|cffc4c9d2Opens the profession first if it isn't open; then click again.|r", can, name),
+             tip = string.format("Craft %d %s.\n|cffc4c9d2If the profession isn't open, the first click opens it.|r", can, name),
+             prof = profID, name = name,
              fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
 end
 

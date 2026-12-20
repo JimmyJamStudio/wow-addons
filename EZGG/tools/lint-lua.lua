@@ -185,6 +185,15 @@ local WINDOW_OPENERS = {
     "QuestLogFrame:Show", "QuestLogFrame:Hide",
 }
 
+-- The same, matched by function name however it's reached (an alias like `local T = C_TradeSkillUI`
+-- then `T.OpenTradeSkill`, or `pcall(T.OpenRecipe, id)`). Opening a profession window from addon
+-- code was the cause of "EZGG tried to call UseContainerItem()": the queue's Craft button opened it.
+local WINDOW_OPENER_NAMES = {
+    "OpenTradeSkill", "OpenRecipe", "CloseTradeSkill", "ShowUIPanel", "HideUIPanel",
+    "OpenAllBags", "CloseAllBags", "ToggleAllBags", "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag",
+    "OpenToCategory",
+}
+
 local function inspectSource(path, issues)
     local fh = io.open(path, "r")
     if not fh then return end
@@ -195,6 +204,12 @@ local function inspectSource(path, issues)
         for _, pat in ipairs(WINDOW_OPENERS) do
             if code:find("[^%w_.:]" .. pat .. "[%s,)(]") or code:find("^" .. pat .. "[%s,)(]") then
                 issues[#issues + 1] = string.format("%s:%d: opens a Blizzard window from addon code (%s): taints the window manager and later blocks bag clicks", path, lineNum, (pat:gsub("%%", "")))
+            end
+        end
+        for _, name in ipairs(WINDOW_OPENER_NAMES) do
+            local at = code:find("%f[%w_]" .. name .. "%s*[,)(]")
+            if at and not code:find("function%s+[%w_.:]*" .. name .. "%s*%(") then
+                issues[#issues + 1] = string.format("%s:%d: opens or closes a Blizzard window from addon code (%s): taints the window manager and later blocks bag clicks", path, lineNum, name)
             end
         end
         -- Lua 5.1 trap: `local ok, val = cond and pcall(...)` truncates pcall's return values to 1 (val is always nil!).

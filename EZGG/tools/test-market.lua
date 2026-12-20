@@ -169,11 +169,11 @@ end
 -- 5d. Outliers and resets. A full scan only sees each item's cheapest listing, so the signals
 --     must not be fooled by one silly listing, a bought-out-and-relisted floor or vendor items.
 do
-    local function seed(id, name, lows, today, vol)
+    local function seed(id, name, lows, today, vol, lots)
         for i, lo in ipairs(lows) do
-            M.RecordItemSnapshot(id, name, 134400, 1, { lo }, vol or 10, 1, nowT - (#lows - i + 1) * DAY)
+            M.RecordItemSnapshot(id, name, 134400, 1, { lo }, vol or 10, lots or 1, nowT - (#lows - i + 1) * DAY)
         end
-        M.RecordItemSnapshot(id, name, 134400, 1, { today }, vol or 10, 1, nowT)
+        M.RecordItemSnapshot(id, name, 134400, 1, { today }, vol or 10, lots or 1, nowT)
         return M.Analyze(id)
     end
     -- One 55g day among 5s days doesn't make today's normal 5s a "-99%" drop (median baseline).
@@ -196,6 +196,22 @@ do
     -- A drop seen in this scan only is still a BUY (it's buyable now) with a caution.
     a = seed(9106, "Sudden Dip", { 10000, 10000, 10000, 10000, 10000 }, 3000)
     fails(a.signal == "BUY" and a.advice:find("one cheap listing", 1, true), "a new drop is BUY with a caution, got " .. a.signal)
+    -- 5s for days with one 62g reset in between, then one 1g lot: still a SPIKE. The earlier
+    -- reset day mustn't make 1g look like an established price.
+    a = seed(9107, "Reset Twice", { 500, 500, 628100, 500, 500, 500, 500 }, 10100)
+    fails(a.signal == "SPIKE" and a.advice:find("single listing", 1, true),
+        "a jump after an earlier one-day reset is a SPIKE, got " .. a.signal .. ": " .. tostring(a.advice))
+    -- ...and its 7-day typical price ignores that day, where the plain average doesn't.
+    fails(a.med7 == 500 and a.avg7 > 50000, "7-day typical is the median daily low, got " .. tostring(a.med7))
+    -- A rise seen twice says it's worth farming; one seen once says to sell, not farm.
+    a = seed(9108, "Twice Up", { 10000, 10000, 10000, 10000, 15000 }, 15000, 10, 6)
+    fails(a.signal == "SELL" and a.advice:find("worth farming", 1, true), "a held rise is worth farming, got " .. tostring(a.advice))
+    a = seed(9109, "Once Up", { 10000, 10000, 10000, 10000, 10000 }, 15000, 10, 6)
+    fails(a.signal == "SELL" and a.advice:find("before farming", 1, true), "a one-scan rise says sell, not farm, got " .. tostring(a.advice))
+    -- One seller's price, even held for days, isn't a market to farm for.
+    a = seed(9110, "Lone Seller", { 100, 100, 100, 100, 1300 }, 1300)
+    fails(a.signal == "SELL" and a.advice:find("one seller", 1, true) and not a.advice:find("worth farming", 1, true),
+        "a single listing says don't farm, got " .. tostring(a.advice))
 
     local r = M.Radar()
     local pos = {}
@@ -463,6 +479,21 @@ _G.C_AuctionHouse.GetCommoditySearchResultInfo = function(id, idx)
 end
 _G.C_AuctionHouse.StartCommoditiesPurchase = function() startBuyCalls = startBuyCalls + 1 end
 _G.C_AuctionHouse.ConfirmCommoditiesPurchase = function() confirmBuyCalls = confirmBuyCalls + 1 end
+
+-- An item the game has no AH info for yet: SelectBrowseResult would do nothing, so EZGG searches
+-- itself, then opens the item in the AH window when ITEM_KEY_ITEM_INFO_RECEIVED arrives.
+local searched
+_G.C_AuctionHouse.SendSearchQuery = function(key) searched = key end
+selectedItemKey = nil
+fails(M.SearchOnAH({ id = 13444, name = "Major Mana Potion", need = 5 }), "search starts without AH item info")
+fails(searched and searched.itemID == 13444 and selectedItemKey == nil, "searches directly while the AH window can't open it yet")
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 13443)
+fails(selectedItemKey == nil, "another item's info doesn't open anything")
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 13444)
+fails(selectedItemKey and selectedItemKey.itemID == 13444, "opens the item in the AH window once its info arrives")
+M.CancelQuickBuy()
+_G.C_AuctionHouse.SendSearchQuery = nil
+selectedItemKey = nil
 
 fire("AUCTION_HOUSE_SHOW")
 fails(_G.EZGGShopDrawer and _G.EZGGShopDrawer:IsShown(), "Shopping Drawer auto-opens on AH show when items are needed")

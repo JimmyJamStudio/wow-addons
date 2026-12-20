@@ -460,4 +460,86 @@ do
     fails(C.MasterChef() == 0, "no Legacy tree: no Master Chef")
 end
 
+-- Craft buttons open a closed profession through a secure button (like the spellbook does),
+-- never from add-on code: C_TradeSkillUI.OpenTradeSkill from add-on code taints the game's
+-- window manager, and later every bag right-click is blocked until /reload.
+do
+    local inCombat = false
+    local origCF, origUIParent, origICL, origPrint = _G.CreateFrame, _G.UIParent, _G.InCombatLockdown, FP.Print
+    local said = {}
+    function FP:Print(m) said[#said + 1] = m end
+    _G.InCombatLockdown = function() return inCombat end
+    _G.UIParent = { GetEffectiveScale = function() return 1 end }
+    local made
+    _G.CreateFrame = function(_, name, _, template)
+        local f = { attrs = {}, scripts = {}, shown = false, template = template, name = name }
+        function f:SetAttribute(k, v) self.attrs[k] = v end
+        function f:GetAttribute(k) return self.attrs[k] end
+        function f:SetScript(k, fn) self.scripts[k] = fn end
+        function f:GetScript(k) return self.scripts[k] end
+        function f:SetFrameStrata() end
+        function f:RegisterForClicks() end
+        function f:ClearAllPoints() self.point = nil end
+        function f:SetPoint(...) self.point = { ... } end
+        function f:SetSize(w, h) self.w, self.h = w, h end
+        function f:Show() self.shown = true end
+        function f:Hide() self.shown = false end
+        made = f
+        return f
+    end
+    local opened = false
+    C_TradeSkillUI = {
+        OpenTradeSkill = function() opened = true end,
+        OpenRecipe = function() opened = true end,
+    }
+    local tips = 0
+    local btn = { locked = false }
+    function btn:GetLeft() return 100 end
+    function btn:GetBottom() return 50 end
+    function btn:GetWidth() return 60 end
+    function btn:GetHeight() return 16 end
+    function btn:GetEffectiveScale() return 1 end
+    function btn:LockHighlight() self.locked = true end
+    function btn:UnlockHighlight() self.locked = false end
+    function btn:GetScript(k) if k == "OnEnter" then return function() tips = tips + 1 end end end
+
+    -- Leatherworking (165) isn't open: the opener covers the button and casts the profession.
+    C.CoverWithOpener(btn, 165, " to make Wicked Leather Belt")
+    local o = made
+    fails(o and o.template == "SecureActionButtonTemplate" and o.shown, "a secure opener covers the Craft button")
+    fails(o.attrs.type1 == "spell" and o.attrs.spell1 == "Leatherworking", "it casts the profession spell: " .. tostring(o.attrs.spell1))
+    fails(o.point and o.point[2] == UIParent and o.point[4] == 100 and o.point[5] == 50 and o.w == 60 and o.h == 16,
+        "placed over the button by screen position, not anchored to it")
+    fails(btn.locked, "the Craft button stays highlighted under it")
+    o.scripts.OnEnter(o)
+    fails(tips == 1, "the Craft button's tooltip still shows")
+    o.scripts.PostClick(o)
+    fails(not o.shown and not btn.locked, "after the click the opener steps aside")
+    fails(said[#said] and said[#said]:find("Opened Leatherworking", 1, true) and said[#said]:find("Wicked Leather Belt", 1, true),
+        "says the next click crafts: " .. tostring(said[#said]))
+
+    -- Already open: the click goes to the Craft button itself.
+    C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = 165 } end
+    C.CoverWithOpener(btn, 165)
+    fails(not o.shown, "no opener when the profession is already open")
+    C_TradeSkillUI.GetBaseProfessionInfo = nil
+
+    -- Never shown in combat, and out of the way as soon as combat starts.
+    inCombat = true
+    C.CoverWithOpener(btn, 165)
+    fails(not o.shown, "no opener in combat")
+    inCombat = false
+    C.CoverWithOpener(btn, 165)
+    fails(o.shown, "covers again out of combat")
+    fire("PLAYER_REGEN_DISABLED")
+    fails(not o.shown, "entering combat hides the opener")
+    C.CoverWithOpener(btn, 165)
+    fire("TRADE_SKILL_SHOW")
+    fails(not o.shown, "the profession opening hides it")
+
+    fails(not opened, "EZGG never opens a profession window from add-on code")
+    C_TradeSkillUI = nil
+    _G.CreateFrame, _G.UIParent, _G.InCombatLockdown, FP.Print = origCF, origUIParent, origICL, origPrint
+end
+
 print("OK crafting")

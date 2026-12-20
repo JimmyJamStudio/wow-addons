@@ -72,6 +72,111 @@ function C.Professions()
     return out
 end
 
+-- EZGG never opens a profession window itself (C_TradeSkillUI.OpenTradeSkill / OpenRecipe).
+-- Opened from add-on code, it goes through the game's window manager under EZGG's taint; the
+-- next window the game opens (mailbox, bank, vendor) then opens your bags tainted, and every
+-- bag right-click is blocked until /reload. So EZGG asks you to open it instead.
+function C.ProfessionName(profID)
+    for _, p in ipairs(C.Professions()) do
+        if p.id == profID then return p.name end
+    end
+    return "your profession"
+end
+
+function C.AskToOpen(profID, thenWhat)
+    FP:Print(string.format("Open %s from your spellbook%s.", C.ProfessionName(profID), thenWhat or ""))
+end
+
+-- The profession whose window is open now (nil for none, or a linked/guild one).
+function C.OpenProfessionID()
+    local T = C_TradeSkillUI
+    if not (T and T.GetBaseProfessionInfo) then return nil end
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return nil end
+    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil end
+    local ok, base = pcall(T.GetBaseProfessionInfo)
+    return ok and base and base.professionID or nil
+end
+
+---------------------------------------------------------------------------
+-- Opening a profession safely. A secure action button that casts the profession spell
+-- opens it exactly like clicking it in the spellbook: the game allows that, and nothing
+-- is tainted. One such button (the "opener") is laid over whichever Craft button the mouse
+-- is on, while that profession isn't open: the first click opens it, the next one crafts.
+-- It's placed by screen position, never anchored to EZGG's frames (a secure frame anchored
+-- to them would lock them in combat), and it's never shown in combat.
+---------------------------------------------------------------------------
+local opener
+
+local function inCombat() return InCombatLockdown and InCombatLockdown() end
+
+local function hideOpener()
+    if not opener or inCombat() then return end
+    local target = opener.target
+    opener.target, opener.then_ = nil, nil
+    opener:Hide()
+    opener:ClearAllPoints()
+    if target and target.UnlockHighlight then target:UnlockHighlight() end
+end
+
+local function buildOpener()
+    if opener then return opener end
+    if inCombat() or not CreateFrame then return nil end
+    opener = CreateFrame("Button", "EZGGProfessionOpener", UIParent, "SecureActionButtonTemplate")
+    opener:SetFrameStrata("FULLSCREEN_DIALOG")
+    opener:RegisterForClicks("LeftButtonUp")
+    opener:SetAttribute("useOnKeyDown", false)
+    opener:SetAttribute("type1", "spell")
+    opener:Hide()
+    -- The Craft button under it keeps its tooltip.
+    opener:SetScript("OnEnter", function(self)
+        local t = self.target
+        local fn = t and t.GetScript and t:GetScript("OnEnter")
+        if fn then self.reentering = true; pcall(fn, t); self.reentering = nil end
+    end)
+    opener:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+        hideOpener()
+    end)
+    opener:SetScript("PostClick", function(self)
+        local name, then_ = self.profName, self.then_
+        hideOpener()
+        FP:Print(string.format("Opened %s. Click again%s.", name or "the profession", then_ or " to craft"))
+    end)
+    return opener
+end
+
+-- Call from a Craft button's OnEnter. While profID isn't the open profession (and not in
+-- combat), covers the button with the opener. thenWhat finishes "Click again ...".
+function C.CoverWithOpener(btn, profID, thenWhat)
+    if opener and opener.reentering then return end
+    if not (btn and profID) or inCombat() or C.OpenProfessionID() == profID then return end
+    local o = buildOpener()
+    if not o then return end
+    local name = C.ProfessionName(profID)
+    local left, bottom, w, h = btn:GetLeft(), btn:GetBottom(), btn:GetWidth(), btn:GetHeight()
+    if not (left and bottom and w and h) then return end
+    local scale = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    o:ClearAllPoints()
+    o:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, bottom * scale)
+    o:SetSize(w * scale, h * scale)
+    o:SetAttribute("spell1", name)
+    o.profName, o.then_, o.target = name, thenWhat, btn
+    if btn.LockHighlight then btn:LockHighlight() end
+    o:Show()
+end
+
+-- Leaving combat with the mouse still on a Craft button: nothing to do, the next OnEnter covers it.
+-- Entering combat: PLAYER_REGEN_DISABLED still allows secure changes, so get out of the way now.
+FP:On("PLAYER_REGEN_DISABLED", hideOpener)
+-- The profession just opened (or closed): the opener's job is done, or the button's has changed.
+-- The cooldown button's click switches between "open the profession" and "craft".
+local function profWindowChanged()
+    hideOpener()
+    if FP.UI and FP.UI.UpdateProfCDButton then FP:Schedule("profcd_open", 0.2, FP.UI.UpdateProfCDButton) end
+end
+FP:On("TRADE_SKILL_SHOW", profWindowChanged)
+FP:On("TRADE_SKILL_CLOSE", profWindowChanged)
+
 ---------------------------------------------------------------------------
 -- Which recipes the player knows. The profession window is the reliable
 -- source, so every time one opens we save its learned list. IsPlayerSpell is
@@ -796,15 +901,9 @@ function C.CraftCooldown(st)
     local curInfo = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     local curProf = curInfo and curInfo.professionID
     if curProf ~= cd.profID then
-        local opened = false
-        if T.OpenRecipe then opened = pcall(T.OpenRecipe, spellID) end
-        if not opened and T.OpenTradeSkill then opened = pcall(T.OpenTradeSkill, cd.profID) end
-        curInfo = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-        curProf = curInfo and curInfo.professionID
-        if curProf ~= cd.profID then
-            FP:Print(string.format("Opened %s — click the button once more to craft %s!", cd.profName or "profession", cd.name or "it"))
-            return false
-        end
+        -- Not opened for you: that would block bag right-clicks until /reload (see C.AskToOpen).
+        C.AskToOpen(cd.profID, ", then click the button again to craft " .. (cd.name or "it"))
+        return false
     end
     if T.CraftRecipe then
         local ok, err = pcall(T.CraftRecipe, spellID, 1)

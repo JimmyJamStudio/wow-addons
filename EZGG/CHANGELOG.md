@@ -4,6 +4,19 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- EZGG tells you when the game blocks something and blames EZGG. Sometimes an add-on upsets the game's own code, and then an ordinary click (right-clicking a bag item, buying a bank tab) stops working until you reload. Before, you only found out if you ran an error add-on. Now EZGG says what was blocked, once per session, with a Reload button. Each case is kept (no names) so it can be fixed.
+- The Crafting window's Profit tab has a "+" on every money maker, so you can queue a craft from there instead of finding it again in My Recipes.
+
+### Fixed
+
+- Right-clicking items in your bags stopped working after a while ("EZGG tried to call the protected function UseContainerItem"), and buying a bank tab could fail the same way. EZGG opened your profession window for you (the crafting queue's Craft button, the Crafting window's rows and cooldown buttons), and a window opened by an add-on upsets the game's own window code: the next window it opened (mailbox, bank, vendor) opened your bags in a state that blocked every right-click until /reload. EZGG no longer opens profession windows from its own code. Instead, when the profession isn't open, the Craft buttons (crafting queue, tracker and the profession cooldown button) open it the same way your spellbook does, which the game allows: the first click opens it, the next one crafts. It also now hides Blizzard's quest tracker by making it invisible, a gentler way to do it, and a build check stops these calls from coming back.
+- The shopping list's "Next Item" could sit on "Searching AH..." and leave the AH window on Browse. When the game hadn't loaded an item's AH details yet (often the first search of a session), the AH window ignored the request. EZGG now searches for the item itself, so you still get a price, and opens it in the AH window once the details arrive.
+- The Market window no longer tells you to farm items whose price jumped in a single listing. A one-scan jump now counts as a spike (most likely bought out and relisted) even if the item had another one-day spike earlier; before, that earlier spike made the new one look like a real rise. Price rises say "worth farming" only when the price was also up the day before and there are at least three listings. A rise seen in one scan says to sell what you have and scan again before farming. A price from only one or two listings says it's one seller's asking price. Spiked items sort after steady ones in "Sell from your bags".
+- The Market window's search box no longer draws "Search items..." on top of what you type.
+- The "7-day average" tile is now "7-day typical": the middle daily low of the last 7 days, so one silly day can't drag it to 9g for an item that sells for 5s.
+
 ### Removed
 
 - The hunter Auto Shot timer is hidden. Raid logs show that on Forever an Aimed Shot cast doesn't delay Auto Shot, so the timer's "Aimed Shot now / instant shots" colours had nothing to warn about. `/ezgg shot` is gone, and the bar no longer appears in Edit Mode. The code stays in case it's needed later.

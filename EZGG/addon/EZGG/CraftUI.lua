@@ -276,8 +276,9 @@ local function getRow(i)
     r.craft:SetPoint("RIGHT", r.action, "LEFT", -4, 0)
     r.craft:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
     r.craft:SetScript("OnEnter", function(self)
-        if not self.tip then return end
-        T.ShowTip(self, "ANCHOR_RIGHT", self.tip)
+        if self.tip then T.ShowTip(self, "ANCHOR_RIGHT", self.tip) end
+        -- Profession not open: the first click opens it safely (see C.CoverWithOpener).
+        if self.prof then C.CoverWithOpener(self, self.prof, " to make " .. (self.craftName or "it")) end
     end)
     r.craft:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.craft:SetMotionScriptsWhileDisabled(true)
@@ -314,8 +315,8 @@ local function getRow(i)
             if areaID and x and y then
                 C.WaypointTo(e.name, pick and pick.name, areaID, x, y, zn)
             end
-        elseif (self.kind == "ready" or (self.kind == "known" and e.crafts and e.crafts > 0)) and C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
-            pcall(C_TradeSkillUI.OpenTradeSkill, UI.selected)
+        elseif self.kind == "ready" or (self.kind == "known" and e.crafts and e.crafts > 0) then
+            C.AskToOpen(UI.selected, " to craft " .. (e.name or "it"))
         end
     end)
     rows[i] = r
@@ -710,6 +711,8 @@ local function buildProfit(prof, text)
             kind = "profit", left = left, mid = P.RowText(e),
             right = e.profit and P.FormatSigned(e.profit) or "|cffc4c9d2?|r",
             itemTip = e.itemID, tip = P.TipBody(e),
+            -- "+" queues it right here, so there's no hunting for it in My Recipes.
+            action = plus({ id = e.id, prof = prof.id, name = e.name or P.ItemName(e.itemID) }),
             click = function()
                 if IsShiftKeyDown() then
                     local link = select(2, GetItemInfo(e.itemID))
@@ -821,15 +824,11 @@ local function buildProfession(plan)
         local pid = prof.id
         lines[#lines + 1] = {
             kind = "note",
-            left = string.format("|cffffd200Click here to open %s once so EZGG can scan all your known recipes.|r", prof.name),
+            left = string.format("|cffffd200Open %s once from your spellbook so EZGG can read every recipe you know.|r", prof.name),
             mid = "",
-            right = "|cff33f29eOpen|r",
-            tip = "Opens your " .. prof.name .. " window and automatically caches every recipe you know.",
-            click = function()
-                if C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
-                    pcall(C_TradeSkillUI.OpenTradeSkill, pid)
-                end
-            end,
+            right = "",
+            tip = "EZGG reads your recipes each time the " .. prof.name .. " window opens.",
+            click = function() C.AskToOpen(pid, " once so EZGG can read your recipes") end,
         }
     end
     local bankNote = (FP.db.bank and FP.db.bank.all) and "" or "  |cff808080(visit a banker to count your bank too)|r"
@@ -876,12 +875,8 @@ local function buildProfession(plan)
                 mid = mid,
                 right = right,
                 itemTip = cd.outItem,
-                tip = "\n" .. C.CooldownTipBody(st) .. "\n\n|cffbcc3cf*: pin/unpin on HUD tracker  ·  Click: open " .. cd.profName .. ".|r",
-                click = function()
-                    if C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
-                        pcall(C_TradeSkillUI.OpenTradeSkill, stRef.cd.profID)
-                    end
-                end,
+                tip = "\n" .. C.CooldownTipBody(st) .. "\n\n|cffbcc3cf*: pin/unpin on HUD tracker|r",
+                click = function() C.AskToOpen(stRef.cd.profID, " to craft " .. (stRef.cd.name or "it")) end,
                 action = {
                     text = pinned and "*" or "P",
                     active = pinned,
@@ -976,12 +971,13 @@ local function craftButton(profID, recipeID, crafts, name)
     local can, _, inBank = G.CraftCount(profID, recipeID, crafts)
     local tip
     if can > 0 then
-        tip = string.format("Craft %d %s (%s).\n|cffc4c9d2Opens the profession first if it isn't open; then click again.|r",
+        tip = string.format("Craft %d %s (%s).\n|cffc4c9d2If the profession isn't open, the first click opens it.|r",
             can, name, can < crafts and string.format("all your bags allow, %d needed", crafts) or "all that's needed")
     else
         tip = "Not enough materials in your bags." .. (inBank and "\n|cffc4c9d2Some are in your bank.|r" or "")
     end
     return { text = can > 0 and ("Craft " .. can) or "Craft", enabled = can > 0, tip = tip, can = can, want = crafts,
+             prof = can > 0 and profID or nil, name = name,
              fn = function() G.CraftNow(profID, recipeID, crafts, name) end }
 end
 
@@ -1313,7 +1309,7 @@ local function render()
         local c = line.craft
         if c then
             r.craft:SetText(c.text)
-            r.craft.fn, r.craft.tip = c.fn, c.tip
+            r.craft.fn, r.craft.tip, r.craft.prof, r.craft.craftName = c.fn, c.tip, c.prof, c.name
             r.craft:SetEnabled(c.enabled ~= false)
             r.craft:ClearAllPoints()
             if line.action then
@@ -1323,7 +1319,7 @@ local function render()
             end
             r.craft:Show()
         else
-            r.craft.fn, r.craft.tip = nil, nil
+            r.craft.fn, r.craft.tip, r.craft.prof = nil, nil, nil
             r.craft:Hide()
         end
         r:EnableMouse(line.entry ~= nil or line.mat ~= nil or line.click ~= nil or line.tip ~= nil or line.itemTip ~= nil)

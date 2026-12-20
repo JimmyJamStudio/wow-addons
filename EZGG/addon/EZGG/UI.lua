@@ -1716,7 +1716,10 @@ local function buildProfCDBar()
                 UI.UpdateProfCDButton()
                 return
             end
-            if not st.cd.useTool and FP.Crafting and FP.Crafting.CraftCooldown then
+            if self:GetAttribute("type1") == "spell" then
+                -- This click opened the profession; the next one crafts.
+                FP:Print(string.format("Opened %s. Click again to craft %s.", FP.Crafting.ProfessionName(st.cd.profID), st.cd.name or "it"))
+            elseif not st.cd.useTool and FP.Crafting and FP.Crafting.CraftCooldown then
                 FP.Crafting.CraftCooldown(st)
             end
             if C_Timer and C_Timer.After then
@@ -1817,9 +1820,16 @@ function UI.UpdateProfCDButton(previewMode)
                 b._cdStatus = st
                 b.icon:SetTexture(profCDItemIcon(cd))
                 b.tag:SetText("|cff33f29e" .. (cd.shortLabel or "CRAFT") .. "|r")
+                b:SetAttribute("spell1", nil)
                 if cd.useTool and (st.activeToolID or cd.toolID) then
                     b:SetAttribute("type1", "item")
                     b:SetAttribute("item1", "item:" .. (st.activeToolID or cd.toolID))
+                elseif FP.Crafting and FP.Crafting.OpenProfessionID and FP.Crafting.OpenProfessionID() ~= cd.profID then
+                    -- Profession not open: the click opens it like the spellbook does (EZGG
+                    -- opening it from add-on code would block bag right-clicks until /reload).
+                    b:SetAttribute("type1", "spell")
+                    b:SetAttribute("spell1", FP.Crafting.ProfessionName(cd.profID))
+                    b:SetAttribute("item1", nil)
                 else
                     b:SetAttribute("type1", nil)
                     b:SetAttribute("item1", nil)
