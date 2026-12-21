@@ -774,24 +774,6 @@ function K.MarkBags()
     end
 end
 
-local hookedFrames = {}
-local function hookBags()
-    for _, f in ipairs(containerFrames()) do
-        if not hookedFrames[f] and f.UpdateItems then
-            hookedFrames[f] = true
-            hooksecurefunc(f, "UpdateItems", function(self)
-                pcall(buttons, self, function(b, bag, slot) markButton(b, bag, slot, self) end)
-            end)
-        end
-    end
-    if ContainerFrame_Update and not hookedFrames.classic then
-        hookedFrames.classic = true
-        hooksecurefunc("ContainerFrame_Update", function(f)
-            pcall(buttons, f, function(b, bag, slot) markButton(b, bag, slot, f) end)
-        end)
-    end
-end
-
 ---------------------------------------------------------------------------
 -- Sold anyway: warn and offer the buyback
 ---------------------------------------------------------------------------
@@ -990,7 +972,6 @@ function K.PrintList()
 end
 
 FP:On("PLAYER_LOGIN", function()
-    hookBags()
     hookDeleteProtection()
     K.Changed()
 end)
@@ -1004,4 +985,8 @@ FP:On("MERCHANT_CLOSED", function() atMerchant = false end)
 for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "SKILL_LINES_CHANGED" }) do
     FP:On(ev, K.Changed)
 end
-FP:On("BAG_OPEN", function() hookBags(); K.Changed() end)
+-- BankFrame opens bags before selecting its bank type. Never run overlay
+-- work inside Blizzard's UpdateItems. K.Changed coalesces and defers draws.
+for _, ev in ipairs({ "BAG_OPEN", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_CONTAINER_UPDATE" }) do
+    FP:On(ev, K.Changed)
+end

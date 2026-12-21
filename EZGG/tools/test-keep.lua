@@ -51,11 +51,15 @@ local function button(bag, slot)
 end
 local btns = { button(0, 1), button(0, 2), button(0, 3), button(0, 4) }
 ContainerFrameCombinedBags = {
+    UpdateItems = function() end,
     IsShown = function() return true end,
     EnumerateValidItems = function() local i = 0; return function() i = i + 1; if btns[i] then return i, btns[i] end end end,
 }
 C_Container = { GetContainerItemID = function(_, slot) return slot end }
-function hooksecurefunc() end
+function ContainerFrame_Update() end
+function hooksecurefunc(target, method)
+    fails(target ~= "ContainerFrame_Update" and method ~= "UpdateItems", "no synchronous bag update hooks")
+end
 local buyback = {}
 function GetNumBuybackItems() return #buyback end
 function GetBuybackItemLink(i) return "|Hitem:" .. buyback[i] .. ":|h" end
@@ -76,6 +80,23 @@ fails(K.Reasons(3) and K.Reasons(3)[1].text:find("Writ"), "writ item kept")
 fails(not K.Reasons(4), "linen not kept")
 fails(K.OverlayFor(btns[1]).shown and K.OverlayFor(btns[2]).shown and not K.OverlayFor(btns[4]), "bag marks")
 fails(btns[1].fpKeep == nil and btns[2].fpKeep == nil, "never writes fields onto Blizzard bag buttons (zero taint)")
+
+do
+    local original, pending = FP.Schedule
+    function FP:Schedule(key, delay, fn)
+        fails(key == "keep" and delay > 0, "bag redraw runs after the bank event")
+        pending = fn
+    end
+    for _, event in ipairs({"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_OPEN", "BANKFRAME_OPENED"}) do
+        K.OverlayFor(btns[1]).shown = false
+        pending = nil
+        fire(event)
+        fails(pending and not K.OverlayFor(btns[1]).shown, "no inline overlay updates during " .. event)
+        pending()
+        fails(K.OverlayFor(btns[1]).shown, "marks restored after " .. event)
+    end
+    FP.Schedule = original
+end
 
 -- At a vendor: sell 4 spare Thick Leather (40 left with bank >= 36): no warning.
 fire("MERCHANT_SHOW")

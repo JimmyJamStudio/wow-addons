@@ -63,8 +63,18 @@ fails(#EZGGAccountDB.blocked == 20, "log keeps the last 20")
 local taintedBy = {}
 _G.issecurevariable = function(t, k) local by = taintedBy[k]; return by == nil, by end
 _G.BankPanel = { bankType = 1 }
+_G.BankFrame = { TabIDToBankType = { [1] = 1 } }
 local n0, l0 = #printed, #EZGGAccountDB.blocked
 B.notice.shown = false
+B.NoteEvent("GOSSIP_SHOW")
+B.NoteEvent("BANKFRAME_OPENED")
+B.CheckTaint()
+B.NoteEvent("BANKFRAME_CLOSED")
+B.CheckTaint()
+B.NoteEvent("GOSSIP_SHOW")
+taintedBy[1] = "EZGG"
+B.NoteEvent("BANKFRAME_OPENED")
+for i = 1, 20 do B.NoteEvent("UPDATE_MOUSEOVER_UNIT") end
 B.NoteEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 8)
 B.NoteEvent("CHAT_MSG_WHISPER", "someone's message")
 B.CheckTaint()
@@ -78,6 +88,14 @@ fails(#printed == n0 + 1 and printed[#printed]:find("bank", 1, true) and printed
 fails(B.notice.shown and B.notice.body.text:find("bank window", 1, true), "the notice explains the bank")
 local w = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
 fails(w.e == "TAINTED" and w.fn == "BankPanel.bankType", "logged as tainted")
+fails(w.bank:find("#1 after-open(map=clean tab1=clean bankType=clean)", 1, true)
+    and w.bank:find("#1 after-close(map=clean tab1=clean bankType=clean)", 1, true)
+    and w.bank:find("#2 detected", 1, true), "second visit retains the clean first visit and close")
+fails(B.notice.title.text:find("may fail", 1, true), "a warning does not claim a click failed")
+fails(w.bank:find("GOSSIP_SHOW(map=clean tab1=clean bankType=clean)", 1, true)
+    and w.bank:find("BANKFRAME_OPENED(map=clean tab1=EZGG bankType=clean)", 1, true)
+    and w.bank:find("detected(map=clean tab1=EZGG bankType=EZGG)", 1, true),
+    "bank input and output checks survive mouseover spam")
 fails(w.before:find("PLAYER_INTERACTION_MANAGER_FRAME_SHOW(8)", 1, true), "keeps the events before it: " .. tostring(w.before))
 fails(w.before:find("CHAT_MSG_WHISPER", 1, true) and not w.before:find("someone", 1, true), "event names only, never chat text")
 B.CheckTaint()

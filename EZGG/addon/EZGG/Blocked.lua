@@ -38,7 +38,37 @@ end
 -- such as which kind of window opened), kept so a log entry shows what led up to it.
 local RECENT = 15
 local recent = {}
+-- Sample the inputs to BankFrame:SetTab separately from the value it writes.
+-- Keep these checkpoints even if mouseover events fill the recent-event list.
+local bankChecks = {}
+local bankVisit, pendingBank = 0, nil
+local function fieldState(t, key)
+    if type(t) ~= "table" or not issecurevariable then return "?" end
+    local ok, secure, by = pcall(issecurevariable, t, key)
+    if not ok then return "?" end
+    if secure then return "clean" end
+    return by == ADDON and "EZGG" or "other"
+end
+
+local function bankCheck(stage)
+    local frame = _G.BankFrame
+    local tabs = frame and frame.TabIDToBankType
+    bankChecks[#bankChecks + 1] = string.format("#%d %s(map=%s tab1=%s bankType=%s) page=%s", bankVisit, stage,
+        fieldState(frame, "TabIDToBankType"), fieldState(tabs, 1), fieldState(_G.BankPanel, "bankType"),
+        fieldState(_G.BankPanel, "currentPage"))
+    if #bankChecks > 12 then table.remove(bankChecks, 1) end
+end
+
 function B.NoteEvent(event, arg1)
+    if event == "BANKFRAME_OPENED" then
+        bankVisit = bankVisit + 1
+        pendingBank = "after-open"
+    elseif event == "BANKFRAME_CLOSED" then
+        pendingBank = "after-close"
+    end
+    if event == "GOSSIP_SHOW" or event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
+        pcall(bankCheck, event)
+    end
     local entry = event
     if type(arg1) == "number" and not (issecretvalue and issecretvalue(arg1)) then entry = event .. "(" .. arg1 .. ")" end
     recent[#recent + 1] = entry
@@ -52,7 +82,9 @@ local function log(event, fn)
     EZGGAccountDB.blocked = list
     local version = FP.VERSION or FP.version or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
     list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version,
-        before = table.concat(recent, " ") }
+        before = table.concat(recent, " "),
+        bank = (#bankChecks > 0 and (event == "TAINTED" or fn == "UseContainerItem()" or fn == "PurchaseBankTab()"))
+            and table.concat(bankChecks, " ") or nil }
     while #list > KEEP do table.remove(list, 1) end
 end
 
@@ -91,8 +123,8 @@ end
 function B.Show(fn, body)
     notice = notice or buildNotice()
     B.notice = notice
-    notice.body:SetText(body or ("The game blocked " .. B.Describe(fn) .. " and blamed EZGG. It stays blocked until you reload. "
-        .. "A reload (or typing /reload) fixes it; nothing is lost."))
+    notice.title:SetText(body and "Bag right-clicks may fail" or "WoW blocked an action")
+    notice.body:SetText(body or ("WoW blocked " .. B.Describe(fn) .. " and named EZGG. Reload the UI and try again."))
     notice:Show()
 end
 
@@ -118,21 +150,30 @@ FP:On("ADDON_ACTION_BLOCKED", B.OnBlocked)
 ---------------------------------------------------------------------------
 local WATCH = {
     { label = "BankPanel.bankType", get = function() return _G.BankPanel end, key = "bankType",
-      what = "The bank window just opened with EZGG's taint on it, so using items from your bags will be blocked until you reload." },
+      what = "WoW flagged the bank window as affected by EZGG. Right-clicking items in your bags may fail." },
 }
 local flagged = {}
 
 function B.CheckTaint()
     if not issecurevariable then return end
+    -- BANKFRAME_OPENED can run before Blizzard finishes selecting the tab.
+    -- Keep the settled state too, including clean visits before a failure.
+    if pendingBank then
+        pcall(bankCheck, pendingBank)
+        pendingBank = nil
+    end
     for i, w in ipairs(WATCH) do
-        local t = not flagged[i] and w.get()
+        local t = w.get()
         if type(t) == "table" then
             local ok, secure, by = pcall(issecurevariable, t, w.key)
-            if ok and not secure and by == ADDON then
+            if ok and secure then
+                flagged[i] = nil
+            elseif ok and not flagged[i] and not secure and by == ADDON then
                 flagged[i] = true
+                pcall(bankCheck, "detected")
                 log("TAINTED", w.label)
                 FP:Print(w.what .. " Type /reload when you're done here. Sorry about that!")
-                B.Show(nil, w.what .. " Reload when you're done here; nothing is lost.")
+                B.Show(nil, w.what .. " Reload the UI to clear the warning.")
             end
         end
     end
@@ -155,6 +196,6 @@ function B.PrintLog()
     for i = #list, math.max(1, #list - 4), -1 do
         local e = list[i]
         FP:Print(string.format("%s %s %s (v%s). Before: %s", date and date("%b %d %H:%M", e.t) or e.t,
-            e.e, e.fn, tostring(e.v), e.before or "?"))
+            e.e, e.fn, tostring(e.v), (e.before or "?") .. (e.bank and (" " .. e.bank) or "")))
     end
 end
