@@ -203,9 +203,9 @@ fails(not sawCharm and sawAntlers, "breadcrumb The Hunter's Charm auto-skips onc
 -- Shared prerequisite (The Stone Circle 3444, required by both Into the Depths & Secret of the Circle) appears only ONCE on tracker!
 inlog[3444] = true
 D.SetTracked("sunkentemple", true)
-local stTrack = D.TrackerLines()
+local _, _, stTrack = D.TrackerLines()
 local stoneCount = 0
-for _, line in ipairs(stTrack) do if line:find("The Stone Circle") then stoneCount = stoneCount + 1 end end
+for _, row in pairs(stTrack) do if row.questID == 3444 then stoneCount = stoneCount + 1 end end
 fails(stoneCount == 1, "shared prereq The Stone Circle appears once on tracker (not twice), got " .. stoneCount)
 D.SetTracked("sunkentemple", false)
 inlog[3444] = nil
@@ -250,9 +250,9 @@ fails(sBRDH.xpLeft > 80000, "Horde BRD remaining XP totals > 80k XP, got " .. sB
 -- Shared prereq Disharmony of Flame (3906, required by both 3907 & 7201) appears only ONCE on tracker!
 inlog[3906] = true
 D.SetTracked("brd", true)
-local brdTrack = D.TrackerLines()
+local _, _, brdTrack = D.TrackerLines()
 local pyronCount = 0
-for _, line in ipairs(brdTrack) do if line:find("Disharmony of Flame") then pyronCount = pyronCount + 1 end end
+for _, row in pairs(brdTrack) do if row.questID == 3906 then pyronCount = pyronCount + 1 end end
 fails(pyronCount == 1, "shared prereq Disharmony of Flame appears once on tracker, got " .. pyronCount)
 D.SetTracked("brd", false)
 inlog = {}
@@ -319,7 +319,33 @@ end
 -- Faction filtering across Classic + Forever dungeons:
 faction, level, pClass = "Horde", 16, "HUNTER"
 done, inlog = {}, {}
-fails(D.Summary(byKey.rfc).total >= 4, "Horde sees Ragefire Chasm quests")
+do
+    local saved = FP.db.dungeons
+    FP.db.dungeons = { rfc = true }
+    local lines, _, rows = D.TrackerLines()
+    fails(#lines == 7 and rows[1].sub:find("0/6 done") and rows[1].sub:find("4 to get")
+        and rows[1].sub:find("2 locked") and not rows[1].sub:find("inside"), "RFC counts match six visible quests")
+    local seen = {}
+    for i = 2, #lines do
+        for _, q in ipairs(byKey.rfc.quests) do
+            if lines[i]:find(q.title, 1, true) then seen[q.id] = rows[i] end
+        end
+    end
+    for _, q in ipairs(byKey.rfc.quests) do fails(seen[q.id], "missing RFC row " .. q.title) end
+    fails(seen[5724].sub:find("After Searching for the Lost Satchel"), "satchel follow-up explains unlock")
+    fails(seen[5728].questID == 5726 and seen[5728].sub:find("Chain 1/2"), "Hidden Enemies starts at Thrall")
+    done[5722], done[5726] = true, true
+    lines, _, rows = D.TrackerLines()
+    fails(#lines == 6 and rows[1].sub:find("1/6 done") and rows[1].sub:find("1 inside")
+        and rows[1].sub:find("1 locked"), "satchel pickup becomes available inside")
+    local nextStep = false
+    for _, row in pairs(rows) do if row.questID == 5727 then nextStep = row.sub:find("Chain 2/2") end end
+    fails(nextStep, "Hidden Enemies advances to second prerequisite")
+    done[5727] = true
+    lines, _, rows = D.TrackerLines()
+    fails(rows[1].sub:find("4 to get") and not rows[1].sub:find("locked"), "Hidden Enemies unlocks")
+    done, FP.db.dungeons = {}, saved
+end
 fails(D.Summary(byKey.stockade).total == 0, "Horde sees 0 Alliance-only Stockade quests")
 fails(D.Summary(byKey.thanes).total == 0, "Horde sees 0 Alliance-only Hall of Thanes quests")
 fails(D.DefaultDungeonKey() == "rfc", "Lv 16 Horde defaults to Ragefire Chasm, got " .. tostring(D.DefaultDungeonKey()))

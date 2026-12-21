@@ -1918,6 +1918,20 @@ local function dungeonQuestBadge(q, isDungeon)
     return string.format("%s[%d%s]|r ", col, lvl, isDungeon and "D" or "")
 end
 
+-- Some dungeon records only name the prerequisite by ID.
+local function unlockHint(e, list)
+    for _, id in ipairs(e.pre or {}) do
+        if not isCompleted(id) then
+            for _, q in ipairs(list) do
+                if q.id == id then return "After " .. q.title end
+            end
+            local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+            return "After " .. (title or ("quest #" .. id))
+        end
+    end
+    return "Complete a prerequisite first"
+end
+
 function D.TrackerLines()
     local out, keys, meta = {}, {}, {}
     FP.db.dungeons = FP.db.dungeons or {}
@@ -1953,19 +1967,20 @@ function D.TrackerLines()
             if s.done == s.total then
                 out[hdrIdx] = dgIcon .. string.format("%s%s quests: all done|r", acHex, dgName)
             else
-                local preNeed = s.prereqToGet or 0
-                local toGet = s.ready + preNeed
-                local inLeft = s.insideTotal or s.inside or 0
+                -- Only main quests count toward the total. Chain steps appear beneath their locked quest.
+                local locked = s.total - s.done - s.active - s.ready - s.inside
                 local parts = { string.format("%s%d/%d done|r", acHex, s.done, s.total) }
                 if s.active > 0 then
                     parts[#parts + 1] = string.format("|cffffd240%d in log|r", s.active)
                 end
-                if toGet > 0 then
-                    local preTag = preNeed > 0 and string.format(" |cff9d85d6(%d pre)|r", preNeed) or ""
-                    parts[#parts + 1] = string.format("%d to get%s", toGet, preTag)
+                if s.ready > 0 then
+                    parts[#parts + 1] = string.format("%d to get", s.ready)
                 end
-                if inLeft > 0 then
-                    parts[#parts + 1] = string.format("|cff6bb0ff%d inside|r", inLeft)
+                if s.inside > 0 then
+                    parts[#parts + 1] = string.format("|cff6bb0ff%d inside|r", s.inside)
+                end
+                if locked > 0 then
+                    parts[#parts + 1] = string.format("|cffb894ff%d locked|r", locked)
                 end
                 out[hdrIdx] = dgIcon .. acHex .. dgName .. "|r"
                 meta[hdrIdx].sub = table.concat(parts, " · ")
@@ -2011,44 +2026,39 @@ function D.TrackerLines()
                         subText = "|cff8a909e" .. (npc or "Inside dungeon") .. (area and (" · " .. area) or "") .. "|r"
                         rail = "inside"
                         qref = e
-                    elseif e.state == "prereq" and e.prereqRows then
-                        local step = e.prereqRows[1]
+                    elseif e.state == "prereq" then
+                        local step = e.prereqRows and e.prereqRows[1]
                         if step and not shownMainID[step.id] then
                             shownMainID[step.id] = true
-                            local preBadge = dungeonQuestBadge(step, false)
-                            local unlockNote = "|cff9d85d6Unlocks: " .. (e.title or "dungeon quest") .. "|r"
+                            local action, detail, icon = "Get", step.where and formatZone(step.where, false), pipGet
                             if step.state == "active" then
-                                local ti = formatTurnIn(step, false)
-                                if step.complete then
-                                    lineText = string.format("%s%s|cff33f29eChain:|r |cff33f29e%s|r |cff8892a8(%d/%d)|r", pipTurn, preBadge, step.title, step.stepNum, step.stepTotal)
-                                    subText = (ti or "|cff33f29eReady to turn in|r") .. "\n" .. unlockNote
-                                    rail = "done"
-                                else
-                                    lineText = string.format("%s%s|cff9d85d6Chain:|r |cffffd200%s|r |cff8892a8(%d/%d)|r", pipLog, preBadge, step.title, step.stepNum, step.stepTotal)
-                                    local baseSub = step.progress or ti
-                                    subText = baseSub and (baseSub .. "\n" .. unlockNote) or unlockNote
-                                    rail = "active"
-                                end
-                            else
-                                lineText = string.format("%s%s|cffff9f43Chain:|r %s |cff8892a8(%d/%d)|r", pipGet, preBadge, step.title, step.stepNum, step.stepTotal)
-                                local baseSub = step.where and formatZone(step.where, false) or nil
-                                subText = baseSub and (baseSub .. "\n" .. unlockNote) or unlockNote
-                                rail = "prereq"
+                                action = step.complete and "Turn in" or "In log"
+                                detail = (not step.complete and step.progress) or formatTurnIn(step, false)
+                                icon = step.complete and pipTurn or pipLog
+                            elseif step.state == "level" then
+                                action, icon = "Level " .. step.level, ""
                             end
+                            lineText = badge .. "|cffb894ffLocked:|r " .. e.title
+                            subText = string.format("%s|cffb894ffChain %d/%d|r · %s %s", icon, step.stepNum, step.stepTotal, action, step.title)
+                            if detail then subText = subText .. "\n" .. detail end
+                            rail = "prereq"
                             qref = step
-                        elseif e.inside then
-                            lineText = badge .. "|cff6bb0ffInside:|r " .. e.title
-                            local npc = e.where and e.where[4]
-                            subText = "|cff8a909eAfter " .. (step and step.title or "prereq") .. (npc and (" · " .. npc) or "") .. "|r"
-                            rail = "inside"
+                        else
+                            lineText = badge .. "|cffb894ffLocked:|r " .. e.title
+                            local hint = step and ("After " .. step.title) or unlockHint(e, s.list)
+                            subText = (e.inside and "|cff6bb0ffInside|r · " or "") .. "|cffc4c9d2" .. hint .. "|r"
+                            rail = "prereq"
                             qref = e
                         end
+                    elseif e.state == "level" then
+                        lineText = badge .. "|cffb894ffLevel " .. e.level .. ":|r " .. e.title
+                        rail, qref = "prereq", e
                     end
                     if lineText and qref then
                         if qref.attuneTag then
                             lineText = lineText .. " |cffb18ce0[" .. qref.attuneTag .. "]|r"
                         end
-                        local qxp = D.QuestXP(qref.id)
+                        local qxp = D.QuestXP(e.id)
                         local sfx = (qxp and qxp > 0) and ((FP.ShortXP and FP.ShortXP(qxp))
                             or (qxp >= 1000 and string.format("%.1fk", math.floor(qxp / 100 + 0.5) / 10) or tostring(qxp)))
                         if sfx then
@@ -2065,7 +2075,7 @@ function D.TrackerLines()
                             questID = qref.id,
                             useItem = useItem,
                             click = function()
-                                if navDest and navDest[2] and navDest[3] then
+                                if qref.state ~= "prereq" and qref.state ~= "level" and navDest and navDest[2] and navDest[3] then
                                     D.Waypoint(navDest, qref.title, false)
                                 else
                                     D.Show(dgKey)

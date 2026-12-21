@@ -117,6 +117,18 @@ local EXTRA_DUNGEONS = {
             },
             {
                 id = 5728, title = "Hidden Enemies", level = 9, qLevel = 16, faction = "Horde", pre = { 5727 },
+                preSteps = {
+                    {
+                        id = 5726, title = "Hidden Enemies", level = 9,
+                        where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
+                        todo = "Bring a Lieutenant's Insignia to Thrall in Orgrimmar.",
+                    },
+                    {
+                        id = 5727, title = "Hidden Enemies", level = 9,
+                        where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
+                        todo = "Show the insignia to Neeru Fireblade in the Cleft of Shadow, then return to Thrall.",
+                    },
+                },
                 where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
                 todo = "Kill Bazzalan and Jergosh the Invoker before returning to Thrall in Orgrimmar.",
             },
