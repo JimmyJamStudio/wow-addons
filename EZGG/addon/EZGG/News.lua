@@ -9,6 +9,19 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.46",
+        items = {
+            { "Find better buys and sells",
+              "In Market, pick Buy or Sell. Open Filters and choose Steady prices to hide spikes and items with little price history." },
+            { "Inspect gear without leaving Market",
+              "Hover over an item in the results or shopping list to see its stats, requirements and effects." },
+            { "See what unlocks a dungeon quest",
+              "The tracker now shows locked quests and the next step when known. Inside pickups count as available once unlocked." },
+            { "Hunters can plan gear swaps",
+              "Open your bank once, then run /ezgg gear plan to compare gear for 8% ranged hit with your current talents." },
+        },
+    },
+    {
         version = "0.3.45",
         items = {
             { "Drag moves a button, Shift-drag moves the group",

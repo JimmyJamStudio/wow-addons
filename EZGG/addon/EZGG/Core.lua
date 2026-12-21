@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.45"
+FP.version = "0.3.46"
 
 ---------------------------------------------------------------------------
 -- Output

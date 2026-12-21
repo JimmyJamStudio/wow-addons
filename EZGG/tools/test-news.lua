@@ -16,6 +16,9 @@ local function fire(ev, ...) for _, fn in ipairs(handlers[ev] or {}) do fn(ev, .
 
 assert(loadfile(dir .. "/News.lua"))("EZGG", FP)
 local N = FP.News
+local update = N.Pending("0.3.45", "0.3.46")
+fails(#update == 1 and update[1].version == "0.3.46" and #update[1].items == 4,
+    "the 0.3.46 upgrade shows one four-item card")
 local shown
 N.ENTRIES = {
     { version = "0.3.47", items = { { "C", "c" } } },
