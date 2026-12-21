@@ -59,7 +59,7 @@ end
 
 G.Command()
 local all = table.concat(printed, "\n")
-fails(all:find("9.1%%") and all:find("Gauntlets of Accuracy") and all:find("4.1%% comes from talents"), "summary printed: " .. all)
+fails(all:find("9.1%%") and all:find("Gauntlets of Accuracy") and not all:find("comes from talents"), "summary printed: " .. all)
 
 -- Tooltips not loaded yet: recorded, but incomplete (login retries).
 C_TooltipInfo = { GetInventoryItem = function() return nil end }
@@ -79,4 +79,60 @@ all = table.concat(printed, "\n")
 fails(all:find("Dawn Armor") and all:find("hit .-0%%") and all:find("critical strike") and not all:find("Durability"),
     "item check prints the stat lines: " .. all)
 
+-- A capped Hunter can move one point for free. The next two require a real
+-- tradeoff. Replacing the wrist alone breaks the three-piece set bonus.
+assert(loadfile(dir .. "HunterGear.lua"))("EZGG", FP)
+FP.Talents = { Read = function() return 2, "HUNTER", {{talents={
+    {name="Surefooted",rank=3}, {name="Careful Aim",rank=5}
+}}} end }
+FP.Items = { BagIDs = function() return {0} end }
+FP.db.bank = {links={"item:22232"}, at=1000}
+date = os.date
+function UnitLevel() return 60 end
+local gear = {
+    [5]={"Chest","Beaststalker Armor (3/8)","Set: +30 Attack Power."},
+    [8]={"Feet","Beaststalker Armor (3/8)","Set: +30 Attack Power."},
+    [9]={"Wrist","Beaststalker Armor (3/8)","+15 Agility","Enchanted: Agility +7","Set: +30 Attack Power."},
+    [6]={"Belt","+24 Agility","+14 Intellect"},
+    [13]={"Crit","Equip: Improves your chance to get a critical strike by 1.0%."},
+    [14]={"Tooth","+7 Agility"},
+    [16]={"Other gear","Equip: Improves your chance to hit by 6.1%."},
+    [22232]={"Girdle","+21 Agility","Equip: Improves your chance to hit by 1.0%."},
+    [13213]={"Eye","Equip: Improves your chance to hit by 1.0%."},
+    [13211]={"Bracers","+7 Agility","Equip: Improves your chance to hit by 1.0%.","(5) Set : +60 Attack Power."},
+}
+function GetInventoryItemID(_, s) return gear[s] and s end
+function GetInventoryItemLink(_, s) return "item:" .. s end
+local function tip(id)
+    local lines = {}
+    for i,t in ipairs(gear[id]) do lines[i] = {leftText=t} end
+    return {lines=lines}
+end
+C_TooltipInfo = {GetInventoryItem=function(_,s) return tip(s) end,
+    GetHyperlink=function(link) return tip(tonumber(link:match("%d+"))) end}
+C_Container = {GetContainerNumSlots=function() return 2 end,
+    GetContainerItemInfo=function(_,i) return {hyperlink=i==1 and "item:13213" or "item:13211"} end}
+C_Item = {GetItemInfoInstant=function(link)
+    return 1,nil,nil,link=="item:22232" and "INVTYPE_WAIST" or link=="item:13213" and "INVTYPE_TRINKET" or "INVTYPE_WRIST"
+end, GetItemInfo=function() return "Gear" end}
+printed = {}
+G.Command("ranks")
+all = table.concat(printed, "\n")
+fails(all:find("2/3 · 8.1% hit · +0 ranged AP",1,true), "free point with fractional hit")
+fails(all:find("1/3 · 8.1% hit · -14 ranged AP",1,true) and all:find("Tooth -> item:13213 (bags)",1,true), "swap the pet trinket")
+fails(all:find("0/3 · 8.1% hit · -34 ranged AP",1,true) and all:find("Belt -> item:22232 (bank)",1,true)
+    and not all:find("Wrist ->",1,true), "include Careful Aim and preserve set")
+FP.Talents.Read = function() return 2, "HUNTER", {{talents={
+    {name="Surefooted",rank=1}, {name="Careful Aim",rank=5}
+}}} end
+printed = {}
+G.Command("plan")
+all = table.concat(printed, "\n")
+fails(all:find("Current talents · 8.1% hit",1,true) and all:find("Tooth -> item:13213",1,true)
+    and not all:find("Surefooted") and all:find("+0.9% net hit",1,true), "plan keeps talents fixed and shows next hit budget")
+FP.db.bank = nil
+printed = {}
+G.Command("ranks")
+all = table.concat(printed, "\n")
+fails(all:find("0/3 · 8.1% hit · -74 ranged AP",1,true), "without belt lose 30 set AP plus wrist enchant and agility")
 print("OK gear")

@@ -302,12 +302,12 @@ end
 local function slotInfo(bag, slot)
     if C_Container and C_Container.GetContainerItemInfo then
         local info = C_Container.GetContainerItemInfo(bag, slot)
-        if info then return info.itemID, info.stackCount end
+        if info then return info.itemID, info.stackCount, info.hyperlink end
         return nil
     end
     local _, count, _, _, _, _, link = GetContainerItemInfo(bag, slot)
     local id = link and tonumber(link:match("item:(%d+)"))
-    return id, count
+    return id, count, link
 end
 
 local function numSlots(bag)
@@ -340,11 +340,12 @@ function Items.Count(bagIDs)
 end
 
 -- Every item in the given bags: { [itemID] = count }.
-function Items.CountAll(bagIDs)
+function Items.CountAll(bagIDs, links)
     local out = {}
     for _, bag in ipairs(bagIDs) do
         for slot = 1, numSlots(bag) do
-            local id, n = slotInfo(bag, slot)
+            local id, n, link = slotInfo(bag, slot)
+            if links and link then links[#links + 1] = link end
             if id then out[id] = (out[id] or 0) + (n or 1) end
         end
     end

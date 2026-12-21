@@ -40,6 +40,7 @@ PartyWatch.lua
 Rep.lua
 Session.lua
 Gear.lua
+HunterGear.lua
 # ShotTimer.lua is hidden for now: casts don't delay Auto Shot on Forever. The file stays for later.
 Attune.lua
 Secrets.lua

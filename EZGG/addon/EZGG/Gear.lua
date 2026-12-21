@@ -44,7 +44,7 @@ local function slotLines(slot)
         local text = left and right and (left .. "  " .. right) or left or right
         if text then
             lines[#lines + 1] = text
-            if text:find("Set:", 1, true) and isGray(l.leftColor) then inactive[#lines] = true end
+            if text:find("Set%s*:") and isGray(l.leftColor) then inactive[#lines] = true end
         end
     end
     if #lines == 0 then return nil end
@@ -58,9 +58,10 @@ function G.HitFromLines(lines, inactive)
     local pct, rating, set = 0, 0, {}
     for i, t in ipairs(lines or {}) do
         local low = t:lower()
-        local p = tonumber(low:match("chance to hit[^%d]*(%d+%.?%d*)%%"))
+        local p = not low:find("spell") and not low:find("melee attacks") and
+            tonumber(low:match("chance to hit[^%d]*(%d+%.?%d*)%%"))
         local r = tonumber(low:match("%+(%d+) hit rating") or low:match("hit rating by (%d+)"))
-        if low:find("set:", 1, true) then
+        if low:find("set%s*:") then
             if not (inactive and inactive[i]) and (p or r) then set[t] = { pct = p or 0, rating = r or 0 } end
         else
             pct = pct + (p or 0)
@@ -198,7 +199,7 @@ function G.Check(arg)
     end
     itemStore()[id] = { n = lines[1], l = lines }
     local pct = G.HitFromLines(lines)
-    FP:Print(string.format("|cffffffff%s|r: hit |cff33f29e%d%%|r from the item itself.", lines[1], pct))
+    FP:Print(string.format("|cffffffff%s|r: hit |cff33f29e%g%%|r from the item itself.", lines[1], pct))
     for i = 2, #lines do
         local low = lines[i]:lower()
         for _, w in ipairs(STAT_WORDS) do
@@ -208,21 +209,26 @@ function G.Check(arg)
 end
 
 function G.Command(rest)
+    if rest and rest:lower():match("^plan%s*$") and G.Plan then return G.Plan() end
+    if rest and rest:lower():match("^ranks%s*$") and G.Plan then return G.Plan(true) end
     if rest and rest:find("%S") then return G.Check(rest) end
     local rec = G.Record()
     if not rec then FP:Print("Gear isn't readable yet. Try again in a moment."); return end
     local h = G.HitSummary(rec)
     local st = rec.stats or {}
-    local hit = st.hit or st.hitRating
-    FP:Print(string.format("Hit: |cffffffff%s|r (the game's number, gear and talents together). From your gear: |cffffffff%d%%|r%s.",
-        hit and string.format("%.1f%%", hit) or "?", h.total, h.rating > 0 and string.format(" and %d hit rating", h.rating) or ""))
+    FP:Print(string.format("Gear hit |cffffffff%g%%|r%s. Hit modifier %s, ranged rating bonus %s.",
+        h.total, h.rating > 0 and string.format(" and %d hit rating", h.rating) or "",
+        st.hit and string.format("%.1f%%", st.hit) or "?", st.hitRating and string.format("%.1f%%", st.hitRating) or "?"))
     for _, it in ipairs(h.items) do
-        FP:Print(string.format("  %s: %s |cff33f29e+%d%%|r%s", it.slot, it.name, it.pct,
+        FP:Print(string.format("  %s: %s |cff33f29e+%g%%|r%s", it.slot, it.name, it.pct,
             it.rating > 0 and string.format(" +%d rating", it.rating) or ""))
     end
     for _, s in ipairs(h.sets) do FP:Print("  " .. s.text) end
-    if hit and h.total > 0 and hit - h.total > 0.5 then
-        FP:Print(string.format("  The other %.1f%% comes from talents (Surefooted gives 3%%).", hit - h.total))
+    if G.Ranks then
+        local rank = G.Ranks()
+        if rank then
+            FP:Print(string.format("Gear + Surefooted (%d/3) = %.1f%% hit before other bonuses. /ezgg gear plan compares swaps.", rank, h.total + rank))
+        end
     end
     local extra = {}
     if st.rangedCrit then extra[#extra + 1] = string.format("ranged crit %.1f%%", st.rangedCrit) end

@@ -245,7 +245,10 @@ local function scanBank()
         slots = slots + ((C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0)
     end
     if slots == 0 and not any then return false end
-    FP.db.bank = { at = time(), counts = counts, items = items, all = FP.Items.CountAll(FP.Items.BankBagIDs()) }
+    -- Preserve per-copy enchant and suffix data alongside the ID totals.
+    local links = {}
+    local all = FP.Items.CountAll(FP.Items.BankBagIDs(), links)
+    FP.db.bank = { at = time(), counts = counts, items = items, all = all, links = links }
     return true
 end
 

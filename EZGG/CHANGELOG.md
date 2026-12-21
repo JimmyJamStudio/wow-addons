@@ -6,6 +6,7 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Added
 
+- Ranged Hunters can run `/ezgg gear plan` to find gear swaps that keep 8% raid hit with current talents and see how much extra hit would unlock a stronger outfit. Open the bank once after updating to include stored gear and enchants. The planner keeps weapons fixed and estimates static stats using Careful Aim and the Beaststalker three-piece bonus. Use `/ezgg gear ranks` to compare Surefooted ranks separately.
 
 - Market now has Buy and Sell filters across Movers, Bags, Watch and All. Choose **Filters → Steady prices** to require at least five units and three days of history, hide spikes and old prices, and exclude moves over 100%. Left-click a threshold to increase it or right-click to step back. Filters persist across sessions. Resetting them keeps your search and price history.
 - Hover over a Market row, the selected item or a shopping list item to see its in-game tooltip. The selected item also shows its type and applicable level requirements. Prices group variants by item ID, so random bonuses can vary by auction.
