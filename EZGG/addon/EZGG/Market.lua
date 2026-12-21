@@ -1428,17 +1428,15 @@ local function analyzeCore(itemID)
         end
     elseif pctVsAvg >= SPIKE_PCT and n >= 2 and not heldUp then
         signal = "SPIKE"
-        advice = string.format("Jumped to %.1fx its usual %s in one scan%s. Usually the cheap ones were bought out and relisted high (a reset) — scan again another day before selling or farming for it.",
-            curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true),
-            (rec.cnt or 0) == 1 and ", from a single listing" or "")
+        advice = string.format("Jumped to %.1fx its usual %s in one scan. This could be a price reset. Scan again another day before selling or farming for it.",
+            curMin / math.max(1, baseline), M.FormatGold(math.floor(baseline + 0.5), true))
     elseif pctVsAvg >= sellGate and avgVol >= 2 then
         signal = "SELL"
         local usual = M.FormatGold(math.floor(baseline + 0.5), true)
-        local lots = rec.cnt or 0
-        if lots > 0 and lots <= 2 then
-            -- One or two listings: that's a seller's asking price, not where the market is.
-            advice = string.format("%d%% above its recent average (%s), but from only %d listing%s: that's one seller's asking price, not the market. Sell yours near it if you have some; don't farm for it.",
-                pctVsAvg, usual, lots, lots == 1 and "" or "s")
+        -- Modern browse returns one low per variant, with no count of sellers or sales.
+        if (rec.cnt or 0) <= 2 then
+            advice = string.format("%d%% above its recent average (%s). Limited price data. Check competing offers before selling. Avoid farming based on this price alone.",
+                pctVsAvg, usual)
         elseif prevPct >= sellGate then
             advice = string.format("%d%% above its recent average (%s), and it was up the day before too: a good time to sell, and worth farming while it lasts.",
                 pctVsAvg, usual)
@@ -1547,7 +1545,20 @@ function M.Summary(itemID)
 end
 
 -- Build categorized Market Radar lists: drops (Price Drops), rises (Price Rises), deals, sellBags, watchlist, all
-function M.Radar(query)
+-- Filters affect the displayed lists only. Keep every price for charts and crafting.
+function M.MatchesFilters(a, f)
+    if not f then return true end
+    local move = math.abs(a.pctVsAvg)
+    return (not f.signal or f.signal == a.signal)
+        and (not f.hideSpikes or a.signal ~= "SPIKE")
+        and (not f.fresh or not a.stale)
+        and (not f.units or a.volNow >= f.units)
+        and (not f.days or a.days >= f.days)
+        and (not f.minMove or (a.days >= 2 and move >= f.minMove))
+        and (not f.maxMove or move <= f.maxMove)
+end
+
+function M.Radar(query, filters)
     local rdb, root = M.DB()
     local qLow = query and query ~= "" and query:lower() or nil
     local held, banked = inventoryCounts() -- one bag scan per update instead of a count per item
@@ -1559,7 +1570,7 @@ function M.Radar(query)
         local a = analyzeCore(id)
         if a then
             local matches = (not qLow) or a.name:lower():find(qLow, 1, true)
-            if matches then
+            if matches and M.MatchesFilters(a, filters) then
                 a.watched = root.watch[id] and true or false
                 a.craftMat = craftMats[id] and true or false
                 a.inBags = held[id] or 0

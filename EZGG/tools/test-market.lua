@@ -199,7 +199,7 @@ do
     -- 5s for days with one 62g reset in between, then one 1g lot: still a SPIKE. The earlier
     -- reset day mustn't make 1g look like an established price.
     a = seed(9107, "Reset Twice", { 500, 500, 628100, 500, 500, 500, 500 }, 10100)
-    fails(a.signal == "SPIKE" and a.advice:find("single listing", 1, true),
+    fails(a.signal == "SPIKE" and not a.advice:find("single listing", 1, true),
         "a jump after an earlier one-day reset is a SPIKE, got " .. a.signal .. ": " .. tostring(a.advice))
     -- ...and its 7-day typical price ignores that day, where the plain average doesn't.
     fails(a.med7 == 500 and a.avg7 > 50000, "7-day typical is the median daily low, got " .. tostring(a.med7))
@@ -210,8 +210,17 @@ do
     fails(a.signal == "SELL" and a.advice:find("before farming", 1, true), "a one-scan rise says sell, not farm, got " .. tostring(a.advice))
     -- One seller's price, even held for days, isn't a market to farm for.
     a = seed(9110, "Lone Seller", { 100, 100, 100, 100, 1300 }, 1300)
-    fails(a.signal == "SELL" and a.advice:find("one seller", 1, true) and not a.advice:find("worth farming", 1, true),
-        "a single listing says don't farm, got " .. tostring(a.advice))
+    fails(a.signal == "SELL" and a.advice:find("Limited price data", 1, true) and not a.advice:find("one seller", 1, true),
+        "one browse result cannot establish seller count")
+
+    fails(#M.Radar("Reset Twice", {hideSpikes=true}).all == 0, "hide spikes even in All")
+    fails(#M.Radar("Sudden Dip", {signal="BUY",units=10,days=6,minMove=70,maxMove=70}).drops == 1, "inclusive filters")
+    for _, filter in ipairs({{signal="SELL"}, {units=11}, {days=7}, {minMove=71}, {maxMove=69}}) do
+        local filtered = M.Radar("Sudden Dip", filter)
+        fails(#filtered.all + #filtered.deals + #filtered.drops == 0, "filters apply before categorization")
+    end
+    fails(not M.MatchesFilters({stale=true,pctVsAvg=0}, {fresh=true}), "exclude stale prices")
+    fails(#M.Radar("Reset Twice").all == 1, "filters preserve history")
 
     local r = M.Radar()
     local pos = {}
@@ -275,7 +284,8 @@ local function makeObj(kind, name)
     function o:SetTextColor() end
     function o:SetJustifyH() end
     function o:SetWordWrap() end
-    function o:SetVerticalScroll() end
+    function o:SetVerticalScroll(y) self.scroll = y end
+    function o:GetVerticalScroll() return self.scroll or 0 end
     function o:SetScrollChild(c) self._child = c end
     function o:CreateTexture() return makeObj("Texture") end
     function o:CreateFontString() return makeObj("FontString") end
@@ -285,7 +295,14 @@ end
 _G.tinsert = table.insert
 _G.UISpecialFrames = {}
 _G.UIParent = makeObj("Frame", "UIParent")
-_G.CreateFrame = function(kind, name) return makeObj(kind, name) end
+local marketRows = {}
+_G.CreateFrame = function(kind, name, parent)
+    local frame = makeObj(kind, name)
+    if kind == "Button" and EZGGMarketFrame and parent and parent == EZGGMarketFrame.sideBody then
+        marketRows[#marketRows + 1] = frame
+    end
+    return frame
+end
 
 assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
 assert(loadfile(dir .. "/MarketUI.lua"))("EZGG", FP)
@@ -315,6 +332,49 @@ do
 end
 
 -- 7. Modern C_AuctionHouse (WoW: Forever 1.60.1) full browse scan + docked Scan AH button (does NOT pop hub!)
+do
+    local w = EZGGMarketFrame
+    local function click(k, mouse) local b = w.filters[k]; b._scripts.OnClick(b, mouse or "LeftButton") end
+    click("toggle")
+    click("steady")
+    click("SELL")
+    fails(EZGGMarketDB.filters.units == 5 and EZGGMarketDB.filters.signal == "SELL", "saved signal and preset")
+    click("units", "RightButton")
+    fails(EZGGMarketDB.filters.units == 2, "reverse supply cycle")
+    w.search:SetText("Plaguebloom")
+    w.search._scripts.OnTextChanged(w.search)
+    fails(not w.hdr.marketItem and w.sideEmpty:IsShown(), "no stale detail on filtered empty state")
+    FP.MarketUI.Show(13466)
+    fails(w.hdr.marketItem == 13466 and EZGGMarketDB.filters.signal == "SELL", "Crafting links preserve filters")
+    click("reset")
+    fails(not EZGGMarketDB.filters and w.hdr.marketItem == 13466, "reset keeps search")
+    local oldTip = GameTooltip
+    GameTooltip = {
+        SetOwner = function(t, f) t.owner = f end, IsOwned = function(t, f) return t.owner == f end,
+        SetItemByID = function(t, id) t.item = id end, Show = function() end, Hide = function(t) t.owner = nil end,
+    }
+    w.hdr._scripts.OnEnter(w.hdr)
+    fails(GameTooltip.item == 13466, "native tooltip for selected item")
+    C_Item.GetItemInfo = function() return "Example", nil, 2, 35, 30, "Armor", "Mail", 1, "INVTYPE_CHEST" end
+    fire("GET_ITEM_INFO_RECEIVED", 13466, true)
+    fails(w.hdr.details:GetText():find("Mail") and w.hdr.details:GetText():find("Requires level 30"), "item cache refresh")
+    w.hdr._scripts.OnLeave(w.hdr)
+    C_Item.GetItemInfo = nil
+    w.search:SetText("")
+    w.search._scripts.OnTextChanged(w.search)
+    click("toggle")
+    w.tabBtns[4]._scripts.OnClick()
+    local first
+    for _, row in ipairs(marketRows) do if row.marketItem and row:IsShown() then first = row; break end end
+    first._scripts.OnEnter(first)
+    local oldID = GameTooltip.item
+    w.sideScroll:SetVerticalScroll(39*4)
+    w.sideDraw()
+    fails(GameTooltip.item ~= oldID and GameTooltip.item == first.marketItem, "scroll refreshes a recycled item's tooltip")
+    first._scripts.OnLeave(first)
+    GameTooltip = oldTip
+    w.tabBtns[1]._scripts.OnClick()
+end
 _G.EZGGMarketFrame:Hide()
 _G.CanSendAuctionQuery = nil
 _G.QueryAuctionItems = nil

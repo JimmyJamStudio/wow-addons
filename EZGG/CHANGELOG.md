@@ -6,6 +6,10 @@ All notable changes to **EZGG** are documented in this file.
 
 ### Added
 
+
+- Market now has Buy and Sell filters across Movers, Bags, Watch and All. Choose **Filters → Steady prices** to require at least five units and three days of history, hide spikes and old prices, and exclude moves over 100%. Left-click a threshold to increase it or right-click to step back. Filters persist across sessions. Resetting them keeps your search and price history.
+- Hover over a Market row, the selected item or a shopping list item to see its in-game tooltip. The selected item also shows its type and applicable level requirements. Prices group variants by item ID, so random bonuses can vary by auction.
+
 - EZGG tells you when the game blocks something and blames EZGG. Sometimes an add-on upsets the game's own code, and then an ordinary click (right-clicking a bag item, buying a bank tab) stops working until you reload. Before, you only found out if you ran an error add-on. Now EZGG says what was blocked, once per session, with a Reload button. Each case is kept (no names) so it can be fixed.
 - EZGG now warns you while you're still at the bank if the bank window opened with its taint on it, instead of you finding out later when a bag item won't work. `/ezgg blocked` lists each case with the game events just before it (event names only), to track down the cause.
 - The Crafting window's Profit tab has a "+" on every money maker, so you can queue a craft from there instead of finding it again in My Recipes.

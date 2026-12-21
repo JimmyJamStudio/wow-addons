@@ -27,6 +27,7 @@ local dropsShown = 10
 local risesShown = 10
 local activeRange = 14      -- 0 (48 hours, hourly) | 7 | 14 | 30 | 45 days
 local selectedID = nil
+local linkedID -- Explicit item from Crafting, until the user changes the list.
 local activeShopKey = nil
 local searchQuery = ""
 local sideRows = {}
@@ -303,9 +304,67 @@ end
 ---------------------------------------------------------------------------
 -- Window Construction (/ezgg market)
 ---------------------------------------------------------------------------
+-- Browse data is grouped by item ID. Let the client render the base item's
+-- stats, requirements and effects on demand, including after a cache miss.
+local hovered
+local function showItem(frame)
+    local id = frame.marketItem
+    if not (GameTooltip and id and id > 0) then return end
+    hovered = frame
+    GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    if GameTooltip.SetItemByID then
+        GameTooltip:SetItemByID(id)
+    else
+        GameTooltip:SetHyperlink("item:" .. id)
+    end
+    GameTooltip:Show()
+end
+
+local function leaveItem(frame)
+    if hovered == frame then
+        hovered = nil
+        if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+    end
+end
+
+local function itemHover(frame)
+    frame:SetScript("OnEnter", showItem)
+    frame:SetScript("OnLeave", leaveItem)
+    frame:HookScript("OnHide", leaveItem)
+end
+
+local function bindItem(frame, id)
+    if frame.marketItem == id then return end
+    frame.marketItem = id
+    if hovered == frame then
+        if id then showItem(frame) else leaveItem(frame) end
+    end
+end
+
+local function itemDetails(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local parts = {}
+    if get and id then
+        local name, _, _, level, required, kind, sub, _, slot = get(id)
+        if name then
+            parts[1] = (sub and sub ~= "" and sub) or kind
+            if slot and slot ~= "" and level and level > 0 then parts[#parts + 1] = "Item level " .. level end
+            if required and required > 0 then parts[#parts + 1] = "Requires level " .. required end
+        end
+    end
+    parts[#parts + 1] = "|cff8a909eHover for stats|r"
+    win.hdr.details:SetText(table.concat(parts, " · "))
+end
+
+FP:On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
+    if ok and win and win:IsShown() and win.hdr and id == win.hdr.marketItem then itemDetails(id) end
+    if ok and hovered and hovered.marketItem == id and GameTooltip:IsOwned(hovered) then showItem(hovered) end
+end)
+
 local function ensureSideRow(i)
     if sideRows[i] then return sideRows[i] end
     local b = CreateFrame("Button", nil, win.sideBody)
+    itemHover(b)
     b:SetSize(SIDE_W - 28, 38)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints()
@@ -369,6 +428,97 @@ local function makeKPITile(parent, x, w, label)
     tile.val:SetJustifyH("LEFT")
     tile.val:SetWordWrap(false)
     return tile
+end
+
+local thresholds = {
+    { "units", "Supply", "", { 2, 5, 10, 20, 50, 100 }, "Minimum units listed across all prices. A stack can come from one seller." },
+    { "days", "History", "d", { 2, 3, 5, 7, 14, 30 }, "Minimum number of days with a price observation." },
+    { "minMove", "Min move", "%", { 10, 15, 20, 30, 50, 75 }, "Minimum rise or drop against the usual price." },
+    { "maxMove", "Max move", "%", { 25, 50, 75, 100, 150, 200, 500 }, "Exclude extreme changes in either direction." },
+}
+
+local function buildFilters(T, sideBox)
+    local controls = {}
+    win.filters = controls
+    local panel = CreateFrame("Frame", nil, win)
+    panel:SetPoint("TOPLEFT", 12, -122)
+    panel:SetSize(SIDE_W, 100)
+    panel:Hide()
+    local function apply(f)
+        local _, root = M().DB()
+        linkedID = nil
+        root.filters = next(f) and f or nil
+        dropsShown, risesShown, userPickedTab = 10, 10, true
+        win.sideScroll:SetVerticalScroll(0)
+        UI.Update()
+    end
+    local function button(parent, key, label, x, y, width, tip, click)
+        local b = T.Button(parent, width, 22, label, { small = true })
+        controls[key] = b
+        b:SetPoint("TOPLEFT", x, y)
+        b:SetScript("OnClick", function(_, mouse)
+            local _, root = M().DB()
+            click(root.filters or {}, mouse)
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return b
+    end
+    button(win, "any", "Any", 12, -96, 54, "Show all signals in this tab.", function(f) f.signal = nil; apply(f) end)
+    button(win, "BUY", "Buy", 70, -96, 54, "Only items with a BUY signal.", function(f) f.signal = "BUY"; apply(f) end)
+    button(win, "SELL", "Sell", 128, -96, 54, "Only SELL signals. Use Bags to limit results to items you own.", function(f) f.signal = "SELL"; apply(f) end)
+    button(win, "toggle", "Filters", 186, -96, 102, "Adjust supply, history and price changes across all tabs.", function()
+        panel:SetShown(not panel:IsShown())
+        sideBox:ClearAllPoints()
+        sideBox:SetPoint("TOPLEFT", 12, panel:IsShown() and -226 or -122)
+        sideBox:SetPoint("BOTTOMLEFT", 12, 12)
+        UI.Update()
+    end)
+    for i, def in ipairs(thresholds) do
+        local key, choices = def[1], def[4]
+        local b = button(panel, key, "", (i-1)%2 * 140, -math.floor((i-1)/2)*26, 136,
+            def[5] .. "\nLeft-click to advance, right-click to go back.", function(f, mouse)
+                local index = 0
+                for j, v in ipairs(choices) do if f[key] == v then index = j end end
+                f[key] = choices[(index + (mouse == "RightButton" and -1 or 1)) % (#choices + 1)]
+                if f.minMove and f.maxMove and f.minMove > f.maxMove then
+                    f[key == "minMove" and "maxMove" or "minMove"] = nil
+                end
+                apply(f)
+            end)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    end
+    button(panel, "hideSpikes", "Hide spikes", 0, -52, 136, "Exclude one-scan price spikes.", function(f)
+        f.hideSpikes = not f.hideSpikes or nil; apply(f)
+    end)
+    button(panel, "fresh", "Fresh only", 140, -52, 136, "Hide items marked Old price.", function(f)
+        f.fresh = not f.fresh or nil; apply(f)
+    end)
+    button(panel, "steady", "Steady prices", 0, -78, 136, "Require 5 units and 3 days of history. Hide stale prices, spikes and moves over 100%.", function(f)
+        apply({signal = f.signal, units = 5, days = 3, maxMove = 100, hideSpikes = true, fresh = true})
+    end)
+    button(panel, "reset", "Reset filters", 140, -78, 136, "Clear all filters. Keep the search text.", function() apply({}) end)
+    win.updateFilters = function(f)
+        f = f or {}
+        controls.any:SetActive(not f.signal)
+        controls.BUY:SetActive(f.signal == "BUY")
+        controls.SELL:SetActive(f.signal == "SELL")
+        local count = 0
+        for key in pairs(f) do if key ~= "signal" then count = count + 1 end end
+        controls.toggle:SetText((panel:IsShown() and "Close" or "Filters") .. (count > 0 and (" (" .. count .. ")") or ""))
+        controls.toggle:SetActive(count > 0 or panel:IsShown())
+        for _, def in ipairs(thresholds) do
+            local b, value = controls[def[1]], f[def[1]]
+            b:SetText(def[2] .. "  " .. (value and (value .. def[3] .. (def[1] == "maxMove" and "" or "+")) or "Any"))
+            b:SetActive(value ~= nil)
+        end
+        controls.hideSpikes:SetActive(f.hideSpikes or false)
+        controls.fresh:SetActive(f.fresh or false)
+    end
 end
 
 local function buildWindow()
@@ -454,6 +604,7 @@ local function buildWindow()
             return
         end
         Mk.SetViewNeutral(not Mk.IsNeutral())
+        linkedID = nil
         UI.Update()
         if FP.CraftUI and FP.CraftUI.Update then FP.CraftUI.Update() end
     end)
@@ -469,6 +620,8 @@ local function buildWindow()
     -- HookScript, not SetScript: SetScript would drop T.Input's hook that hides the placeholder.
     win.search:HookScript("OnTextChanged", function(self)
         searchQuery = self:GetText() or ""
+        linkedID = nil
+        if win.sideScroll then win.sideScroll:SetVerticalScroll(0) end
         dropsShown = 10
         risesShown = 10
         -- Typing fires once per key: filter shortly after (the latest text is read when it runs).
@@ -501,6 +654,7 @@ local function buildWindow()
         tb:SetScript("OnLeave", function() GameTooltip:Hide() end)
         tb:SetScript("OnClick", function()
             activeTab = tk
+            linkedID = nil
             userPickedTab = true
             UI.Update()
             if win.sideScroll then win.sideScroll:SetVerticalScroll(0) end
@@ -510,9 +664,10 @@ local function buildWindow()
     end
 
     local sideBox = CreateFrame("Frame", nil, win)
-    sideBox:SetPoint("TOPLEFT", 12, -96)
+    sideBox:SetPoint("TOPLEFT", 12, -122)
     sideBox:SetPoint("BOTTOMLEFT", 12, 12)
     sideBox:SetWidth(SIDE_W)
+    buildFilters(T, sideBox)
     T.Backdrop(sideBox, { 0.05, 0.06, 0.09, 0.84 }, T.C.BORDER, nil, { noShadow = true })
 
     win.sideScroll = CreateFrame("ScrollFrame", "EZGGMarketSideScroll", sideBox, "UIPanelScrollFrameTemplate")
@@ -593,6 +748,8 @@ local function buildWindow()
     hdr:SetPoint("TOPLEFT", 10, -10)
     hdr:SetPoint("TOPRIGHT", -10, -10)
     hdr:SetHeight(66)
+    hdr:EnableMouse(true)
+    itemHover(hdr)
     T.Backdrop(hdr, { 0.07, 0.09, 0.13, 0.84 }, T.C.BORDER_MED, T.C.ACCENT, { noShadow = true })
 
     hdr.icon = hdr:CreateTexture(nil, "ARTWORK")
@@ -601,7 +758,7 @@ local function buildWindow()
     hdr.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     hdr.title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    hdr.title:SetPoint("TOPLEFT", hdr.icon, "TOPRIGHT", 10, -1)
+    hdr.title:SetPoint("TOPLEFT", hdr, "TOPLEFT", 60, -7)
     hdr.title:SetWidth(340)
     hdr.title:SetJustifyH("LEFT")
     hdr.title:SetWordWrap(false)
@@ -611,6 +768,11 @@ local function buildWindow()
     hdr.meta:SetWidth(360)
     hdr.meta:SetJustifyH("LEFT")
     hdr.meta:SetWordWrap(false)
+    hdr.details = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hdr.details:SetPoint("TOPLEFT", hdr.meta, "BOTTOMLEFT", 0, -3)
+    hdr.details:SetWidth(340)
+    hdr.details:SetJustifyH("LEFT")
+    hdr.details:SetWordWrap(false)
 
     hdr.watchBtn = T.Button(hdr, 84, 22, "Watch", { small = true })
     hdr.watchBtn:SetPoint("TOPRIGHT", -10, -10)
@@ -823,7 +985,8 @@ function UI.Update()
         win.houseBtn:SetActive(Mk.IsNeutral())
     end
 
-    local radar = Mk.Radar(searchQuery)
+    win.updateFilters(root.filters)
+    local radar = Mk.Radar(searchQuery, root.filters)
     local dropsList = radar.drops or {}
     local risesList = radar.rises or {}
     local moversTotal = #dropsList + #risesList
@@ -878,7 +1041,7 @@ function UI.Update()
     local curCount = isMovers and moversTotal or #list
 
     -- Auto-fallback to "All" ONLY on initial auto-open before the user clicks a filter tab
-    if not userPickedTab and curCount == 0 and activeTab ~= "all" and #radar.all > 0 and (searchQuery or "") == "" then
+    if not root.filters and not userPickedTab and curCount == 0 and activeTab ~= "all" and #radar.all > 0 and (searchQuery or "") == "" then
         activeTab = "all"
         isMovers = false
         list = radar.all
@@ -886,33 +1049,28 @@ function UI.Update()
         for _, tb in ipairs(win.tabBtns) do tb:SetActive(tb._tkey == "all") end
     end
 
-    -- Ensure selectedID points to a visible item when available
-    local foundSel = false
-    if isMovers then
-        for i = 1, math.min(#dropsList, dropsShown) do
-            if dropsList[i].id == selectedID then foundSel = true; break end
+    -- A link from Crafting can open an item outside the current filters.
+    local function containsSelection(rows, limit)
+        for i = 1, math.min(#rows, limit or #rows) do
+            if rows[i].id == selectedID then return true end
         end
-        if not foundSel then
-            for i = 1, math.min(#risesList, risesShown) do
-                if risesList[i].id == selectedID then foundSel = true; break end
-            end
+    end
+    if linkedID and Mk.Summary(linkedID) then
+        selectedID = linkedID
+    elseif curCount == 0 then
+        selectedID = nil
+    elseif isMovers then
+        if not containsSelection(dropsList, dropsShown) and not containsSelection(risesList, risesShown) then
+            selectedID = (dropsList[1] or risesList[1]).id
         end
-        if not foundSel then
-            local first = dropsList[1] or risesList[1]
-            if first then selectedID = first.id end
-        end
-    else
-        for _, a in ipairs(list) do
-            if a.id == selectedID then foundSel = true; break end
-        end
-        if not foundSel and list[1] then
-            selectedID = list[1].id
-        end
+    elseif not containsSelection(list) then
+        selectedID = list[1].id
     end
 
     local T = FP.Theme
     local function renderSideRow(rowIdx, a, yPos)
         local r = ensureSideRow(rowIdx)
+        bindItem(r, a.id)
         local isSel = (a.id == selectedID)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 2, yPos)
@@ -969,6 +1127,7 @@ function UI.Update()
 
         local itemID = a.id
         r:SetScript("OnClick", function()
+            linkedID = nil
             selectedID = itemID
             UI.Update()
         end)
@@ -1020,7 +1179,7 @@ function UI.Update()
             local showR = math.min(#risesList, risesShown)
             win.moversHdrRises:ClearAllPoints()
             win.moversHdrRises:SetPoint("TOPLEFT", 2, y)
-            win.moversHdrRises.text:SetText(string.format("|cffffd240TOP PRICE RISES · FARM / SELL|r  |cff8a909e(%d of %d)|r", showR, #risesList))
+            win.moversHdrRises.text:SetText(string.format("|cffffd240TOP PRICE RISES|r  |cff8a909e(%d of %d)|r", showR, #risesList))
             win.moversHdrRises:Show()
             y = y - 24
             for i = 1, showR do
@@ -1049,7 +1208,8 @@ function UI.Update()
         -- Only the rows in view are drawn, so a full AH scan scrolls to the end
         -- without a frame per item. Scrolling redraws through win.sideDraw.
         local function drawVisible()
-            local h = math.max(win.sideScroll:GetHeight() or 0, 420)
+            local h = win.sideScroll:GetHeight() or 0
+            if h <= 0 then h = 420 end
             local fit = math.ceil(h / 39) + 4
             local first = math.max(1, math.floor((win.sideScroll:GetVerticalScroll() or 0) / 39) - 1)
             first = math.max(1, math.min(first, #list - fit + 1))
@@ -1071,7 +1231,9 @@ function UI.Update()
         if usedRows == 0 then
             local ac = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
             local msg
-            if (searchQuery or "") ~= "" then
+            if root.filters then
+                msg = ac .. "No matches in this tab|r\n\nTry All, clear the search text, or open Filters and choose Reset filters."
+            elseif (searchQuery or "") ~= "" then
                 msg = ac .. "No Matches|r\n\n|cff9aa4b4No items in this tab match \"" .. tostring(searchQuery) .. "\". Try clearing the search box or switching to All.|r"
             elseif activeTab == "movers" then
                 msg = ac .. "No Price Movers Yet|r\n\n|cff9aa4b4Top Price Drops & Top Price Rises unlock automatically once EZGG has 2+ days of AH scan history to compare against each item's rolling average.\n\nScan the AH again on another day to see what's dipping and what's surging to farm, or click All to browse today's prices.|r"
@@ -1088,7 +1250,7 @@ function UI.Update()
             win.sideEmpty:Hide()
         end
     end
-    win.sideBody:SetHeight(math.max(-y + 6, 420))
+    win.sideBody:SetHeight(math.max(-y + 6, win.sideScroll:GetHeight() or 0))
 
     -- Range pill highlight
     for _, rb in ipairs(win.rangeBtns) do
@@ -1097,7 +1259,9 @@ function UI.Update()
 
     -- Render Right Detail & Stock Chart
     local sel = selectedID and Mk.Analyze(selectedID) or nil
+    bindItem(win.hdr, sel and sel.id)
     if not sel then
+        win.hdr.details:SetText("")
         win.hdr.icon:SetTexture(133784)
         win.hdr.title:SetText("|cff9aa4b4No Item Selected|r")
         win.hdr.meta:SetText("Scan the Auction House or browse items to populate price & volume charts.")
@@ -1109,6 +1273,13 @@ function UI.Update()
         win.kpiSpan.val:SetText("|cff7c8594--|r")
         win.kpiVol.val:SetText("|cff7c8594--|r")
         renderChart(win.canvas, nil)
+        win.insight.hdr:SetText("Market overview")
+        if root.filters or searchQuery ~= "" then
+            win.hdr.meta:SetText("No items match this view.")
+            win.insight.body:SetText("Try a different tab or adjust your search and filters.")
+            win.insight.sub:SetText("Reset filters keeps your saved prices and watchlist.")
+            return
+        end
         win.insight.body:SetText("Open the Auction House in any capital city and click |cff33f29eScan AH|r to capture a full server price & volume snapshot in ~2 seconds.")
         win.insight.sub:SetText("Tip: Prices also automatically update whenever you browse the Auction House normally.")
         return
@@ -1117,6 +1288,7 @@ function UI.Update()
     local qCol = QUALITY_HEX[sel.quality] or "|cffffffff"
     win.hdr.icon:SetTexture(sel.icon or 134400)
     win.hdr.title:SetText(qCol .. sel.name .. "|r")
+    itemDetails(sel.id)
     local selHeld = heldText(sel)
     local bagTxt = selHeld
         and string.format("  ·  %s (%s)", selHeld, Mk.FormatGold(sel.bagValue, true))
@@ -1151,7 +1323,7 @@ function UI.Update()
     win.kpiMin.val:SetText(Mk.FormatGold(sel.curMin))
     win.kpiAvg.val:SetText(Mk.FormatGold(sel.med7 or sel.avg7))
     win.kpiSpan.val:SetText(Mk.FormatGold(sel.allLow, true) .. " |cff646c7a/|r " .. Mk.FormatGold(sel.allHigh, true))
-    win.kpiVol.val:SetText(string.format("|cffffffff%d|r |cff8a909e(avg %d · %d lots)|r", sel.volNow, sel.avgVol, sel.cnt))
+    win.kpiVol.val:SetText(string.format("|cffffffff%d|r |cff8a909e(avg %d)|r", sel.volNow, sel.avgVol))
 
     renderChart(win.canvas, sel)
 
@@ -1167,7 +1339,7 @@ function UI.Update()
 end
 
 function UI.Show(itemID)
-    if itemID then selectedID = itemID end
+    linkedID = itemID
     if not win then buildWindow() end
     -- Asked for an item's prices: leave the gold ledger for the chart.
     if itemID and FP.Ledger and FP.Ledger.IsPanelShown() then FP.Ledger.HidePanel() end
@@ -1201,6 +1373,7 @@ local SHOP_W = 268
 local function ensureShopRow(i)
     if shopRows[i] then return shopRows[i] end
     local r = CreateFrame("Button", nil, shopDrawer.body)
+    itemHover(r)
     r:SetSize(SHOP_W - 44, 40)   -- the list's inner width (wider rows cut off the ok/x button)
 
     r.bg = r:CreateTexture(nil, "BACKGROUND")
@@ -1468,6 +1641,7 @@ function UI.UpdateShopping()
     local y = 0
     for i, item in ipairs(rows) do
         local r = ensureShopRow(i)
+        bindItem(r, item.id)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, y)
         local isSel = (item.key == activeShopKey)
