@@ -208,7 +208,77 @@ function G.Check(arg)
     end
 end
 
+-- Opt-in measurements for validating gear models. Never use the account-wide
+-- talent cache here: two characters can belong to the same class.
+local function sample()
+    if InCombatLockdown and InCombatLockdown() then
+        FP:Print("Take gear samples out of combat.")
+        return
+    end
+    local count, class, trees = FP.Talents.Read()
+    local level = num(call(UnitLevel, "player"))
+    if not class or not level or level < 1 or count == 0 then
+        FP:Print("Waiting for your level and talents. Try /ezgg gear sample again in a moment.")
+        return
+    end
+    local rec, complete = G.Record()
+    if not complete or not next(rec.slots) then
+        FP:Print("Waiting for equipped item data. Your previous samples are unchanged.")
+        return
+    end
+    local build = {}
+    for _, tree in ipairs(trees) do
+        for _, node in ipairs(tree.talents) do
+            if (node.rank or 0) > 0 then
+                build[#build+1] = tostring(node.talentID or node.spellID or node.name) .. "=" .. node.rank
+            end
+        end
+    end
+    table.sort(build)
+    rec.build = table.concat(build, ",")
+    rec.class, rec.level = class, level
+    for slot, item in pairs(rec.slots) do
+        local link = str(call(GetInventoryItemLink, "player", slot))
+        if not link then
+            FP:Print("Waiting for item links. Your previous samples are unchanged.")
+            return
+        end
+        item.variant = link:match("|H(item:[^|]+)|h")
+    end
+    local s = rec.stats
+    for i, key in ipairs({"str", "agi", "sta", "int", "spi"}) do
+        local _, effective = call(UnitStat, "player", i)
+        s[key] = num(effective)
+    end
+    local base, pos, neg = call(_G.UnitAttackPower, "player")
+    if num(base) then s.meleeAP = base + (num(pos) or 0) + (num(neg) or 0) end
+    s.spellHit = num(call(_G.GetSpellHitModifier))
+    s.healing = num(call(_G.GetSpellBonusHealing))
+    for school = 2, 7 do
+        local name = ({"Physical","Holy","Fire","Nature","Frost","Shadow","Arcane"})[school]
+        s[name.."Power"] = num(call(_G.GetSpellBonusDamage, school))
+        s[name.."Crit"] = num(call(_G.GetSpellCritChance, school))
+    end
+    local prev = FP.db.gearSamples and FP.db.gearSamples.latest
+    FP.db.gearSamples = {previous=prev, latest=rec}
+    FP:Print(string.format("Saved a local level %d %s gear sample.", level, class))
+    if not prev or prev.class ~= class or prev.level ~= level or prev.build ~= rec.build then
+        FP:Print("New baseline. Swap one item, keep buffs the same, then run /ezgg gear sample again.")
+        return
+    end
+    local changes = {}
+    for key, value in pairs(s) do
+        local old = prev.stats[key]
+        if old and math.abs(value - old) >= 0.005 then
+            changes[#changes+1] = string.format("%s %+.2f", key, value-old)
+        end
+    end
+    table.sort(changes)
+    FP:Print(#changes == 0 and "No measured stat changes." or "Since last sample (including buffs) · " .. table.concat(changes, ", "))
+end
+
 function G.Command(rest)
+    if rest and rest:lower():match("^sample%s*$") then return sample() end
     if rest and rest:lower():match("^plan%s*$") and G.Plan then return G.Plan() end
     if rest and rest:lower():match("^ranks%s*$") and G.Plan then return G.Plan(true) end
     if rest and rest:find("%S") then return G.Check(rest) end

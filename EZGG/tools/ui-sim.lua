@@ -212,6 +212,7 @@ local function makeWidget(kind, name, parent, template)
     function w:SetUserPlaced() end
     function w:EnableMouse() end
     function w:EnableMouseWheel() end
+    function w:SetMotionScriptsWhileDisabled() end
     function w:EnableKeyboard() end
     function w:RegisterForDrag() end
     function w:RegisterForClicks() end
@@ -795,6 +796,60 @@ if target == "all" or target == "market" then
     if not lastShown then print("WARNING: market All list did not reach its last item (" .. lastName .. ")") end
     snap("market_all_end", "EZGG Market — All list scrolled to the end", _G.EZGGMarketFrame)
 end
+-- Only on request: it loads the whole recipe database.
+if target == "lookup" then
+    _G.GetLocale = function() return "enUS" end
+    _G.GetBuildInfo = function() return "1.60.1", "1", "", 16001 end
+    _G.time = function() return 1796800000 end
+    _G.GetRealmName = function() return "Forever" end
+    _G.StaticPopupDialogs = _G.StaticPopupDialogs or {}
+    local libs = dir .. "/libs/"
+    assert(loadfile(libs .. "LibStub/LibStub.lua"))()
+    for l in io.lines(libs .. "LibProfessionDB/LibProfessionDB.xml") do
+        local f = l:match('file="([^"]+)"')
+        if f and (f:find("_core", 1, true) or f:find("enUS", 1, true) or not f:find("Data", 1, true)) then
+            assert(loadfile(libs .. "LibProfessionDB/" .. f:gsub("\\", "/")))("EZGG", {})
+        end
+    end
+    local names = { [14344] = "Large Brilliant Shard", [12811] = "Righteous Orb", [16204] = "Illusion Dust",
+        [16203] = "Greater Eternal Essence", [11176] = "Dream Dust", [11178] = "Large Radiant Shard",
+        [8831] = "Purple Lotus", [18256] = "Imbued Vial", [20748] = "Brilliant Mana Oil" }
+    _G.C_Item.GetItemNameByID = function(id) return names[id] end
+    _G.GetItemInfo = function(id) return names[id], nil, 1 end
+    local price = { [14344] = 52000, [12811] = 148000, [16204] = 9500, [16203] = 61000, [11176] = 4200, [20748] = 99000 }
+    for id, p in pairs(price) do
+        FP.Market.RecordItemSnapshot(id, names[id], 134400, 1, { p, p + 500 }, 40, 8, 1796799000)
+    end
+    _G.GetProfessions = function() return 1, 2, nil, nil, 3 end
+    _G.GetProfessionInfo = function(i)
+        local t = ({ { "Leatherworking", 165 }, { "Skinning", 393 }, { "Cooking", 185 } })[i]
+        return t[1], 134400, 300, 300, 0, 0, t[2], 0
+    end
+    FP.db.windowSkin = "forged"
+    FP.db.bank = { all = {} }
+    FP.Items = { BagIDs = function() return {} end, CountAll = function() return {} end, Icon = function() end }
+    FP.Money = FP.Market.FormatGold
+    for _, f in ipairs({ "Crafting", "Goals", "Profit", "CraftUI" }) do
+        assert(loadfile(dir .. "/" .. f .. ".lua"))("EZGG", FP)
+    end
+    FP.Crafting.ItemSummary = function() return "" end   -- reads a hidden game tooltip
+    FP.CraftUI.ShowLookup("")
+    snap("lookup_start", "Recipe Costs: nothing typed yet", _G.EZGGCrafting)
+    FP.CraftUI.ShowLookup("crusader")
+    snap("lookup_search", "Recipe Costs: search every profession", _G.EZGGCrafting)
+    FP.CraftUI.ShowLookup("stats")
+    snap("lookup_effect", "Recipe Costs: search by effect", _G.EZGGCrafting)
+    FP.CraftUI.lookupProf = 333
+    for _, f in ipairs(allFrames) do
+        if f._ph and f.hint then f:SetText("") end
+    end
+    FP.CraftUI.Update()
+    snap("lookup_browse", "Recipe Costs: browse Enchanting by slot", _G.EZGGCrafting)
+    FP.Goals.Set(333, 20034, 1)
+    FP.CraftUI.ShowGoals()
+    snap("lookup_queue", "Queue: an enchant's materials", _G.EZGGCrafting)
+end
+
 if target == "all" or target == "tweaks" then
     if FP.Tweaks and FP.Tweaks.Show then
         FP.db.windowSkin = "forged"

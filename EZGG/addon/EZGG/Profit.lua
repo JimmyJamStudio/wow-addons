@@ -214,7 +214,9 @@ function P.Evaluate(id, r, bags, bank, profID)
     table.sort(e.reagents, function(a, b) return a.id < b.id end)
     e.cost = math.floor(e.cost + 0.5)
 
-    local sell, seen, stale = ahPrice(r.item)
+    -- Enchants make no item, so there is nothing to sell.
+    local sell, seen, stale
+    if r.item then sell, seen, stale = ahPrice(r.item) end
     if sell then
         e.sell, e.seen = sell, seen
         e.revenue = math.floor(sell * e.yield * cut + 0.5)
@@ -236,7 +238,7 @@ function P.Evaluate(id, r, bags, bank, profID)
             e.listed, e.trend, e.days = a.volNow, a.trend, a.days
         end
     end
-    local vs = vendorSellPrice(r.item)
+    local vs = r.item and vendorSellPrice(r.item)
     if vs then e.vendorValue = math.floor(vs * e.yield) end
     if e.revenue and e.priced then
         e.profit = e.revenue - e.cost
@@ -474,10 +476,8 @@ function P.RowText(e)
     return table.concat(parts, " · ")
 end
 
--- The tooltip body under the item tooltip.
-function P.TipBody(e)
-    local L = {}
-    local cutPct = math.floor(P.Cut() * 100 + 0.5)
+-- One line per material: how many, the price of one and where that price is from.
+local function addMaterials(L, e)
     L[#L + 1] = e.yield > 1 and string.format("Materials (one craft makes %s):", (e.yield % 1 == 0) and tostring(e.yield) or string.format("%.1f", e.yield))
         or "Materials (one craft):"
     for _, rg in ipairs(e.reagents) do
@@ -486,6 +486,13 @@ function P.TipBody(e)
         local have = rg.have > 0 and string.format(" · you have %d", rg.have) or ""
         L[#L + 1] = string.format("   %dx %s: %s%s", rg.need, name(rg.id), price, have)
     end
+end
+
+-- The tooltip body under the item tooltip.
+function P.TipBody(e)
+    local L = {}
+    local cutPct = math.floor(P.Cut() * 100 + 0.5)
+    addMaterials(L, e)
     L[#L + 1] = " "
     if e.sell then
         local age = FP.Market and FP.Market.FormatAge and e.seen and FP.Market.FormatAge(e.seen) or nil
@@ -534,6 +541,125 @@ function P.TipBody(e)
     end
     L[#L + 1] = " "
     L[#L + 1] = "Click: price history for this item · Shift-click: link it"
+    return table.concat(L, "\n")
+end
+
+---------------------------------------------------------------------------
+-- Recipe Costs tab: any recipe or enchant of any profession, and what its materials cost
+---------------------------------------------------------------------------
+-- Gathering skills are left out: they hold a few odd recipes nobody looks up.
+P.LOOKUP_PROFS = {
+    { id = 171, name = "Alchemy" }, { id = 164, name = "Blacksmithing" }, { id = 185, name = "Cooking" },
+    { id = 333, name = "Enchanting" }, { id = 202, name = "Engineering" }, { id = 129, name = "First Aid" },
+    { id = 165, name = "Leatherworking" }, { id = 186, name = "Smelting" }, { id = 197, name = "Tailoring" },
+}
+
+function P.LookupName(profID)
+    for _, p in ipairs(P.LOOKUP_PROFS) do if p.id == profID then return p.name end end
+end
+
+-- Recipes whose name, effect or profession holds every word, whether you know them or not.
+-- words: lowercase search words ({} for all); profID: one profession, or nil for all.
+-- Returns { { id, name, list = { e, ... } }, ... }, total. e is a P.Evaluate entry plus
+-- prof, req, effect and learned.
+function P.Lookup(words, profID)
+    local C = FP.Crafting
+    local lib = C and C.Lib and C.Lib()
+    local out, total = {}, 0
+    if not (lib and lib.GetRecipes) then return out, total end
+    if C.ApplyAllFixes then C.ApplyAllFixes() end
+    local bags, bank = C.Inventory()
+    for _, p in ipairs(P.LOOKUP_PROFS) do
+        if not profID or profID == p.id then
+            local list = {}
+            for id, r in pairs(lib:GetRecipes(p.id) or {}) do
+                if r.name and r.reagents and next(r.reagents)
+                        and not (lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)) then
+                    local hay = (r.name .. " " .. (r.effect or "") .. " " .. p.name):lower()
+                    local hit = true
+                    for _, w in ipairs(words or {}) do
+                        if not hay:find(w, 1, true) then hit = false break end
+                    end
+                    if hit then
+                        local e = P.Evaluate(id, { name = r.name, item = r.craftedItemId, yield = r.yield or 1,
+                                                   reagents = r.reagents }, bags, bank, p.id)
+                        e.prof, e.craftedItemId = p.id, r.craftedItemId
+                        e.req, e.effect, e.learned = requiredSkill(r), r.effect, C.IsLearned(p.id, id)
+                        list[#list + 1] = e
+                    end
+                end
+            end
+            if #list > 0 then
+                table.sort(list, function(a, b)
+                    if a.name ~= b.name then return a.name < b.name end
+                    return a.id < b.id
+                end)
+                out[#out + 1] = { id = p.id, name = p.name, list = list }
+                total = total + #list
+            end
+        end
+    end
+    return out, total
+end
+
+-- The material cost for a row, "?" when nothing has a price and "+" when something is missing.
+function P.LookupCost(e)
+    if e.priced then return gold(e.cost) end
+    return e.cost > 0 and (gold(e.cost) .. "|cffffb84d+|r") or "|cffc4c9d2?|r"
+end
+
+-- What an enchant does or what the item sells for, then the materials (amber: no price yet).
+function P.LookupText(e)
+    local mats = {}
+    for _, rg in ipairs(e.reagents) do
+        local m = rg.need .. " " .. name(rg.id)
+        mats[#mats + 1] = rg.unit and m or ("|cffffb84d" .. m .. "|r")
+    end
+    local parts = {}
+    if e.sell then parts[1] = "AH " .. gold(e.sell * e.yield) end
+    if e.effect and not e.itemID and not e.name:find(e.effect, 1, true) then
+        parts[#parts + 1] = "|cff4de6c8" .. e.effect .. "|r"
+    end
+    if e.stale then parts[#parts + 1] = "|cffffb84dold prices|r" end
+    parts[#parts + 1] = table.concat(mats, ", ")
+    return table.concat(parts, " · ")
+end
+
+function P.LookupTip(e)
+    local L = {}
+    local skill = (e.req or 0) > 0 and (" " .. e.req) or ""
+    L[#L + 1] = (P.LookupName(e.prof) or "") .. skill .. (e.learned and " · you know this" or "")
+    if e.effect then L[#L + 1] = "|cff4de6c8" .. e.effect .. "|r" end
+    L[#L + 1] = " "
+    addMaterials(L, e)
+    L[#L + 1] = " "
+    if e.priced then
+        L[#L + 1] = "Materials cost: " .. gold(e.cost)
+    elseif e.cost > 0 then
+        L[#L + 1] = "Materials cost: " .. gold(e.cost) .. " |cffffb84dplus the ones with no price yet|r"
+    end
+    local rest, owned, known = 0, false, true
+    for _, rg in ipairs(e.reagents) do
+        local short = math.max(0, rg.need - rg.have)
+        if short < rg.need then owned = true end
+        if short > 0 then
+            if rg.unit then rest = rest + rg.unit * short else known = false end
+        end
+    end
+    if owned and known then
+        L[#L + 1] = rest > 0 and ("With what you have, the rest costs: " .. gold(rest)) or "You have all the materials."
+    end
+    if e.sell then
+        L[#L + 1] = "Already made, on the AH: " .. gold(e.sell) .. (e.yield > 1 and " each" or "")
+    end
+    if not e.priced then
+        L[#L + 1] = "|cffffb84dPrices fill in when you scan the AH or visit a vendor that sells the material.|r"
+    end
+    if e.stale then L[#L + 1] = "|cffffb84dSome prices are old: scan the AH again for current numbers.|r" end
+    L[#L + 1] = "|cffc4c9d2Crafter's fee or tip not included.|r"
+    L[#L + 1] = " "
+    L[#L + 1] = (e.itemID and "Click: price history for this item · Shift-click: link it · " or "")
+        .. "+: add the materials to your shopping list"
     return table.concat(L, "\n")
 end
 

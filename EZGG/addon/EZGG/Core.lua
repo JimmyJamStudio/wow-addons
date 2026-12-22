@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.46"
+FP.version = "0.3.47"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -302,6 +302,7 @@ local HELP = {
     "/ezgg status - list every category and what you carry",
     "/ezgg craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/ezgg profit - what each recipe you know earns at current Auction House prices",
+    "/ezgg cost [name] - material cost of any recipe or enchant, any profession (/ezgg cost crusader)",
     "/ezgg gold - gold ledger: money in and out by source (AH sales, vendors, loot, repairs...)",
     "/ezgg goals - craft goals: shopping list, vendor and auction house buying",
     "/ezgg tracker - show or hide the on-screen goal tracker",
@@ -312,6 +313,7 @@ local HELP = {
     "/ezgg rep - reputation gained in the last hour, with rep per kill (recorded automatically)",
     "/ezgg gear - your hit chance and which items give it (your gear is recorded for the raid log analyzer)",
     "/ezgg gear plan - Hunter gear swaps for 8% hit with current talents (/ezgg gear ranks compares Surefooted ranks)",
+    "/ezgg gear sample - save a local gear test before and after a swap (keeps two per character)",
     "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",
     "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
@@ -360,6 +362,8 @@ SlashCmdList.EZGG = function(msg)
         FP.MarketUI.ShowGold()
     elseif cmd == "profit" or cmd == "profits" then
         FP.CraftUI.ShowProfit()
+    elseif cmd == "cost" or cmd == "costs" or cmd == "lookup" or cmd == "recipe" or cmd == "recipes" then
+        FP.CraftUI.ShowLookup(rest)
     elseif cmd == "dawn" or cmd == "ad" or cmd == "argent" then
         FP.Dawn.Config().shown = true
         if (rest or ""):lower():match("^%s*toggle") then FP.Dawn.Toggle() end

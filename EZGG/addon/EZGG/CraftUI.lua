@@ -10,9 +10,11 @@ local WIDTH = (T and T.HUB_W) or 926
 local GOALS_TAB = "goals"
 local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
+local LOOKUP_TAB = "lookup"
 
 local win, scroll, content, search, planBtn, allBtn, profitBtn, specsBtn, groupSetBtn, showBtn, sortBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
 local tabs, rows = {}, {}
+local lookupBtns = {}
 local collapsedSections = {}
 
 local SOURCE_LABEL = {
@@ -283,14 +285,21 @@ local function getRow(i)
     r.craft:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.craft:SetMotionScriptsWhileDisabled(true)
     r:SetScript("OnEnter", function(self)
+        local tip = self.tip
+        if type(tip) == "function" then tip = tip() end   -- long lists build theirs on hover
         if self.entry then recipeTooltip(self) elseif self.mat then matTooltip(self)
         elseif self.itemTip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.itemTip) else GameTooltip:SetHyperlink("item:" .. self.itemTip) end
-            if self.tip then T.AddTipBody(GameTooltip, self.tip) end
+            if tip then T.AddTipBody(GameTooltip, tip) end
             GameTooltip:Show()
-        elseif self.tip then
-            T.ShowTip(self, "ANCHOR_RIGHT", self.tip)
+        elseif self.spellTip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetSpellByID(self.spellTip)
+            if tip then T.AddTipBody(GameTooltip, tip) end
+            GameTooltip:Show()
+        elseif tip then
+            T.ShowTip(self, "ANCHOR_RIGHT", tip)
         end
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -995,7 +1004,7 @@ local function buildGoals()
     local profs = profByID()
     addLine("header", string.format("|cffffd200Craft queue|r |cff808080(%d)|r", #list))
     for _, g in ipairs(list) do
-        local prof = profs[g.prof] or { id = g.prof, skill = 0, name = "?" }
+        local prof = profs[g.prof] or { id = g.prof, skill = 0, name = FP.Profit.LookupName(g.prof) or "?" }
         local r = G.Recipe(g.prof, g.recipe)
         local e = r and entryFor(prof, g.recipe, r)
         if e then
@@ -1270,6 +1279,70 @@ local function buildFavor(text)
     addLine("note", "|cff808080LibProfessionDB vendor scans); Honored gates from the wow.gg catalog.|r")
 end
 
+---------------------------------------------------------------------------
+-- Recipe Costs tab: any recipe or enchant of any profession, priced from your AH scans
+---------------------------------------------------------------------------
+local function buildLookup(text)
+    lines = {}
+    local P = FP.Profit
+    if not C.Lib() then
+        addLine("note", "|cffff4040The recipe database isn't available.|r")
+        addLine("note", "|cffffd200" .. C.LibProblem() .. "|r")
+        return
+    end
+    if not P.HasPrices() then
+        addLine("note", "|cffffd200No Auction House prices yet: open the AH and press Scan AH in the Market window.|r")
+    end
+    local prof = UI.lookupProf
+    text = text or ""
+    local searching = text:len() >= 2
+    if not searching and not prof then
+        addLine("note", "|cffffd200Look up any recipe or enchant, even for professions you don't have.|r")
+        addLine("note", "Type a name or effect in the search box (|cffffffffcrusader|r, |cffffffffboots agility|r, |cffffffffmana oil|r), or pick a profession above.")
+        addLine("note", "|cffc4c9d2The number on the right is what the materials cost. Hover for each material's price.|r")
+        return
+    end
+    addLine("note", string.format("|cffffd200Material cost at the %s|r |cffc4c9d2(switch in the Market window) or a vendor, whichever is cheaper. Crafter's fee not included.|r",
+        P.HouseName()))
+    addLine("note", "|cffc4c9d2Materials in |r|cffffb84damber|r|cffc4c9d2 have no price yet, so the cost shows a + (or ? when none has one).|r")
+    addLine("gap")
+
+    local function row(e)
+        local left = e.itemID and qualityName(e.itemID, e.name) or ("|cffffffff" .. e.name .. "|r")
+        if e.yield > 1 then left = left .. " |cffc4c9d2x" .. e.yield .. "|r" end
+        lines[#lines + 1] = {
+            kind = "lookup", left = left, mid = P.LookupText(e), right = P.LookupCost(e),
+            itemTip = e.itemID, spellTip = not e.itemID and e.id or nil,
+            tip = function() return P.LookupTip(e) end,
+            action = plus({ id = e.id, prof = e.prof, name = e.name }),
+            click = e.itemID and function()
+                if IsShiftKeyDown() then
+                    local link = select(2, GetItemInfo(e.itemID))
+                    if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+                elseif FP.MarketUI and FP.MarketUI.Show then
+                    FP.MarketUI.Show(e.itemID)
+                end
+            end or nil,
+        }
+    end
+    local groups, total = P.Lookup(searching and searchWords(text) or {}, prof)
+    if total == 0 then
+        addLine("note", "|cff8a909eNo recipe or enchant matches \"" .. text .. "\""
+            .. (prof and (" in " .. P.LookupName(prof) .. ". Pick All to search every profession.") or ".") .. "|r")
+        return
+    end
+    for _, g in ipairs(groups) do
+        if searching then
+            addSection(g.name, g.list, row, "", "lookup:" .. g.id, false)
+        else
+            -- Browsing one profession: enchants by slot, gear by set, potions by type.
+            for _, s in ipairs(C.GroupRecipesBySet(g.id, g.list)) do
+                addSection(s.name, s.items, row, "", "lookup:" .. g.id .. ":" .. s.name, false)
+            end
+        end
+    end
+end
+
 local function render()
     local dataIdx = 0
     local rowY=0
@@ -1281,7 +1354,7 @@ local function render()
         r:SetHeight(height)
         rowY = rowY + height
         r.kind, r.entry, r.mat = line.kind, line.entry, line.mat
-        r.click, r.tip, r.itemTip = line.click, line.tip, line.itemTip
+        r.click, r.tip, r.itemTip, r.spellTip = line.click, line.tip, line.itemTip, line.spellTip
         local isHeader = line.kind == "header"
         local isData = not isHeader and line.kind ~= "note" and line.kind ~= "gap"
         if isData then dataIdx = dataIdx + 1 else dataIdx = 0 end
@@ -1327,7 +1400,7 @@ local function render()
     end
     for i = #lines + 1, #rows do
         local r = rows[i]
-        r:Hide(); r.entry, r.mat, r.click, r.tip, r.itemTip = nil, nil, nil, nil, nil
+        r:Hide(); r.entry, r.mat, r.click, r.tip, r.itemTip, r.spellTip = nil, nil, nil, nil, nil, nil
     end
     content:SetHeight(math.max(rowY, 1))
 end
@@ -1400,6 +1473,23 @@ local function build()
     specsBtn = viewTab("Specializations", 118, "specs",
         "Specializations guide: unlock quests, trainers, required items, and every specialization-exclusive recipe.")
     specsBtn:SetPoint("LEFT", profitBtn, "RIGHT", 4, 0)
+
+    -- Recipe Costs tab: which profession to search.
+    local x = 14
+    local function lookupTab(id, label, width)
+        local b = T.Tab(win, width, 22, label)
+        b:SetPoint("TOPLEFT", x, -74)
+        x = x + width + 4
+        b.prof = id
+        b:SetScript("OnClick", function()
+            UI.lookupProf = id
+            UI.Update()
+            scroll:SetVerticalScroll(0)
+        end)
+        lookupBtns[#lookupBtns + 1] = b
+    end
+    lookupTab(nil, "All", 44)
+    for _, p in ipairs(FP.Profit.LOOKUP_PROFS) do lookupTab(p.id, p.name, #p.name > 11 and 102 or 86) end
 
     groupSetBtn = T.Button(win, 102, 22, "Group by Set", { small = true })
     groupSetBtn:SetPoint("TOPRIGHT", -14, -74)
@@ -1488,6 +1578,7 @@ end
 local function updateTabs(profs)
     local list = {}
     for _, p in ipairs(profs) do list[#list + 1] = { id = p.id, text = string.format("%s %d", p.name, p.skill) } end
+    list[#list + 1] = { id = LOOKUP_TAB, text = "Recipe Costs", w = 96 }
     list[#list + 1] = { id = GOALS_TAB, text = string.format("Queue (%d)", #FP.Goals.List()), w = 86 }
     list[#list + 1] = { id = WRITS_TAB, text = "Writs", w = 62 }
     list[#list + 1] = { id = FAVOR_TAB, text = "Favor", w = 62 }
@@ -1527,8 +1618,9 @@ function UI.Update()
     local sel = UI.selected
     local onGoals = sel == GOALS_TAB
     local onTrade = (sel == WRITS_TAB or sel == FAVOR_TAB) and FP.Trade ~= nil
+    local onLookup = sel == LOOKUP_TAB
     local current
-    if not onGoals and not onTrade then
+    if not onGoals and not onTrade and not onLookup then
         for _, p in ipairs(profs) do if p.id == UI.selected then current = p end end
         if not current then
             current = profs[1]
@@ -1538,7 +1630,11 @@ function UI.Update()
     end
     updateTabs(profs)
     search:SetShown(not onGoals)
-    local onProf = not onGoals and not onTrade
+    local onProf = not onGoals and not onTrade and not onLookup
+    for _, b in ipairs(lookupBtns) do
+        b:SetShown(onLookup)
+        b:SetActive(b.prof == UI.lookupProf)
+    end
     local hasSpecs = onProf and current and C.SPECS and C.SPECS[current.id] ~= nil
     if onProf and FP.db.craftView == "specs" and not hasSpecs then
         FP.db.craftView = "plan"
@@ -1577,6 +1673,8 @@ function UI.Update()
         search.hint:SetText("Find an order")
     elseif UI.selected == FAVOR_TAB then
         search.hint:SetText("Any profession")
+    elseif onLookup then
+        search.hint:SetText("Any recipe or enchant")
     elseif view == "all" then
         search.hint:SetText("Search name, stat, zone")
     elseif view == "specs" then
@@ -1596,7 +1694,7 @@ function UI.Update()
     nearBtn:SetActive(FP.db.writSort == "near")
     writAHBtn:SetShown(UI.selected == WRITS_TAB)
 
-    if current and not onGoals and not onTrade then
+    if current and onProf then
         skillBar:SetProgress(current.skill or 0, current.maxSkill or 300)
         skillBar:Show()
         scroll:ClearAllPoints()
@@ -1606,12 +1704,14 @@ function UI.Update()
     else
         skillBar:Hide()
         scroll:ClearAllPoints()
-        scroll:SetPoint("TOPLEFT", 14, -76)
+        scroll:SetPoint("TOPLEFT", 14, onLookup and -104 or -76)
         scroll:SetPoint("BOTTOMRIGHT", -30, 14)
     end
 
     if onGoals then
         buildGoals()
+    elseif onLookup then
+        buildLookup(search:GetText())
     elseif UI.selected == WRITS_TAB then
         buildWrits(search:GetText())
     elseif UI.selected == FAVOR_TAB then
@@ -1657,6 +1757,17 @@ function UI.ShowProfit()
     UI.selected = sel
     win:Show()
     UI.Update()
+    scroll:SetVerticalScroll(0)
+end
+
+-- The Recipe Costs tab, optionally with a search already typed (/ezgg cost crusader).
+function UI.ShowLookup(text)
+    if not win then build() end
+    if text and text ~= "" then
+        UI.lookupProf = nil
+        search:SetText(text)
+    end
+    UI.ShowTab(LOOKUP_TAB)
     scroll:SetVerticalScroll(0)
 end
 

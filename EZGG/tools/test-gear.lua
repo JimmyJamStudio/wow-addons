@@ -135,4 +135,30 @@ printed = {}
 G.Command("ranks")
 all = table.concat(printed, "\n")
 fails(all:find("0/3 · 8.1% hit · -74 ranged AP",1,true), "without belt lose 30 set AP plus wrist enchant and agility")
+-- The two measurements follow the character, including when another alt
+-- has the same class. Missing spell APIs must not become fabricated zeros.
+local power, rank = 11, 2
+FP.Talents.Read = function() return 1, "MAGE", {{talents={{talentID=42,rank=rank}}}} end
+function GetInventoryItemLink(_, s) return "|Hitem:"..s..":7|h[Gear]|h" end
+function GetSpellBonusDamage(i) if i == 7 then return power end end
+local first = {}
+FP.db = first
+G.Command("sample")
+local before = first.gearSamples.latest
+fails(before.build == "42=2" and before.slots[6].variant == "item:6:7", "talents and exact item captured")
+fails(before.stats.ArcanePower == 11 and before.stats.ArcaneCrit == nil, "missing APIs stay unknown")
+FP.db = {}
+G.Command("sample")
+fails(not FP.db.gearSamples.previous, "second mage has an independent baseline")
+FP.db = first
+power = 18
+G.Command("sample")
+fails(first.gearSamples.previous == before and printed[#printed]:find("ArcanePower +7.00",1,true), "compare the same build")
+rank = 3
+G.Command("sample")
+fails(printed[#printed]:find("New baseline",1,true) and first.gearSamples.previous ~= before, "changed talents reset comparison")
+local saved = first.gearSamples
+InCombatLockdown = function() return true end
+G.Command("sample")
+fails(first.gearSamples == saved, "combat leaves both samples intact")
 print("OK gear")
