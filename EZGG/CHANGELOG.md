@@ -4,6 +4,18 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.47] - 2026-12-22
+
+### See what any recipe or enchant costs
+
+- A new **Recipe Costs** tab in the Crafting window shows what the materials cost for any recipe or enchant, including professions you don't have. Search by name or effect (`crusader`, `boots agility`), or pick a profession to browse it.
+- Prices come from your last Auction House scan, or from a vendor when that's cheaper. Hover for each material's price, what's left to buy with what you own, and what the finished item sells for. Materials in amber have no price yet.
+- Press **+** to add the materials to your shopping list. `/ezgg cost crusader` opens the tab with a search.
+
+### Compare your stats before and after a gear swap
+
+- `/ezgg gear sample` saves your current stats, talents and equipped gear. Swap one item, keep your buffs the same and run it again to see what changed. EZGG keeps the last two samples per character, and a new level or talent build starts a new baseline. Take samples out of combat.
+
 ## [0.3.46] - 2026-12-21
 
 ### Find better buys and sells

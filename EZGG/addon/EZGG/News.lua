@@ -9,6 +9,17 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.47",
+        items = {
+            { "See what any recipe or enchant costs",
+              "Open Crafting and pick Recipe Costs, or type /ezgg cost crusader. It works for professions you don't have, using your AH scans." },
+            { "Buy the materials for an enchant",
+              "Press + on a recipe to put its materials on your shopping list. Remove it from the Queue tab when someone else has made it for you." },
+            { "Compare your stats before and after a gear swap",
+              "Run /ezgg gear sample, swap one item, then run it again to see what changed." },
+        },
+    },
+    {
         version = "0.3.46",
         items = {
             { "Find better buys and sells",

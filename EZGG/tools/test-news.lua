@@ -19,6 +19,9 @@ local N = FP.News
 local update = N.Pending("0.3.45", "0.3.46")
 fails(#update == 1 and update[1].version == "0.3.46" and #update[1].items == 4,
     "the 0.3.46 upgrade shows one four-item card")
+update = N.Pending("0.3.46", "0.3.47")
+fails(#update == 1 and update[1].version == "0.3.47" and #update[1].items == 3,
+    "the 0.3.47 upgrade shows one three-item card")
 local shown
 N.ENTRIES = {
     { version = "0.3.47", items = { { "C", "c" } } },
