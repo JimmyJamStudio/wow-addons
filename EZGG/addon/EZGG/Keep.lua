@@ -706,6 +706,8 @@ end
 -- (writing onto secure bag buttons can taint UseContainerItem and block eating/using items).
 local bagOverlays = setmetatable({}, { __mode = "k" })
 local containerHosts = setmetatable({}, { __mode = "k" })
+local drawn = {}      -- [button] = { bag, slot, item }: what each visible button held when last marked
+local drawnCount = 0
 
 local function getOverlayHost(container)
     if not (container and CreateFrame) then return nil end
@@ -739,6 +741,7 @@ local function markButton(b, bag, slot, container)
             tex = host:CreateTexture(nil, "OVERLAY", nil, 7)
             tex:SetSize(15, 15)
             tex:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+            tex.host = host
             bagOverlays[b] = tex
         elseif not CreateFrame and b.CreateTexture then
             -- Offline test harness fallback (no CreateFrame global)
@@ -750,6 +753,8 @@ local function markButton(b, bag, slot, container)
     end
     if tex then
         if show then
+            local host = tex.host and getOverlayHost(container)
+            if host and host ~= tex.host then tex:SetParent(host); tex.host = host end
             if isLocked then
                 tex:SetTexture(LOCK_ICON)
                 if tex.SetTexCoord then tex:SetTexCoord(0.07, 0.95, 0.05, 0.95) end
@@ -767,11 +772,50 @@ local function markButton(b, bag, slot, container)
 end
 
 function K.MarkBags()
+    drawn, drawnCount = {}, 0
     for _, f in ipairs(containerFrames()) do
         if f:IsShown() then
-            pcall(buttons, f, function(b, bag, slot) markButton(b, bag, slot, f) end)
+            pcall(buttons, f, function(b, bag, slot)
+                drawn[b] = { bag, slot, bag and slot and slotItem(bag, slot) or false }
+                drawnCount = drawnCount + 1
+                markButton(b, bag, slot, f)
+            end)
         end
     end
+    -- A button no bag is using any more must not keep its old mark.
+    for b, tex in pairs(bagOverlays) do
+        if not drawn[b] then tex:SetShown(false) end
+    end
+end
+
+-- Blizzard hands out bag buttons from a pool, so opening or re-laying out a bag can put a
+-- button on another slot with no event at all. True when a mark could be on the wrong slot.
+function K.MarksStale()
+    local n, stale = 0, false
+    for _, f in ipairs(containerFrames()) do
+        if f:IsShown() then
+            pcall(buttons, f, function(b, bag, slot)
+                n = n + 1
+                local d = drawn[b]
+                if not d or d[1] ~= bag or d[2] ~= slot or d[3] ~= (bag and slot and slotItem(bag, slot) or false) then
+                    stale = true
+                end
+            end)
+        end
+    end
+    return stale or n ~= drawnCount
+end
+
+-- Checked from EZGG's own timer, never from a hook on Blizzard's bag code (that taints it).
+if CreateFrame then
+    local watcher, since = CreateFrame("Frame"), 0
+    watcher:SetScript("OnUpdate", function(_, elapsed)
+        since = since + (elapsed or 0)
+        if since < 0.1 then return end
+        since = 0
+        if FP.db and K.MarksStale() then K.MarkBags() end
+    end)
+    K.watcher = watcher
 end
 
 ---------------------------------------------------------------------------

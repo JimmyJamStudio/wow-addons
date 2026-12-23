@@ -104,4 +104,36 @@ for i = 1, 40 do B.NoteEvent("E" .. i) end
 B.PrintLog()
 fails(#printed == n0 + 1 + 5, "/ezgg blocked prints the last five")
 
+-- Action bars that jump to the top are recorded, once, with what they were anchored to
+UIParent.GetHeight = function() return 1000 end
+UIParent.GetEffectiveScale = function() return 1 end
+UIParent.GetName = function() return "UIParent" end
+local bottom, editing = 20, false
+_G.EditModeManagerFrame = { IsShown = function() return editing end }
+_G.MainActionBar = {
+    isMoved = true,
+    IsShown = function() return true end,
+    GetBottom = function() return bottom end,
+    GetTop = function() return bottom + 40 end,
+    GetEffectiveScale = function() return 1 end,
+    GetPoint = function() return "TOP", UIParent, "TOP", 0, -10 end,
+}
+taintedBy.isMoved = "SomeAddon"
+_G.MainStatusTrackingBarContainer = setmetatable({ IsShown = function() return false end, GetAlpha = function() return 0 end,
+    GetHeight = function() return 17 end, GetNumPoints = function() return 1 end }, { __index = MainActionBar })
+local n1 = #printed
+B.CheckBars()
+fails(#printed == n1, "bars at the bottom: nothing to say")
+bottom = 940
+B.CheckBars(); B.CheckBars()
+fails(#printed == n1 + 1, "a jump is reported once")
+local j = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
+fails(j.e == "BARJUMP" and j.bars:find("MainActionBar TOP>UIParent.TOP", 1, true) and j.bars:find("isMoved=SomeAddon", 1, true),
+    "logs the anchor and who tainted it: " .. tostring(j.bars))
+fails(j.bars:find("MainStatusTrackingBarContainer TOP", 1, true) and j.bars:find("shown=false alpha=0 h=17 points=1", 1, true),
+    "logs the XP bar the others can be snapped to: " .. j.bars)
+bottom = 20; B.CheckBars()
+editing = true; bottom = 940; B.CheckBars()
+fails(#printed == n1 + 1, "moving bars in Edit Mode is not a jump")
+
 print("OK blocked")

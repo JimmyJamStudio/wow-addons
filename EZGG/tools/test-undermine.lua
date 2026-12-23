@@ -87,7 +87,7 @@ level = 55
 txt, lines = lineText()
 fails(#lines > 0 and txt:find("Undermine Reals", 1, true), "level 55: Reals section shows")
 fails(txt:find("0 today", 1, true) and txt:find("0/250", 1, true), "starts at 0 today, 0/250")
-fails(txt:find("Resets in 6h 0m", 1, true), "daily reset countdown from GetQuestResetTime")
+fails(txt:find("Daily reset in 6h 0m", 1, true), "daily reset countdown from GetQuestResetTime")
 fails(not txt:find("Weekly", 1, true), "no weekly before level 60")
 
 -- 3. Login filling in the count is NOT counted as earned today
@@ -154,6 +154,7 @@ log = { { isHeader = true, title = "Stranglethorn Vale" },
         { questID = 96090, title = "In Demand - Blackrock Legal Records", done = false } }
 txt = lineText()
 fails(txt:find("In Demand - Blackrock Legal Records", 1, true) and txt:find("in your quest log", 1, true), "weekly in progress")
+fails(txt:find("weekly reset in 3d 0h", 1, true), "the weekly shows its own reset, not the daily one")
 log[2].done = true
 txt = lineText()
 fails(txt:find("ready to turn in", 1, true), "weekly ready to turn in")

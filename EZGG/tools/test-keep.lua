@@ -182,6 +182,24 @@ K.Changed()
 fails(not K.Reasons(22047), "completed downstream quest (8995) clears Top Piece of Amulet warning")
 fails(K.Reasons(22057) and K.Reasons(22057)[1].kind == "future", "reusable Brazier of Invocation (22057) stays protected permanently")
 
+-- Blizzard reuses bag buttons: reopening a bag can put a marked button on an empty slot, no event
+K.Lock(1, "test")
+K.Changed()
+fails(not K.MarksStale(), "freshly drawn marks are in place")
+fails(K.OverlayFor(btns[1]).shown, "slot 1 is marked")
+btns[1].slot, btns[4].slot = 4, 1
+fails(K.MarksStale(), "shuffled buttons are noticed")
+K.MarkBags()
+fails(not K.OverlayFor(btns[1]).shown and K.OverlayFor(btns[4]).shown, "the mark follows the item to its new button")
+local gone = table.remove(btns, 4)
+fails(K.MarksStale(), "a button the bag stopped using is noticed")
+K.MarkBags()
+fails(not K.OverlayFor(gone).shown and not K.MarksStale(), "and loses its mark")
+btns[1].slot, gone.slot = 1, 4
+btns[4] = gone
+K.Unlock(1)
+K.MarkBags()
+
 -- Turned off: quest/goal marks off, but locked items still protected!
 K.Lock(11122, "Travel Gear")
 FP.db.keep.on = false

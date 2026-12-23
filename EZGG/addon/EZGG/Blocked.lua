@@ -76,13 +76,13 @@ function B.NoteEvent(event, arg1)
 end
 FP.NoteEvent = B.NoteEvent
 
-local function log(event, fn)
+local function log(event, fn, bars)
     if type(EZGGAccountDB) ~= "table" then EZGGAccountDB = {} end
     local list = EZGGAccountDB.blocked or {}
     EZGGAccountDB.blocked = list
     local version = FP.VERSION or FP.version or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
     list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version,
-        before = table.concat(recent, " "),
+        before = table.concat(recent, " "), bars = bars,
         bank = (#bankChecks > 0 and (event == "TAINTED" or fn == "UseContainerItem()" or fn == "PurchaseBankTab()"))
             and table.concat(bankChecks, " ") or nil }
     while #list > KEEP do table.remove(list, 1) end
@@ -179,6 +179,66 @@ function B.CheckTaint()
     end
 end
 
+---------------------------------------------------------------------------
+-- Action bars that jump to the top of the screen (open bug, docs/BANK-TAINT.md). Only looks:
+-- when a bottom bar turns up in the top part of the screen outside Edit Mode, log what it was
+-- anchored to, which of its values an add-on tainted, and the events just before.
+---------------------------------------------------------------------------
+local BARS = { "MainActionBar", "MainMenuBar", "MultiBarBottomLeft", "MultiBarBottomRight" }
+local barWasLow = {}
+
+local function taintedKeys(t)
+    local out = {}
+    if type(t) ~= "table" or not issecurevariable then return "?" end
+    for k in pairs(t) do
+        if type(k) == "string" then
+            local ok, secure, by = pcall(issecurevariable, t, k)
+            if ok and not secure then out[#out + 1] = k .. "=" .. tostring(by) end
+        end
+    end
+    table.sort(out)
+    return #out > 0 and table.concat(out, ",", 1, math.min(#out, 8)) or "none"
+end
+
+local function barDetail(name, bar)
+    local p, rel, rp, x, y = bar:GetPoint(1)
+    local relName = type(rel) == "table" and rel.GetName and rel:GetName() or tostring(rel)
+    return string.format("%s %s>%s.%s %.0f,%.0f top=%.0f combat=%s taint[bar:%s edit:%s]", name, tostring(p), relName,
+        tostring(rp), x or 0, y or 0, bar:GetTop() or 0, tostring(InCombatLockdown and InCombatLockdown() or false),
+        taintedKeys(bar), taintedKeys(_G.EditModeManagerFrame))
+end
+
+function B.CheckBars()
+    local edit = _G.EditModeManagerFrame
+    local editing = edit and edit.IsShown and edit:IsShown()
+    local screen = UIParent and UIParent.GetHeight and UIParent:GetHeight()
+    if not screen or screen <= 0 then return end
+    local jumped = {}
+    for _, name in ipairs(BARS) do
+        local bar = _G[name]
+        local bottom = type(bar) == "table" and bar.GetBottom and bar:IsShown() and bar:GetBottom()
+        if bottom then
+            local at = bottom * bar:GetEffectiveScale() / UIParent:GetEffectiveScale() / screen
+            if at < 0.5 then
+                barWasLow[name] = true
+            elseif at > 0.6 and barWasLow[name] then
+                barWasLow[name] = nil
+                if not editing then jumped[#jumped + 1] = barDetail(name, bar) end
+            end
+        end
+    end
+    if #jumped == 0 then return end
+    -- Bars snapped to the XP / rep bar follow it, so record that one too.
+    local xp = _G.MainStatusTrackingBarContainer
+    if type(xp) == "table" and xp.GetPoint then
+        local ok, d = pcall(barDetail, "MainStatusTrackingBarContainer", xp)
+        jumped[#jumped + 1] = ok and string.format("%s shown=%s alpha=%.0f h=%.0f points=%d", d, tostring(xp:IsShown()),
+            xp:GetAlpha() or -1, xp:GetHeight() or -1, xp:GetNumPoints() or -1) or ("XP bar: " .. tostring(d))
+    end
+    log("BARJUMP", "action bars", table.concat(jumped, " | "))
+    FP:Print("Your action bars just moved to the top of the screen. Opening Edit Mode and leaving without saving, or /reload, puts them back. EZGG saved what happened: /ezgg blocked")
+end
+
 local watcher = CreateFrame("Frame")
 local since = 0
 watcher:SetScript("OnUpdate", function(_, elapsed)
@@ -186,6 +246,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     if since < 0.25 then return end
     since = 0
     B.CheckTaint()
+    pcall(B.CheckBars)
 end)
 B.watcher = watcher
 
@@ -196,6 +257,6 @@ function B.PrintLog()
     for i = #list, math.max(1, #list - 4), -1 do
         local e = list[i]
         FP:Print(string.format("%s %s %s (v%s). Before: %s", date and date("%b %d %H:%M", e.t) or e.t,
-            e.e, e.fn, tostring(e.v), (e.before or "?") .. (e.bank and (" " .. e.bank) or "")))
+            e.e, e.fn, tostring(e.v), (e.before or "?") .. (e.bank and (" " .. e.bank) or "") .. (e.bars and (" Bars: " .. e.bars) or "")))
     end
 end

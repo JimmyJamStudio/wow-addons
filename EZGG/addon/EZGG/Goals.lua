@@ -760,6 +760,7 @@ end
 -- Opt-in helper to hide Blizzard's default quest tracker & Questie's on-screen tracker
 -- while leaving Questie's world map / minimap pins untouched.
 local extTrackerHooked = {}
+local questieHiddenByUs = false -- only reopen Questie's tracker if EZGG is what closed it
 local EXT_TRACKER_NAMES = { "QuestWatchFrame", "WatchFrame", "ObjectiveTrackerFrame", "Questie_BaseFrame" }
 
 local function shouldHideExternalTracker()
@@ -792,6 +793,7 @@ local function applyExternalTrackerHide()
                 if f.HookScript then
                     pcall(f.HookScript, f, "OnShow", function(self)
                         if shouldHideExternalTracker() then
+                            questieHiddenByUs = true
                             if self.SetAlpha then pcall(self.SetAlpha, self, 0) end
                             if InCombatLockdown and InCombatLockdown() then
                                 pendingCombatTracker = true
@@ -803,8 +805,11 @@ local function applyExternalTrackerHide()
                 end
             end
             if hide then
-                -- Alpha is never protected, so ObjectiveTrackerFrame stays invisible even if Blizzard shows it in combat.
-                if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
+                -- Only touch it while it's showing; the OnShow hook covers it opening later.
+                if f.IsShown and f:IsShown() then
+                    questieHiddenByUs = true
+                    if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
+                end
                 if inCombat then
                     pendingCombatTracker = true
                 elseif f.IsShown and f:IsShown() then
@@ -814,13 +819,10 @@ local function applyExternalTrackerHide()
                 if inCombat then
                     pendingCombatTracker = true
                 else
-                    if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
-                    if name == "ObjectiveTrackerFrame" or name == "Questie_BaseFrame" then
+                    if questieHiddenByUs then
+                        questieHiddenByUs = false
+                        if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
                         if not (f.IsShown and f:IsShown()) then pcall(f.Show, f) end
-                    elseif name == "QuestWatchFrame" and QuestWatch_Update then
-                        pcall(QuestWatch_Update)
-                    elseif name == "WatchFrame" and WatchFrame_Update then
-                        pcall(WatchFrame_Update)
                     end
                 end
             end
@@ -828,6 +830,21 @@ local function applyExternalTrackerHide()
     end
 end
 G.ApplyExternalTrackerHide = applyExternalTrackerHide
+
+-- Questie builds its tracker some seconds after login or /reload, often after EZGG's last
+-- refresh. Look for it until it exists, so it's hooked (and hidden) without waiting for one.
+local questieTries = 0
+local function watchForQuestie()
+    if extTrackerHooked.Questie_BaseFrame then return end
+    if _G.Questie_BaseFrame then applyExternalTrackerHide(); return end
+    questieTries = questieTries + 1
+    if questieTries < 240 then FP:Schedule("questietracker", 0.5, watchForQuestie) end
+end
+FP:On("PLAYER_ENTERING_WORLD", function()
+    if not _G.QuestieLoader then return end -- Questie isn't loaded
+    questieTries = 0
+    FP:Schedule("questietracker", 0.5, watchForQuestie)
+end)
 
 local function countHiddenQuests()
     local h = FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests

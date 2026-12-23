@@ -424,20 +424,22 @@ function U.TrackerLines()
             tip = "Reals today", tipBody = "Dungeons that paid you Reals since the daily reset." })
     end
 
-    add(string.format("  |cff8a909eResets in %s · spend at %s, %s|r", U.FormatDuration(resetIn), P.npc, P.town),
+    add(string.format("  |cff8a909eDaily reset in %s · spend at %s, %s|r", U.FormatDuration(resetIn), P.npc, P.town),
         { rail = "info", click = function() U.Waypoint() end, tip = P.title,
           tipBody = string.format("%s, %s (%.1f, %.1f). Click for a map arrow.", P.town, P.zone, P.x, P.y) })
 
     local wk = U.WeeklyState()
+    local weekLeft = U.FormatDuration(nextWeeklyReset() - now())
     if wk.status == "available" then
         add("  " .. themeIcon("ICON_DOT") .. " Weekly: |cffffffffIn Demand|r from Pix Xizzix", { rail = "active",
             sub = string.format("%s (%.1f, %.1f) · level 60 · 3 dungeon items for an Undermine Satchel", P.town, P.x, P.y),
             click = function() U.Waypoint() end, tip = "Weekly: In Demand",
             tipBody = "Pix Xizzix gives one In Demand quest a week (it changes which dungeons each week). "
-                .. "Unfinished quest items are lost at the weekly reset.\nClick for a map arrow to Pix." })
+                .. "Unfinished quest items are lost at the weekly reset, in " .. weekLeft .. ".\nClick for a map arrow to Pix." })
     elseif wk.status == "active" then
         add(string.format("  %s Weekly: |cffffffff%s|r %s", themeIcon("ICON_DOT"), wk.title,
-            wk.ready and "|cff33f29e(ready to turn in)|r" or "|cff8a909e(in your quest log)|r"),
+            (wk.ready and "|cff33f29e(ready to turn in)|r" or "|cff8a909e(in your quest log)|r")
+                .. " |cff8a909e· weekly reset in " .. weekLeft .. "|r"),
             { rail = wk.ready and "ready" or "active", questID = wk.questID,
               click = function() U.Waypoint() end, tip = wk.title,
               tipBody = "Turn it in to Pix Xizzix in Booty Bay before the weekly reset. Click for a map arrow." })

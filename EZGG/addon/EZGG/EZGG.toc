@@ -20,6 +20,7 @@ Blocked.lua
 News.lua
 Waypoint.lua
 RecipeFixes.lua
+SourceFixes.lua
 Items.lua
 Restock.lua
 Merchant.lua

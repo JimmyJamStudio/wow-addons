@@ -571,4 +571,19 @@ inCombat = true
 fails(not F.PutOnGear(true) and equipped[1] == 1001, "no gear swap in combat")
 inCombat = false
 
+-- Clients without the deprecated EquipItemByName global: the pole swaps through C_Item
+resetGear()
+local globalEquip = EquipItemByName
+EquipItemByName = nil
+C_Item.EquipItemByName = globalEquip
+fails(F.PutOnGear(true) and equipped[16] == 19022, "pole goes on through C_Item.EquipItemByName")
+fails(F.TakeOffGear(true) and equipped[16] == 19019 and equipped[17] == 17182, "weapons come back through C_Item too")
+-- No way to equip at all: say so and remember nothing
+resetGear()
+C_Item.EquipItemByName = nil
+fails(not F.TogglePole(true) and equipped[16] == 19019, "no equip function: the swap reports failure")
+fails(FP.db.fishing.savedMH == nil, "and no weapon is remembered")
+fails(printed[#printed]:find("Couldn't equip", 1, true), "and the player is told")
+EquipItemByName = globalEquip
+
 print("PASS: Fishing.lua (1-button cast & reel, override keys + migration, CVar restore, auto-lure, double right-click, drag guard, pole swap)")

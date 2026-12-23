@@ -11,6 +11,33 @@ Sometimes, when the bank opens, a value in Blizzard's bank code picks up EZGG's 
 
 It has only been seen on the laptop so far.
 
+### The action bar jump may be a separate problem
+
+It happened again late on 22 December 2026 (before 23:55), and that time there was no new `TAINTED` entry in the log and nothing in BugGrabber. A `/reload` did not keep the bars in place; opening Edit Mode put them back, so the saved layout is fine and something moved the bars at runtime. What the player was doing just before is not known.
+
+It happened a third time shortly after midnight on 23 December, while walking back from the general goods vendor. The player had not reloaded since the recorder below was added, so nothing was logged.
+
+A fourth time, before 00:32 on 23 December, right after picking up a weekly quest from an NPC. That session had been loaded at 23:54, again before the recorder existed. The recorder has been running since the 00:32 reload.
+
+Pattern so far: the bank, a general goods vendor and a quest giver, so each jump the player could describe followed talking to an NPC. TabsMover has saved positions for the gossip, quest, merchant and bank windows, so playing with it turned off for a while is a cheap test. That is not evidence against it.
+
+**Fifth time, recorded (00:39 on 23 December, getting off a boat):**
+
+```
+MultiBarBottomLeft  BOTTOMLEFT>MainStatusTrackingBarContainer.TOPLEFT 0,4   top=1080 combat=false taint[bar:none edit:none]
+MultiBarBottomRight BOTTOMRIGHT>MainStatusTrackingBarContainer.TOPRIGHT 0,4 top=1080 combat=false taint[bar:none edit:none]
+```
+
+- The bars kept their anchors. What moved is the XP / rep bar they are snapped to. No tainted values were found on the bars or on Edit Mode's manager.
+- No NPC was involved this time.
+- The laptop's saved "Overall" layout snaps Action Bars 2 and 3 to the XP bar. The "Hunter 60" layout does not, which may be why the desktop never shows this.
+- Still unknown: why the XP bar moves. `Bars.lua` makes it see-through at the level cap with no faction watched (alpha only, plus an `OnShow` hook). Players report similar jumps on the Blizzard forums, some with no add-ons, and also fix them by opening Edit Mode.
+- The recorder now logs the XP bar too: anchor, taint, shown, alpha, height.
+- To test EZGG's part: `/ezgg xpbar` until it says "game default", then play as normal.
+- Workaround: in Edit Mode, move Action Bars 2 and 3 so they are not snapped to the XP bar, and save.
+
+`Blocked.lua` now watches the bottom action bars. When one jumps to the top of the screen outside Edit Mode it logs a `BARJUMP` entry: the anchor, whether you were in combat, tainted values on the bar and on Edit Mode's manager, and the events just before. Read it with `/ezgg blocked`.
+
 ## What is already fixed
 
 | Commit | Fix |

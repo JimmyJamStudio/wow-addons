@@ -4,6 +4,13 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+- The **Fishing button** no longer depends on an older game function to swap your pole and weapons, which could leave it doing nothing. If the pole can't go on, EZGG now tells you.
+- With **Hide Blizzard & Questie trackers** on, Questie's tracker no longer pops up after a login or `/reload`. With it off, EZGG no longer reopens a Questie tracker that you closed in Questie.
+- The **keep and lock icons in your bags** no longer show up on empty or wrong slots after you open a bag.
+- If your action bars suddenly jump to the top of the screen, EZGG tells you how to put them back and records what happened for a bug report (`/ezgg blocked`).
+- The Undermine Reals section now says which countdown is the **daily reset** and which is the **weekly** one.
+- **Recipe sources** no longer name NPCs from later expansions. Eleven Dire Maul patterns that said "Thrallmar Peon" now say Knot Thimblejack's Cache, Major Recombobulator says the Gordok Tribute chest, and 38 other vendors, trainers and mobs that aren't in WoW: Forever are gone. Pristine Scorpid Leggings now shows its source: Spectral Researcher in Scholomance.
+
 ## [0.3.47] - 2026-12-22
 
 ### See what any recipe or enchant costs

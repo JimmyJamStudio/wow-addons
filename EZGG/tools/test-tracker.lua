@@ -654,6 +654,34 @@ FP.db.tracker.hideBlizzTracker = false
 G.ApplyExternalTrackerHide()
 fails(ObjectiveTrackerFrame:IsShown() and ObjectiveTrackerFrame:GetAlpha() == 1, "Unchecking hideBlizzTracker makes it visible again")
 
+-- 7b. Questie builds its tracker late: EZGG finds it without needing a tracker refresh
+FP.db.tracker.hideBlizzTracker = true
+QuestieLoader = {}
+local realSchedule, waits = FP.Schedule, 0
+function FP:Schedule(key, delay, fn)
+    if key ~= "questietracker" then return realSchedule(self, key, delay, fn) end
+    waits = waits + 1
+    if waits == 3 then
+        Questie_BaseFrame = makeFrame("Frame", "Questie_BaseFrame")
+        Questie_BaseFrame:Show()
+    end
+    fn()
+end
+local realUpdate = G.Update
+G.Update = function() end
+FP:Fire("PLAYER_ENTERING_WORLD")
+G.Update = realUpdate
+FP.Schedule = realSchedule
+fails(waits == 3 and not Questie_BaseFrame:IsShown(), "Questie's late tracker is hidden as soon as it exists")
+Questie_BaseFrame:Show()
+fails(not Questie_BaseFrame:IsShown(), "and stays hidden when Questie shows it again")
+FP.db.tracker.hideBlizzTracker = false
+G.ApplyExternalTrackerHide()
+fails(Questie_BaseFrame:IsShown() and Questie_BaseFrame:GetAlpha() == 1, "turning the option off brings it back")
+Questie_BaseFrame:Hide() -- closed by Questie itself
+G.ApplyExternalTrackerHide()
+fails(not Questie_BaseFrame:IsShown(), "a tracker Questie closed itself is not forced open")
+
 -- 8. Failed quest renders red [FAILED] badge and failed rail
 questLogEntries[#questLogEntries + 1] = { isHeader = false, questID = 5099, title = "Escort Gone Wrong", level = 51, isFailed = true }
 currentZone, currentAreaID = "Searing Gorge", 51

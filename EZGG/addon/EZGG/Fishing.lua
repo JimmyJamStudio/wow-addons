@@ -120,6 +120,14 @@ local function findItemInBags(targetID)
     return nil, nil
 end
 
+-- The plain EquipItemByName global is a deprecated alias that a client can leave out, so
+-- ask C_Item first. True when the request was sent (the server equips it a moment later).
+local function equipByName(ref, invSlot)
+    local fn = (C_Item and C_Item.EquipItemByName) or EquipItemByName
+    if not fn then return false end
+    return (pcall(fn, ref, invSlot))
+end
+
 function F.FindBestPoleInBags()
     for _, pole in ipairs(FISHING_POLES) do
         local bag, slot = findItemInBags(pole.id)
@@ -575,12 +583,15 @@ function F.HandleWorldMouseUp(button)
     return true
 end
 
+local poleAttempt = 0 -- bumped on every swap, so an old check never reports on a newer one
+
 function F.TogglePole(quiet)
     if InCombatLockdown and InCombatLockdown() then
         if not quiet then FP:Print("Can't swap Fishing Pole during combat.") end
         return false
     end
     local cfg = fishDB()
+    poleAttempt = poleAttempt + 1
     if F.IsFishingPoleEquipped() then
         -- Only forget a saved weapon once it's actually re-equipped: one that's banked/mailed
         -- stays remembered for the next swap-back.
@@ -588,7 +599,7 @@ function F.TogglePole(quiet)
         local function swapBack(field, slot)
             local id = cfg[field]
             if not id then return end
-            if EquipItemByName and findItemInBags(id) and pcall(EquipItemByName, id, slot) then
+            if findItemInBags(id) and equipByName(id, slot) then
                 restored = restored + 1
                 cfg[field] = nil
             else
@@ -621,9 +632,18 @@ function F.TogglePole(quiet)
         -- Snapshot what's worn right now (including "nothing") so a stale weapon from an
         -- older session is never swapped back in.
         local curMH, curOH = invID(16), invID(17)
+        if not equipByName(poleID, 16) then
+            FP:Print("|cffff5a5aCouldn't equip your " .. (poleName or "Fishing Pole") .. ".|r Put it on from your bags; the fishing key works as usual once it's on.")
+            return false
+        end
         cfg.savedMH = (curMH and not F.IsFishingPoleID(curMH)) and curMH or nil
         cfg.savedOH = curOH
-        if EquipItemByName then pcall(EquipItemByName, poleID, 16) end
+        -- The game can still refuse (full bags with an off hand on, a locked item): say so.
+        local attempt = poleAttempt
+        FP:Schedule("fishpolecheck", 2, function()
+            if attempt ~= poleAttempt or F.IsFishingPoleEquipped() or not findItemInBags(poleID) then return end
+            FP:Print("|cffff5a5aYour " .. (poleName or "Fishing Pole") .. " didn't go on.|r A pole needs both hands, so your off hand needs a free bag slot. If you have space, put the pole on from your bags.")
+        end)
         F.EnsureBobberSoftInteract()
         FP:Schedule("fishsync", 0.25, syncState)
         local k1 = F.GetBoundKeys()
@@ -895,8 +915,7 @@ end
 local function equipFromBag(bag, slot, invSlot, entry)
     local T = FP.Travel
     if T and T._EquipFromBag and bag then return T._EquipFromBag(bag, slot, invSlot, entry) and true or false end
-    if EquipItemByName then return pcall(EquipItemByName, entry.link or entry.id, invSlot) end
-    return false
+    return equipByName(entry.link or entry.id, invSlot)
 end
 
 local function findEntryInBags(entry)
@@ -957,11 +976,13 @@ function F.PutOnGear(quiet)
     local g = gearDB()
     local names = {}
     local poleOn = F.IsFishingPoleEquipped()
-    if not poleOn and F.FindBestPoleInBags() then
+    local poleID = not poleOn and F.FindBestPoleInBags()
+    local poleFailed = false -- TogglePole already said why
+    if poleID then
         poleOn = F.TogglePole(true)
-        local id = wornID(16)
-        if poleOn and id then names[#names + 1] = itemName(id) end
+        if not poleOn then poleID, poleFailed = nil, true end
     end
+    if poleOn and poleID then names[#names + 1] = itemName(poleID) end -- slot 16 still shows the old weapon here
     for invSlot, c in pairs(F.PlanGear()) do
         local had = g.saved[invSlot]
         if had == nil then
@@ -978,7 +999,7 @@ function F.PutOnGear(quiet)
     end
     refreshAfterSwap()
     if #names == 0 then
-        if not quiet then
+        if not quiet and not poleFailed then
             FP:Print(F.GearOn() and "|cff33f29eAlready in your fishing gear.|r" or "No Fishing Pole or fishing gear in your bags.")
         end
         return F.GearOn()

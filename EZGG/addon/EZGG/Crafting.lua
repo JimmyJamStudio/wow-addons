@@ -238,6 +238,7 @@ local fixesApplied = false
 function C.ApplyAllFixes()
     if fixesApplied or not C.Lib() then return end
     fixesApplied = true
+    if FP.ApplySourceFixes then FP.ApplySourceFixes(C.Lib()) end
     for profID, fixes in pairs(FP.RECIPE_FIXES or {}) do C.ApplyFixes(profID, fixes) end
     for profID, fixes in pairs(FP.db.recipeFixes or {}) do C.ApplyFixes(profID, fixes) end
 end
