@@ -230,17 +230,11 @@ local function travelDB()
     FP.db.travel.slots = FP.db.travel.slots or {}
     FP.db.travel.savedNormal = FP.db.travel.savedNormal or {}
     FP.db.travel.normalSlots = FP.db.travel.normalSlots or {}
-    -- cleared: slots the player emptied, which mounting never fills by itself. Setups from
-    -- before EZGG did that: the empty slots next to picked ones were a choice too.
-    if not FP.db.travel.cleared then
-        local cleared = {}
-        if next(FP.db.travel.slots) ~= nil then
-            for _, def in ipairs(TRAVEL_SLOTS) do
-                if not FP.db.travel.slots[def.slot] then cleared[def.slot] = true end
-            end
-        end
-        FP.db.travel.cleared = cleared
-    end
+    -- emptied: slots the player cleared with "x", which EZGG never fills by itself. Setups from
+    -- before this start without any, so their empty slots get filled too. (0.3.48 wrongly
+    -- counted every empty slot of an older setup as cleared, in "cleared".)
+    FP.db.travel.cleared = nil
+    FP.db.travel.emptied = FP.db.travel.emptied or {}
     return FP.db.travel
 end
 
@@ -483,7 +477,7 @@ end
 
 function Travel.AutoDetect(announce, fillOnly)
     local db = travelDB()
-    local function open(slot) return not fillOnly or not (db.slots[slot] or db.cleared[slot]) end
+    local function open(slot) return not fillOnly or not (db.slots[slot] or db.emptied[slot]) end
     local function fits(c) return c.mountBonus and (not fillOnly or safeToWear(c)) end
     local found, alreadyWorn = {}, {}
     local usedTrinketLinks = {}
@@ -491,7 +485,7 @@ function Travel.AutoDetect(announce, fillOnly)
     local function assign(targetSlot, c)
         local entry = { id = c.id, link = c.link, name = c.name, icon = c.icon }
         db.slots[targetSlot] = entry
-        db.cleared[targetSlot] = nil
+        db.emptied[targetSlot] = nil
         rememberNormalIfWorn(db, targetSlot, entry)
         local st = travelSlotState(targetSlot, entry)
         found[#found + 1] = string.format("%s: %s", SLOT_NAME[targetSlot], c.name)
@@ -1584,7 +1578,7 @@ local function showTravelSlotPicker(anchor, invSlot)
                 local db = travelDB()
                 local entry = { id = c.id, link = c.link, name = c.name, icon = c.icon }
                 db.slots[invSlot] = entry
-                db.cleared[invSlot] = nil
+                db.emptied[invSlot] = nil
                 rememberNormalIfWorn(db, invSlot, entry)
                 if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
                 Macros.Update()
@@ -1807,7 +1801,7 @@ local function build()
         clr:SetPoint("LEFT", b, "RIGHT", 4, 0)
         clr:SetScript("OnClick", function()
             travelDB().slots[sNum] = nil
-            travelDB().cleared[sNum] = true
+            travelDB().emptied[sNum] = true
             if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
             Macros.Update()
         end)

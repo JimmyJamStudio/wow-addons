@@ -115,7 +115,7 @@ do
 
     -- A slot you cleared stays empty; a piece you get later is picked up
     local db = FP.db.travel
-    db.slots[8], db.cleared[8] = nil, true
+    db.slots[8], db.emptied[8] = nil, true
     db.slots[10] = nil
     w = ride()
     fails(w[2] == LINK[20004] and not db.slots[8], "a cleared slot isn't refilled")
@@ -128,10 +128,13 @@ do
     fails(w[1] == LINK[20002] and w[2] == LINK[20004] and w[3] == LINK[11122], "skips gear you can't wear or that would bind")
     need, bind = {}, {}
 
-    -- An older setup keeps its empty slots; auto-swap off does nothing
-    FP.db.travel = { autoSwap = true, slots = { [14] = { id = 11122, link = LINK[11122], name = "Carrot on a Stick" } } }
+    -- An older setup keeps its picks and gets its empty slots filled, also when 0.3.48 had
+    -- marked them as cleared; auto-swap off does nothing
+    FP.db.travel = { autoSwap = true, slots = { [14] = { id = 11122, link = LINK[11122], name = "Carrot on a Stick" } },
+        cleared = { [8] = true, [10] = true, [13] = true } }
     w = ride()
-    fails(w[1] == LINK[20002] and w[3] == LINK[11122], "an existing setup isn't changed")
+    fails(w[1] == LINK[20001] and w[2] == LINK[20003] and w[3] == LINK[11122], "an existing setup gets its empty slots filled")
+    fails(FP.db.travel.slots[14].id == 11122 and not FP.db.travel.slots[13], "and keeps its own picks")
     FP.db.travel = { autoSwap = false, slots = {} }
     w = ride()
     fails(w[3] == LINK[20005] and next(FP.db.travel.slots) == nil, "auto-swap off: nothing is found or worn")

@@ -4,6 +4,10 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.49] - 2026-12-23
+
+- **Mount-speed gear now sets itself up for existing players too.** If you already had one Travel Gear slot set before 0.3.48, EZGG left your other slots empty and you still had to press Auto-detect. It now fills them and keeps your own picks. To keep a slot empty, press its **x** in `/ezgg gear`.
+
 ## [0.3.48] - 2026-12-23
 
 - The **Fishing button** no longer depends on an older game function to swap your pole and weapons, which could leave it doing nothing. If the pole can't go on, EZGG now tells you.
