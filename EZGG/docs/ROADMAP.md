@@ -15,6 +15,8 @@ Review baseline — 14 December 2026, after v0.3.28. Checkboxes track implementa
 | [x] Validate group channel and roster, retain realm in peer keys | test-tracker | Check party, raid, instance, duplicate names and leaving a group. |
 | [x] Share a profession cooldown snapshot | test-crafting | Verify one ready notification and a matching craft button after cooldown expiry. |
 
+Open: EZGG taint reaches the bank window when it opens (bag right-clicks fail; once the action bars also jumped). Evidence, what's ruled out and next steps: [BANK-TAINT.md](BANK-TAINT.md).
+
 Follow-up ideas include reconciling vendor receipts with bag changes and profiling busy maps and cooldown events on a live client. Offline counts alone cannot establish a frame-rate gain.
 
 ## 2. HUD polish
