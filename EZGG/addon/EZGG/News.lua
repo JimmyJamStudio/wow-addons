@@ -9,6 +9,17 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.48",
+        items = {
+            { "Mount-speed gear swaps by itself",
+              "Keep your Carrot on a Stick, spurs or riding gloves in your bags. EZGG puts them on when you mount and swaps back after. Change it with /ezgg gear." },
+            { "See where new recipes come from",
+              "Hundreds of Forever recipes now show their vendor, quest or monster. Keep Questie on to see them all." },
+            { "Farm a recipe or buy it",
+              "In Crafting profits, recipes on the AH also show what drops or sells them. Hover for zones, Ctrl-click for an arrow." },
+        },
+    },
+    {
         version = "0.3.47",
         items = {
             { "See what any recipe or enchant costs",

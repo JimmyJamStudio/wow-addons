@@ -10,6 +10,10 @@ function LibStub() return lib end
 local core = dir .. "/libs/LibProfessionDB/Data/Forever/_core/"
 assert(loadfile(core .. "Sources.lua"))()
 assert(loadfile(core .. "SourceNames.lua"))()
+lib.vendorCosts = { [1213622] = { [256732] = { { c = 3402, n = 240 } } } }
+lib.sourceFactions = {}
+lib.sources[1213622] = { v = { 256732 } }  -- Alynsia, Alliance
+lib.sources[1317963] = { v = { 256730 } }
 
 local FP = {}
 assert(loadfile(dir .. "/SourceFixes.lua"))("EZGG", FP)
@@ -39,4 +43,43 @@ local after = 0
 for _ in pairs(lib.sources) do after = after + 1 end
 fails(after == before + 1, "no recipe entry disappears, one is added")
 fails(lib.sources[1254967].d[1] == 10499 and lib.sourceNames[10499]:find("Spectral Researcher", 1, true), "Pristine Scorpid Leggings drops from Spectral Researcher")
+
+local favor = lib.sources[1213622].v
+fails(#favor == 2 and favor[2] == 248199 and lib.sourceNames[248199] == "Beneris", "the Horde twin is added once")
+fails(lib.vendorCosts[1213622][248199][1].n == 240 and lib.sourceFactions[248199] == "Horde", "with its price and faction")
+fails(#lib.sources[1317963].v == 1, "recipes not on record at the Horde vendor stay Alliance only")
+
+-- Recipes the library has no source for: QuestieDB first, then the built-in list.
+local items = { [1] = 250000, [2] = 250001, [3] = 238300, [4] = 250003, [5] = 250004, [6] = 250005, [1263034] = 273092 }
+local own = { [7] = { trainer = { { id = 5, name = "Bob" }, total = 1 } } }
+local L2 = { GetRecipeSources = function(_, id) return own[id] end, GetRecipeItem = function(_, id) return items[id] end }
+fails(FP.RecipeSources(L2, 7).trainer[1].name == "Bob", "the library's own source wins")
+fails(FP.RecipeSources(L2, 1263034).drop[1].name == "Sneed", "without QuestieDB: the built-in list")
+fails(FP.RecipeSources(L2, 1263034).drop[1].zone == "The Deadmines", "with its dungeon")
+fails(#FP.RecipeSources(L2, 1257378).drop == 4 and FP.RecipeSources(L2, 1257378).drop.total == 4, "several bosses")
+fails(FP.RecipeSources(L2, 1301445).vendor[1].name:find("Nightclaw", 1, true), "Nightclaw Druids patterns")
+fails(FP.RecipeSources(L2, 1301534).vendor[1].faction == "Alliance", "Kirin Tor is Alliance only")
+fails(FP.RecipeSources(L2, 99) == nil, "unknown stays unknown")
+
+_G.C_Map = { GetAreaInfo = function(id) return id == 209 and "Shadowfang Keep" or nil end }
+local by = function(t) return function(id) return t[id] end end
+_G.LibQuestieDB = {
+    Item = { vendors = by({ [250000] = { 10, 11 }, [238300] = { 10 } }), npcDrops = by({ [250001] = { 20, 21, 16224 }, [250004] = { 21 }, [250005] = { 20 } }),
+             questRewards = by({ [250003] = { 77 } }), objectDrops = function() error("a broken read is ignored") end },
+    Npc = { name = by({ [10] = "Vendor A", [11] = "Vendor H", [20] = "Wolf" }), zoneID = by({ [20] = 209, [21] = 209 }),
+            friendlyToFaction = by({ [10] = "A", [11] = "H", [20] = "AH" }) },
+    Quest = { name = by({ [77] = "A Task" }), startedBy = by({ [77] = { { 10 } } }) },
+}
+local v = FP.RecipeSources(L2, 1).vendor
+fails(#v == 2 and v[1].faction == "Alliance" and v[2].faction == "Horde", "vendors know their faction")
+local d = FP.RecipeSources(L2, 2).drop
+fails(#d == 1 and d.total == 2 and d[1].zone == "Shadowfang Keep" and not d.oneMob, "drops: named ones shown, later expansions left out")
+fails(FP.RecipeSources(L2, 3) == nil, "Season of Discovery recipe items are left out")
+local q = FP.RecipeSources(L2, 4).quest[1]
+fails(q.name == "A Task" and FP.SourceNpc("quest", q) == 10, "a quest points to its quest giver, not to NPC 77")
+fails(FP.RecipeSources(L2, 5).drop[1].name == "Unnamed monsters" and FP.RecipeSources(L2, 5).drop[1].zone == "Shadowfang Keep", "nameless monsters keep their zone")
+fails(FP.RecipeSources(L2, 6).drop.oneMob, "a single sighting is marked")
+fails(FP.SourceNpc("container", { id = 5 }) == nil and FP.SourceNpc("drop", { id = 5 }) == 5 and FP.SourceNpc("vendor", { name = "x" }) == nil, "who to walk to")
+own[8] = { vendor = { { id = 11 }, total = 1 } }
+fails(FP.RecipeSources(L2, 8).vendor[1].name == "Vendor H", "a nameless source gets QuestieDB's name")
 print("OK sources")

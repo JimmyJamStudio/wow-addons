@@ -4,12 +4,20 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.48] - 2026-12-23
+
 - The **Fishing button** no longer depends on an older game function to swap your pole and weapons, which could leave it doing nothing. If the pole can't go on, EZGG now tells you.
 - With **Hide Blizzard & Questie trackers** on, Questie's tracker no longer pops up after a login or `/reload`. With it off, EZGG no longer reopens a Questie tracker that you closed in Questie.
 - The **keep and lock icons in your bags** no longer show up on empty or wrong slots after you open a bag.
 - If your action bars suddenly jump to the top of the screen, EZGG tells you how to put them back and records what happened for a bug report (`/ezgg blocked`).
+- **Mount-speed gear now swaps without any setup.** You used to have to press Auto-detect first. Now EZGG finds your Carrot on a Stick, Mithril Spurs boots, Riding Skill gloves and similar when you log in or mount up. It puts them on when you mount and swaps back when you dismount. It leaves slots you picked or cleared alone, and skips unbound bind-on-equip items.
 - The Undermine Reals section now says which countdown is the **daily reset** and which is the **weekly** one.
 - **Recipe sources** no longer name NPCs from later expansions. Eleven Dire Maul patterns that said "Thrallmar Peon" now say Knot Thimblejack's Cache, Major Recombobulator says the Gordok Tribute chest, and 38 other vendors, trainers and mobs that aren't in WoW: Forever are gone. Pristine Scorpid Leggings now shows its source: Spectral Researcher in Scholomance.
+- **Hundreds of new WoW: Forever recipes** that said "Source unknown" now show where to get them. With Questie installed, EZGG looks up the vendor, quest, monster or chest in its data. Without it, EZGG still knows over 100 recipes, such as dungeon boss drops and faction rewards. Dungeon drops name the dungeon.
+- **Horde characters** now see their own Merchant's Favor recipe vendors in The Barrens for over 300 recipes. EZGG only listed the Alliance's vendors.
+- **Crafting profits** now show where else you can get a recipe that's on the Auction House, such as `AH 3g or drop: Sneed +18`. Hover for the monsters, vendors and quests with their zones, and Ctrl-click for an arrow when the spot is known.
+- If only one monster is on record for a recipe, the tooltip says that others may drop it too.
+- Recipes from quests now point to the quest giver. The location shown could be a different NPC's.
 
 ## [0.3.47] - 2026-12-22
 

@@ -56,9 +56,9 @@ local function bestSource(e)
             end
             pick = pick or list[1]
             local zname, areaID, x, y
-            if pick.id and (kind == "trainer" or kind == "vendor" or kind == "quest" or kind == "drop") then
-                zname, areaID, x, y = C.NpcLocation(pick.id)
-            end
+            local npc = FP.SourceNpc(kind, pick)
+            if npc then zname, areaID, x, y = C.NpcLocation(npc) end
+            zname = zname or pick.zone
             return kind, pick, zname, areaID, x, y, (list.total or #list)
         end
     end
@@ -108,7 +108,7 @@ local function entryFor(prof, id, r)
                 spec = r.requiredSpec, skill = prof.skill }
     if lib then
         e.autoTaught = lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id)
-        e.sources = lib.GetRecipeSources and lib:GetRecipeSources(id)
+        e.sources = FP.RecipeSources(lib, id)
         e.borrowed = lib.IsBorrowed and lib:IsBorrowed(id, "sources")
     end
     return e
@@ -181,16 +181,20 @@ local function recipeTooltip(row)
                     local s = list[i]
                     local label = s.name or ""
                     if s.faction and s.faction ~= mine then label = label .. " (" .. s.faction .. ")" end
-                    if s.id and (kind == "trainer" or kind == "vendor" or kind == "quest" or kind == "drop") then
-                        local zn, _, x, y = C.NpcLocation(s.id)
-                        if zn then label = label .. string.format(" [%s %.0f, %.0f]", zn, x, y) end
-                    end
+                    local npc = FP.SourceNpc(kind, s)
+                    local zn, x, y, _
+                    if npc then zn, _, x, y = C.NpcLocation(npc) end
+                    if zn then label = label .. string.format(" [%s %.0f, %.0f]", zn, x, y)
+                    elseif s.zone then label = label .. " [" .. s.zone .. "]" end
                     if label ~= "" then names[#names + 1] = label end
                 end
                 local more = (list.total or #list) - #names
                 local text = table.concat(names, ", ")
                 if more > 0 then text = text .. (text ~= "" and ", " or "") .. "and " .. more .. " more" end
                 GameTooltip:AddLine("  " .. (SOURCE_LABEL[kind] or kind) .. ": " .. text, 1, 1, 1, true)
+                if list.oneMob then
+                    GameTooltip:AddLine("  Only one monster is on record for this, so others may drop it too.", 0.82, 0.86, 0.92, true)
+                end
             end
         end
         if e.borrowed then
@@ -507,7 +511,7 @@ local function buildAllRecipes(prof, text)
                 -- still listed so a search finds it, shown as "[?]" with no craft goal button.
                 e = { id = id, prof = prof.id, name = r.name, req = 0, color = "unknown", chance = 0,
                       skillUps = 1, learned = C.IsLearned(prof.id, id), nameOnly = true }
-                if lib.GetRecipeSources then e.sources = lib:GetRecipeSources(id) end
+                e.sources = FP.RecipeSources(lib, id)
             end
             if e then
                 totalN = totalN + 1
@@ -760,12 +764,14 @@ local function buildProfit(prof, text)
                 if IsShiftKeyDown() then
                     local link = select(2, GetItemInfo(L.itemID or e.itemID))
                     if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
-                elseif IsControlKeyDown() and L.npcID then
-                    local zn, areaID, x, y = C.NpcLocation(L.npcID)
-                    if areaID and x and y then
-                        C.WaypointTo(e.name, L.who, areaID, x, y, zn)
+                elseif IsControlKeyDown() then
+                    local who, zn, areaID, x, y = P.LearnSpot(L)
+                    if areaID then
+                        C.WaypointTo(e.name, who, areaID, x, y, zn)
+                    elseif who and zn then
+                        FP:Print(who .. " is in " .. zn .. ". There's no exact spot on record.")
                     else
-                        FP:Print("EZGG doesn't know where " .. (L.who or "that source") .. " is yet.")
+                        FP:Print("EZGG doesn't know where " .. (who or "this recipe's source") .. " is yet.")
                     end
                 elseif FP.MarketUI and FP.MarketUI.Show then
                     -- The recipe item's prices when it's bought, else the crafted item's.

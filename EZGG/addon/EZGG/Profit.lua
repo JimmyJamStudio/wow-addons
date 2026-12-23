@@ -294,7 +294,8 @@ end
 
 -- Where and for how much you can learn a recipe. Returns nil when your faction can't get it.
 -- { copper = cheapest known gold price or nil, how = "ah"|"vendor"|"trainer"|"quest"|"drop"|"container",
---   who = npc name, npcID, itemID = the recipe item (pattern, plans...), more = other sources }
+--   who = npc name, npcID, itemID = the recipe item (pattern, plans...), more = other sources,
+--   from = { { kind, total, oneMob, sources your faction can use... } }, also when the AH has it }
 function P.LearnCost(lib, spellID, mine)
     local L = { more = 0 }
     local itemID = lib.GetRecipeItem and lib:GetRecipeItem(spellID) or nil
@@ -304,24 +305,31 @@ function P.LearnCost(lib, spellID, mine)
         local unit, src, stale = P.UnitCost(itemID)
         if unit and not stale then L.copper, L.how = unit, (src == "vendor") and "vendor" or "ah" end
     end
-    local sources = lib.GetRecipeSources and lib:GetRecipeSources(spellID)
+    local sources = FP.RecipeSources(lib, spellID)
     local usable = false
+    L.from = {}
     for _, kind in ipairs({ "trainer", "vendor", "quest", "drop", "container" }) do
-        for _, s in ipairs(sources and sources[kind] or {}) do
-            if not s.faction or s.faction == mine then
+        local list = sources and sources[kind] or {}
+        local mineOnly = { kind = kind, total = list.total or #list, oneMob = list.oneMob }
+        for _, s in ipairs(list) do
+            if s.faction and s.faction ~= mine then
+                mineOnly.total = mineOnly.total - 1
+            else
                 usable = true
+                mineOnly[#mineOnly + 1] = s
+                if #mineOnly == 1 then L.from[#L.from + 1] = mineOnly end
                 local gold
                 for _, part in ipairs(s.cost or {}) do
                     if part.copper then gold = (gold or 0) + part.copper
                     else gold = nil break end   -- costs items or currency: not a plain gold price
                 end
                 if kind == "vendor" and gold and (not L.copper or gold < L.copper) then
-                    L.copper, L.how, L.who, L.npcID = gold, "vendor", s.name, s.id
+                    L.copper, L.how, L.who, L.npcID = gold, "vendor", s.name, FP.SourceNpc(kind, s)
                 elseif not L.how then
-                    L.how, L.who, L.npcID = kind, s.name, s.id
+                    L.how, L.who, L.npcID = kind, s.name, FP.SourceNpc(kind, s)
                     L.more = math.max(0, (sources[kind].total or #sources[kind]) - 1)
                 elseif L.how == kind and not L.who then
-                    L.who, L.npcID = s.name, s.id
+                    L.who, L.npcID = s.name, FP.SourceNpc(kind, s)
                 end
             end
         end
@@ -377,14 +385,75 @@ end
 
 local LEARN_WORD = { ah = "AH", vendor = "Vendor", trainer = "Trainer", quest = "Quest", drop = "Drop", container = "Container" }
 
--- "Learn: AH 1g 20s · pays back in 3" for a row.
+-- One short source for a row: "drop: Sneed +18".
+local function shortSource(L)
+    local list = L.from and L.from[1]
+    if not list then return nil end
+    for _, s in ipairs(list) do
+        if s.name then
+            return LEARN_WORD[list.kind]:lower() .. ": " .. s.name
+                .. (list.total > 1 and (" +" .. (list.total - 1)) or "")
+        end
+    end
+    return LEARN_WORD[list.kind]:lower()
+end
+
+local FROM_WORD = { trainer = "Trainers", vendor = "Vendors", quest = "Quests", drop = "Drops from", container = "Found in" }
+local MAX_NAMES = 4
+
+-- Tooltip lines with every way to get the recipe besides the AH, and where.
+local function sourceLines(L, T)
+    local C = FP.Crafting
+    for _, list in ipairs(L.from or {}) do
+        local names = {}
+        for _, s in ipairs(list) do
+            if s.name and #names < MAX_NAMES then
+                local npc = FP.SourceNpc(list.kind, s)
+                local zone = npc and C and C.NpcLocation and C.NpcLocation(npc) or s.zone
+                names[#names + 1] = s.name .. (zone and (" |cff6bb0ff(" .. zone .. ")|r") or "")
+            end
+        end
+        if #names > 0 then
+            local more = list.total - #names
+            T[#T + 1] = "|cffffd200" .. FROM_WORD[list.kind] .. ":|r " .. table.concat(names, ", ")
+                .. (more > 0 and (" and " .. more .. " more") or "")
+            if list.oneMob then T[#T + 1] = "|cffc4c9d2Only one monster is on record, so others may drop it too.|r" end
+        end
+    end
+end
+
+-- Where to walk for a recipe: who, zone, areaID, x, y. Dungeon monsters only have a zone.
+function P.LearnSpot(L)
+    local C = FP.Crafting
+    local who, where
+    if L.npcID then
+        local zn, areaID, x, y = C.NpcLocation(L.npcID)
+        if areaID and x and y then return L.who, zn, areaID, x, y end
+        who = L.who
+    end
+    for _, list in ipairs(L.from or {}) do
+        for _, s in ipairs(list) do
+            local npc = FP.SourceNpc(list.kind, s)
+            if npc then
+                local zn, areaID, x, y = C.NpcLocation(npc)
+                if areaID and x and y then return s.name, zn, areaID, x, y end
+            end
+            if s.name and s.zone and not where then who, where = s.name, s.zone end
+            who = who or s.name
+        end
+    end
+    return who, where
+end
+
+-- "Learn: AH 1g 20s or drop: Sneed +18 · pays back in 3" for a row.
 function P.LearnText(e)
     local L = e.learn
     if not L then return "" end
     local parts = {}
     local where = LEARN_WORD[L.how] or "?"
     if L.copper then
-        parts[1] = "|cff8fd8ffLearn: " .. where .. " " .. P.Gold(L.copper) .. "|r"
+        local other = L.how == "ah" and shortSource(L)
+        parts[1] = "|cff8fd8ffLearn: " .. where .. " " .. P.Gold(L.copper) .. (other and (" or " .. other) or "") .. "|r"
     else
         parts[1] = "|cff8fd8ffLearn: " .. where .. (L.who and (" " .. L.who) or "") .. "|r"
     end
@@ -409,10 +478,11 @@ function P.LearnTip(e)
     elseif L.how == "trainer" then where = "Learn it from a trainer" .. (L.who and (" (" .. L.who .. ")") or "")
     elseif L.how == "quest" then where = "A quest reward" .. (L.who and (" (from " .. L.who .. ")") or "")
     elseif L.how == "drop" then
-        where = "Drops from " .. (L.who or "monsters") .. (L.more > 0 and (" and " .. L.more .. " more") or "")
-            .. (L.itemID and ", or look for " .. P.ItemName(L.itemID) .. " on the AH" or "")
+        where = "It's a drop"
+            .. (L.itemID and ". Farm it, or look for " .. P.ItemName(L.itemID) .. " on the AH" or "")
     else where = "From " .. (L.who or "a container") end
     T[#T + 1] = "|cff8fd8ffYou don't know this recipe yet.|r " .. where .. "."
+    sourceLines(L, T)
     if e.needsSkill then T[#T + 1] = "|cffffb84dNeeds " .. e.req .. " skill.|r" end
     if e.payback then
         T[#T + 1] = string.format("Learning it pays for itself after %d craft%s at today's prices.", e.payback, e.payback == 1 and "" or "s")

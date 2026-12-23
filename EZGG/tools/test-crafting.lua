@@ -110,6 +110,7 @@ function FP:Print() end
 function FP:Schedule(_, _, fn) if fn then fn() end end
 FP.Goals = { Update = function() end }
 
+assert(loadfile(dir .. "/SourceFixes.lua"))("EZGG", FP)
 assert(loadfile(dir .. "/Crafting.lua"))("EZGG", FP)
 local C = FP.Crafting
 

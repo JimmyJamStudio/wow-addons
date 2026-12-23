@@ -585,7 +585,7 @@ function C.Plan(prof)
                     or (color == "red" and req <= skill + SOON)) then
                 e.soon = color == "red"
                 e.autoTaught = lib.IsAutoTaughtRecipe and lib:IsAutoTaughtRecipe(id)
-                e.sources = lib.GetRecipeSources and lib:GetRecipeSources(id)
+                e.sources = FP.RecipeSources(lib, id)
                 e.borrowed = lib.IsBorrowed and lib:IsBorrowed(id, "sources")
                 plan.learn[#plan.learn + 1] = e
             end

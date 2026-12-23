@@ -69,6 +69,7 @@ _G.C_TradeSkillUI = {
     end,
 }
 
+assert(loadfile(dir .. "/SourceFixes.lua"))("EZGG", FP)
 assert(loadfile(dir .. "/Profit.lua"))("EZGG", FP)
 local P = FP.Profit
 fails(P, "Profit.lua sets FP.Profit")
@@ -219,7 +220,8 @@ do
     _G.UnitFactionGroup = function() return "Horde" end
     FP.Crafting.HasSpec = function() return false end
     local src = {
-        [4001] = { drop = { { id = 900, name = "Ogre" }, { id = 901 }, total = 40 } },
+        [4001] = { drop = { { id = 900, name = "Ogre", zone = "Dire Maul" }, { id = 901 }, { id = 902, name = "Mage" }, total = 40 },
+                   vendor = { { id = 502, name = "Alliance Guy", faction = "Alliance" } } },
         [4002] = { vendor = { { id = 501, name = "Kelt", cost = { { copper = 1000 } } } } },
         [4005] = { vendor = { { id = 502, name = "Alliance Guy", faction = "Alliance", cost = { { copper = 10 } } } } },
         [4009] = { trainer = { { id = 503, name = "Trainer Bob" } } },
@@ -258,6 +260,16 @@ do
     fails(P.LearnText(kit):find("Learn: AH 3000c", 1, true) and P.LearnText(kit):find("pays back in 2 crafts", 1, true),
         "row says where and the payback: " .. P.LearnText(kit))
     fails(P.LearnTip(kit):find("Pattern: Heavy Armor Kit on the AH", 1, true), "tip names the pattern to buy")
+    fails(P.LearnText(kit):find("AH 3000c or drop: Ogre +39", 1, true), "an AH recipe's row also names what drops it: " .. P.LearnText(kit))
+    FP.Crafting.NpcLocation = function(id) if id == 902 then return "Feralas", 357, 40, 50 end end
+    local tip = P.LearnTip(kit)
+    fails(tip:find("Drops from:|r Ogre |cff6bb0ff(Dire Maul)|r, Mage |cff6bb0ff(Feralas)|r and 38 more", 1, true), "tip lists the drops and where: " .. tip)
+    fails(not tip:find("Alliance Guy", 1, true), "and leaves out the other faction's vendor")
+    local who, zn, areaID = P.LearnSpot(kit.learn)
+    fails(who == "Mage" and zn == "Feralas" and areaID == 357, "the arrow goes to the first source with a spot on the map")
+    FP.Crafting.NpcLocation = function() end
+    who, zn, areaID = P.LearnSpot(kit.learn)
+    fails(who == "Ogre" and zn == "Dire Maul" and not areaID, "a dungeon monster still says its zone")
     fails(bleach.learn.how == "trainer" and not bleach.payback and P.LearnText(bleach):find("Trainer Bob", 1, true),
         "trainer recipe names the trainer: " .. P.LearnText(bleach))
     fails(gloves.needsSkill and gloves.req == 120 and gloves.learn.how == "vendor" and gloves.learn.copper == 1000

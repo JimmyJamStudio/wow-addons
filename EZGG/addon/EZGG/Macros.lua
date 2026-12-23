@@ -230,6 +230,17 @@ local function travelDB()
     FP.db.travel.slots = FP.db.travel.slots or {}
     FP.db.travel.savedNormal = FP.db.travel.savedNormal or {}
     FP.db.travel.normalSlots = FP.db.travel.normalSlots or {}
+    -- cleared: slots the player emptied, which mounting never fills by itself. Setups from
+    -- before EZGG did that: the empty slots next to picked ones were a choice too.
+    if not FP.db.travel.cleared then
+        local cleared = {}
+        if next(FP.db.travel.slots) ~= nil then
+            for _, def in ipairs(TRAVEL_SLOTS) do
+                if not FP.db.travel.slots[def.slot] then cleared[def.slot] = true end
+            end
+        end
+        FP.db.travel.cleared = cleared
+    end
     return FP.db.travel
 end
 
@@ -262,6 +273,8 @@ local function textHasMountSpeed(txt)
     if type(txt) ~= "string" or txt == "" then return nil end
     local clean = stripColors(txt)
     local low = clean:lower()
+    -- "Cannot be used while mounted" isn't a bonus.
+    if low:find("cannot", 1, true) or low:find("can't", 1, true) or low:find("not usable", 1, true) then return nil end
     if low:find("mount speed", 1, true)
         or low:find("mounted speed", 1, true)
         or low:find("mounted movement speed", 1, true)
@@ -359,7 +372,7 @@ function Travel.Candidates(invSlot)
     for _, d in ipairs(TRAVEL_SLOTS) do if d.slot == invSlot then slotDef = d; break end end
     if not slotDef then return {} end
     local out, seen = {}, {}
-    local function consider(link, bag, slot, eqSlot)
+    local function consider(link, bag, slot, eqSlot, bound)
         if not link then return end
         local id = itemIDFromLink(link)
         local name = itemNameFromLink(link)
@@ -374,6 +387,7 @@ function Travel.Candidates(invSlot)
             id = id, link = link, name = name, icon = icon,
             equipped = eqSlot ~= nil,
             equippedSlot = eqSlot,
+            bound = bound,
             mountBonus = bonus,
         }
     end
@@ -386,7 +400,7 @@ function Travel.Candidates(invSlot)
         local n = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0
         for slot = 1, n do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.hyperlink then consider(info.hyperlink, bag, slot, nil) end
+            if info and info.hyperlink then consider(info.hyperlink, bag, slot, nil, info.isBound) end
         end
     end
     table.sort(out, function(a, b)
@@ -454,14 +468,30 @@ end
 Travel._FindInBags = findInBags
 
 -- Auto-detect mount-speed gear in bags & equipped slots (Carrot, Mithril Spurs, Riding Skill, +Forever custom items!).
-function Travel.AutoDetect(announce)
+-- fillOnly (by itself when you mount): only empty slots you didn't clear, and only gear
+-- that's safe to put on without asking.
+local BIND_ON_EQUIP = 2
+local function safeToWear(c)
+    if c.equippedSlot then return true end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not getInfo then return true end
+    local ok, _, _, _, _, minLevel, _, _, _, _, _, _, _, _, bindType = pcall(getInfo, c.link)
+    if not ok then return true end
+    if minLevel and UnitLevel and minLevel > (UnitLevel("player") or 0) then return false end
+    return not (bindType == BIND_ON_EQUIP and not c.bound)   -- wearing it would bind it
+end
+
+function Travel.AutoDetect(announce, fillOnly)
     local db = travelDB()
+    local function open(slot) return not fillOnly or not (db.slots[slot] or db.cleared[slot]) end
+    local function fits(c) return c.mountBonus and (not fillOnly or safeToWear(c)) end
     local found, alreadyWorn = {}, {}
     local usedTrinketLinks = {}
 
     local function assign(targetSlot, c)
         local entry = { id = c.id, link = c.link, name = c.name, icon = c.icon }
         db.slots[targetSlot] = entry
+        db.cleared[targetSlot] = nil
         rememberNormalIfWorn(db, targetSlot, entry)
         local st = travelSlotState(targetSlot, entry)
         found[#found + 1] = string.format("%s: %s", SLOT_NAME[targetSlot], c.name)
@@ -473,18 +503,24 @@ function Travel.AutoDetect(announce)
     -- Non-trinket slots first, then trinkets (respecting whichever trinket slot a worn mount trinket is already in,
     -- and defaulting bag trinkets like Carrot on a Stick to Trinket 2 / Bottom so Trinket 1 stays untouched!).
     for _, checkSlot in ipairs({ 10, 8, 15, 1, 6 }) do
-        for _, c in ipairs(Travel.Candidates(checkSlot)) do
-            if c.mountBonus then
+        for _, c in ipairs(open(checkSlot) and Travel.Candidates(checkSlot) or {}) do
+            if fits(c) then
                 assign(checkSlot, c)
                 break
             end
         end
     end
-    local trinketCands = Travel.Candidates(14)
+    local trinketCands = (open(13) or open(14)) and Travel.Candidates(14) or {}
+    if fillOnly then
+        for _, s in ipairs({ 13, 14 }) do
+            if db.slots[s] and db.slots[s].link then usedTrinketLinks[db.slots[s].link] = true end
+        end
+    end
     local assignedSlot = {}
     -- Pass 1: if a mount-speed trinket is already worn in Trinket 1 or Trinket 2, keep it in that exact slot.
     for _, c in ipairs(trinketCands) do
-        if c.mountBonus and (c.equippedSlot == 13 or c.equippedSlot == 14) and not assignedSlot[c.equippedSlot] then
+        if fits(c) and (c.equippedSlot == 13 or c.equippedSlot == 14) and not assignedSlot[c.equippedSlot]
+            and open(c.equippedSlot) and not usedTrinketLinks[c.link] then
             assign(c.equippedSlot, c)
             assignedSlot[c.equippedSlot] = true
             usedTrinketLinks[c.link] = true
@@ -492,9 +528,9 @@ function Travel.AutoDetect(announce)
     end
     -- Pass 2: place remaining bag mount-speed trinkets into Trinket 2 (Bottom) first, then Trinket 1 (Top).
     for _, targetSlot in ipairs({ 14, 13 }) do
-        if not assignedSlot[targetSlot] then
+        if not assignedSlot[targetSlot] and open(targetSlot) then
             for _, c in ipairs(trinketCands) do
-                if c.mountBonus and not usedTrinketLinks[c.link] then
+                if fits(c) and not usedTrinketLinks[c.link] then
                     assign(targetSlot, c)
                     assignedSlot[targetSlot] = true
                     usedTrinketLinks[c.link] = true
@@ -504,6 +540,11 @@ function Travel.AutoDetect(announce)
         end
     end
 
+    if fillOnly then
+        if #found == 0 then return 0 end
+        FP:Print("|cff33f29eFound mount-speed gear:|r " .. table.concat(found, "  ·  ")
+            .. ". It goes on when you mount and comes off when you dismount. Change it with /ezgg gear.")
+    end
     if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
     if announce then
         if #found > 0 then
@@ -900,6 +941,12 @@ local fishMountSeen = false
 function Travel.SyncMounted()
     local db = travelDB()
     local mounted = isMountedNow()
+    -- Just mounted: pick up mount-speed gear you own that has no slot yet, so this works
+    -- without setting anything up.
+    if mounted and not lastAutoMounted and db.autoSwap ~= false and not db.wearing and not Travel.BlockedHere()
+        and not (InCombatLockdown and InCombatLockdown()) then
+        Travel.AutoDetect(false, true)
+    end
     -- Mounting up in fishing gear takes it off. Slots Travel Gear is about to fill are handed
     -- to Travel (it puts your real gear back at dismount); the rest go straight back on.
     if mounted and not fishMountSeen and FP.Fishing and FP.Fishing.GearOn and FP.Fishing.GearOn()
@@ -911,7 +958,7 @@ function Travel.SyncMounted()
         end or nil)
     end
     fishMountSeen = mounted
-    if db.autoSwap == false or not Travel.HasSlots() then return end
+    if db.autoSwap == false or not Travel.HasSlots() then lastAutoMounted = mounted; return end
     if mounted == lastAutoMounted and not pendingEquip and not pendingRestore then return end
     lastAutoMounted = mounted
     if mounted then
@@ -941,8 +988,21 @@ local function scheduleTravelSync()
     FP:Schedule("travelsync", 0.12, Travel.SyncMounted)
 end
 FP:On("PLAYER_LEAVING_WORLD", function() loading = true end)
+local startupScanned = false
 FP:On("PLAYER_ENTERING_WORLD", function()
     loading = false
+    -- Once per login or reload, when the bags have loaded: find mount-speed gear without a
+    -- slot, so it's set up (and can't be sold) before the first ride. In combat, the next
+    -- mount does it instead.
+    if not startupScanned then
+        startupScanned = true
+        FP:Schedule("traveldetect", 5, function()
+            local db = travelDB()
+            if db.autoSwap ~= false and not db.wearing and not (InCombatLockdown and InCombatLockdown()) then
+                Travel.AutoDetect(false, true)
+            end
+        end)
+    end
     castWait = false
     confirmTries = 0
     lastAutoMounted = isMountedNow()
@@ -1524,6 +1584,7 @@ local function showTravelSlotPicker(anchor, invSlot)
                 local db = travelDB()
                 local entry = { id = c.id, link = c.link, name = c.name, icon = c.icon }
                 db.slots[invSlot] = entry
+                db.cleared[invSlot] = nil
                 rememberNormalIfWorn(db, invSlot, entry)
                 if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
                 Macros.Update()
@@ -1746,6 +1807,7 @@ local function build()
         clr:SetPoint("LEFT", b, "RIGHT", 4, 0)
         clr:SetScript("OnClick", function()
             travelDB().slots[sNum] = nil
+            travelDB().cleared[sNum] = true
             if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
             Macros.Update()
         end)

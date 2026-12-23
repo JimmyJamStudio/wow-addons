@@ -88,6 +88,65 @@ assert(loadfile(dir .. "Macros.lua"))("EZGG", FP)
 local Travel = FP.Travel
 fails(Travel ~= nil, "FP.Travel loaded")
 
+-- 0a. Logging in finds the gear and protects it, without putting it on
+fire("PLAYER_ENTERING_WORLD")
+fails(FP.db.travel.slots[14] and FP.db.travel.slots[14].id == 11122 and Travel.LockedItems()[11122], "found and locked at login")
+fails(equipped[14] == LINK[20005] and equipped[10] == LINK[20002], "nothing is worn until you mount")
+fails(#printed == 1, "says so once")
+FP.db.travel, printed = nil, {}
+
+-- 0. Fresh install: mounting alone finds the gear and swaps, with no setup
+do
+    local ITEM = C_Item.GetItemInfo
+    local need, bind = {}, {}
+    function UnitLevel() return 60 end
+    C_Item.GetItemInfo = function(link)
+        local id = tonumber(link:match("item:(%d+)"))
+        return "x", link, 3, 60, need[id] or 1, nil, nil, nil, nil, nil, nil, nil, nil, bind[id] or 1
+    end
+    local function ride() mounted = true; Travel.SyncMounted(); local w = { equipped[10], equipped[8], equipped[14] }; mounted = false; Travel.SyncMounted(); return w end
+    printed = {}
+    local w = ride()
+    fails(w[1] == LINK[20001] and w[2] == LINK[20003] and w[3] == LINK[11122], "first ride wears all three pieces")
+    fails(equipped[10] == LINK[20002] and equipped[8] == LINK[20004] and equipped[14] == LINK[20005], "and they come off again")
+    fails(#printed == 1 and printed[1]:find("Found mount%-speed gear"), "says what it found, once")
+    ride()
+    fails(#printed == 1, "the next ride is quiet")
+
+    -- A slot you cleared stays empty; a piece you get later is picked up
+    local db = FP.db.travel
+    db.slots[8], db.cleared[8] = nil, true
+    db.slots[10] = nil
+    w = ride()
+    fails(w[2] == LINK[20004] and not db.slots[8], "a cleared slot isn't refilled")
+    fails(w[1] == LINK[20001], "an empty slot is filled when you mount")
+
+    -- Not without asking: too high level, or an unbound bind-on-equip item
+    FP.db.travel = nil
+    need[20001], bind[20003] = 61, 2
+    w = ride()
+    fails(w[1] == LINK[20002] and w[2] == LINK[20004] and w[3] == LINK[11122], "skips gear you can't wear or that would bind")
+    need, bind = {}, {}
+
+    -- An older setup keeps its empty slots; auto-swap off does nothing
+    FP.db.travel = { autoSwap = true, slots = { [14] = { id = 11122, link = LINK[11122], name = "Carrot on a Stick" } } }
+    w = ride()
+    fails(w[1] == LINK[20002] and w[3] == LINK[11122], "an existing setup isn't changed")
+    FP.db.travel = { autoSwap = false, slots = {} }
+    w = ride()
+    fails(w[3] == LINK[20005] and next(FP.db.travel.slots) == nil, "auto-swap off: nothing is found or worn")
+
+    -- "Cannot be used while mounted" isn't mount-speed gear
+    local old = C_TooltipInfo.GetBagItem
+    C_TooltipInfo.GetBagItem = function() return { lines = { { leftText = "Cannot be used while mounted." } } } end
+    FP.db.travel = nil
+    ride()
+    fails(not FP.db.travel.slots[10], "a 'cannot be used while mounted' item is left alone")
+    C_TooltipInfo.GetBagItem = old
+    C_Item.GetItemInfo, UnitLevel = ITEM, nil
+    FP.db.travel, printed = nil, {}
+end
+
 -- 1. Auto-detect finds Carrot (11122), Mithril Spurs boots (enchant 464), and custom +5% mount speed gloves (tooltip)!
 local nFound = Travel.AutoDetect(true)
 fails(nFound == 3, "AutoDetect found all 3 mount-speed pieces, got " .. nFound)
