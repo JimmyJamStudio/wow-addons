@@ -60,7 +60,8 @@ end
 ---------------------------------------------------------------------------
 -- Which Auction House. Booty Bay, Gadgetzan and Everlook share one neutral house between
 -- the factions, with its own prices and a 15% cut (5% at your faction's house). Each house
--- keeps its own prices: "<realm>-Horde", "<realm>-Alliance", "<realm>-Neutral".
+-- keeps its own prices: "<realm>-Horde", "<realm>-Alliance", "<realm>-Neutral", where realm
+-- is the ruleset on WoW: Forever ("PvE-Horde", see FP.Realm).
 -- While an AH is open everything uses that house; otherwise the one you picked in the
 -- Market window (your faction's by default).
 ---------------------------------------------------------------------------
@@ -123,9 +124,26 @@ function M.SetViewNeutral(on)
     return true
 end
 
-local function realmKey(house)
-    local r = (GetRealmName and GetRealmName()) or "Forever"
-    return r .. "-" .. (house or M.House())
+local function realm()
+    if FP.Realm then return FP.Realm() end
+    return (GetRealmName and GetRealmName()) or "Forever"
+end
+local function realmKey(house) return realm() .. "-" .. (house or M.House()) end
+
+-- Up to 0.3.49 the ruleset wasn't in the key ("-Horde") and the shopping list was one for the
+-- whole account. That data goes to the ruleset (the list: and faction) you're on now.
+local function adoptOldData(root)
+    local r = realm()
+    if r == "" or (IsLoggedIn and not IsLoggedIn()) then return end
+    for _, house in ipairs({ "Horde", "Alliance", NEUTRAL }) do
+        local old = root.realms["-" .. house]
+        if old then
+            local key = r .. "-" .. house
+            local new = root.realms[key]
+            if not (new and new.items and next(new.items)) then root.realms[key] = old end
+            root.realms["-" .. house] = nil
+        end
+    end
 end
 
 -- The house's price table (default: the house shown now) and the account-wide root.
@@ -134,7 +152,9 @@ function M.DB(house)
     EZGGMarketDB.version = 1
     EZGGMarketDB.realms = EZGGMarketDB.realms or {}
     EZGGMarketDB.watch = EZGGMarketDB.watch or {}
-    EZGGMarketDB.shop = EZGGMarketDB.shop or {}
+    if EZGGMarketDB.realms["-Horde"] or EZGGMarketDB.realms["-Alliance"] or EZGGMarketDB.realms["-Neutral"] then
+        adoptOldData(EZGGMarketDB)
+    end
     if EZGGMarketDB.tooltips == nil then EZGGMarketDB.tooltips = true end
     local rk = realmKey(house)
     local rdb = EZGGMarketDB.realms[rk]
@@ -144,6 +164,24 @@ function M.DB(house)
     end
     rdb.items = rdb.items or {}
     return rdb, EZGGMarketDB
+end
+
+-- Your own shopping list, shared by your characters of this ruleset and faction (the ones
+-- that can use the same Auction House and mail each other).
+function M.Shop()
+    local _, root = M.DB()
+    root.shops = root.shops or {}
+    local key = realmKey(playerFaction())
+    local list = root.shops[key]
+    if not list then
+        list = {}
+        root.shops[key] = list
+    end
+    if root.shop then
+        for _, c in ipairs(root.shop) do list[#list + 1] = c end
+        root.shop = nil
+    end
+    return list
 end
 
 function M.IsAHOpen()
@@ -681,7 +719,7 @@ end
 -- Remaining to buy = crafting shortfall (from bags+bank) - pending crafting part
 --                  + custom qty - pending custom part.
 -- Delivered items are in bags+bank, so they are never subtracted twice.
--- Custom entries (EZGGMarketDB.shop) ignore bags, so they shrink instead: a purchase fills the
+-- Custom entries (M.Shop) ignore bags, so they shrink instead: a purchase fills the
 -- crafting-queue shortfall first and only what's left counts toward the custom entry; when that
 -- part is delivered the entry's qty drops by it, and the entry is removed when it reaches 0.
 local invReady = false -- bag counts are trusted once the bags have loaded after login
@@ -724,10 +762,44 @@ local function pendingFor(list, itemID)
     return craft, custom
 end
 
-local function customShopQty(itemID)
+-- What your characters have bought for the shared list and not collected yet, so the others
+-- don't buy it again: EZGGMarketDB.shopMail[<list>][<character>][itemID] = { q, t }.
+local function shopMail()
     local _, root = M.DB()
+    root.shopMail = root.shopMail or {}
+    local key = realmKey(playerFaction())
+    root.shopMail[key] = root.shopMail[key] or {}
+    return root.shopMail[key], FP.CharacterName and FP.CharacterName() or "?"
+end
+
+local function shareMail()
+    local all, me = shopMail()
+    local mine
+    for _, e in ipairs(mailLedger() or {}) do
+        local cu = math.min(e.qty or 0, e.custom or 0)
+        if e.id and cu > 0 then
+            mine = mine or {}
+            local x = mine[e.id] or { q = 0, t = 0 }
+            x.q, x.t = x.q + cu, math.max(x.t, e.t or 0)
+            mine[e.id] = x
+        end
+    end
+    all[me] = mine
+end
+
+local function boughtByOthers(itemID)
+    local all, me = shopMail()
+    local nowT, n = (time and time()) or 0, 0
+    for who, items in pairs(all) do
+        local x = who ~= me and items[itemID]
+        if x and nowT - (x.t or 0) <= MAIL_KEEP_SEC then n = n + (x.q or 0) end
+    end
+    return n
+end
+
+local function customShopQty(itemID)
     local n = 0
-    for _, c in ipairs(root.shop or {}) do
+    for _, c in ipairs(M.Shop()) do
         if c.id == itemID then n = n + math.max(1, tonumber(c.qty) or 1) end
     end
     return n
@@ -752,21 +824,21 @@ local function customShare(itemID, qty)
     if customQty <= 0 then return 0 end
     local pendCraft, pendCustom = pendingFor(mailLedger(), itemID)
     local craftOpen = math.max(0, craftShortFor(itemID) - pendCraft)
-    local customOpen = math.max(0, customQty - pendCustom)
+    local customOpen = math.max(0, customQty - pendCustom - boughtByOthers(itemID))
     return math.min(customOpen, math.max(0, qty - craftOpen))
 end
 
 local function reduceCustomShop(itemID, n)
-    local _, root = M.DB()
+    local shop = M.Shop()
     local i = 1
-    while n > 0 and i <= #root.shop do
-        local c = root.shop[i]
+    while n > 0 and i <= #shop do
+        local c = shop[i]
         if c.id == itemID then
             local q = math.max(1, tonumber(c.qty) or 1)
             local take = math.min(q, n)
             n = n - take
             if q - take <= 0 then
-                table.remove(root.shop, i)
+                table.remove(shop, i)
             else
                 c.qty = q - take
                 i = i + 1
@@ -823,7 +895,7 @@ end
 
 -- Expire old entries and credit deliveries. mailCounts (optional): inbox contents.
 -- Returns true when the pending quantities changed.
-function M.ReconcileMail(nowT, mailCounts)
+local function reconcile(nowT, mailCounts)
     local list = mailLedger()
     if not list or #list == 0 then return false end
     nowT = nowT or (time and time()) or 0
@@ -884,6 +956,12 @@ function M.ReconcileMail(nowT, mailCounts)
     return changed
 end
 
+function M.ReconcileMail(nowT, mailCounts)
+    local changed = reconcile(nowT, mailCounts)
+    if changed then shareMail() end
+    return changed
+end
+
 local function addToLedger(itemID, qty, manual)
     local list = mailLedger()
     if not (list and itemID and qty and qty > 0) then return end
@@ -893,6 +971,7 @@ local function addToLedger(itemID, qty, manual)
         id = itemID, qty = qty, t = (time and time()) or 0,
         base = all, bagBase = bag, custom = share, manual = manual or nil,
     }
+    shareMail()
 end
 
 -- Undo up to qty pending for an item, newest first.
@@ -910,6 +989,7 @@ local function removeFromLedger(itemID, qty)
             if e.qty <= 0 then table.remove(list, i) end
         end
     end
+    shareMail()
 end
 
 -- Pending purchases, oldest first: { id, qty, t } (for display / tests).
@@ -924,13 +1004,13 @@ end
 -- Returns combined AH shopping entries:
 --   1) Active Crafting Queue missing materials (auto-synced with FP.Goals.Shopping();
 --      AH/farm mats sort first, vendor-buyable mats stay visible underneath tagged isVendor!)
---   2) User's custom Shopping List items (persisted in EZGGMarketDB.shop)
+--   2) User's custom Shopping List items (M.Shop, shared by your characters here)
 -- Each row: { key, id, name, icon, quality, need, bought, remain, bank, unitPrice, estCost, source, isVendor, done }
 function M.ShoppingItems()
-    local _, root = M.DB()
     local rows = {}
     local byKey = {}
     M.ReconcileMail()
+    shareMail()
     local ledger = mailLedger()
 
     -- 1. Crafting Queue missing materials
@@ -972,8 +1052,8 @@ function M.ShoppingItems()
     end
 
     -- 2. Custom user shopping entries (supports itemID OR plain item name)
-    local customLeft = {}
-    for _, c in ipairs(root.shop or {}) do
+    local customLeft, othersLeft = {}, {}
+    for _, c in ipairs(M.Shop()) do
         if c and (c.id or (c.name and c.name ~= "")) then
             local id = c.id
             -- Try matching custom text against scanned MarketDB so even typed names get 1-click itemID!
@@ -993,25 +1073,30 @@ function M.ShoppingItems()
             local existing = byKey[k]
             -- Undelivered purchases bought for custom entries of this item, shared across
             -- its custom entries in list order.
-            local pendCustom = 0
+            local pendCustom, others = 0, 0
             if id then
                 customLeft[id] = customLeft[id] or select(2, pendingFor(ledger, id))
                 pendCustom = math.min(qty, customLeft[id])
                 customLeft[id] = customLeft[id] - pendCustom
+                -- The rest may already be in another of your characters' mail.
+                othersLeft[id] = othersLeft[id] or boughtByOthers(id)
+                others = math.min(qty - pendCustom, othersLeft[id])
+                othersLeft[id] = othersLeft[id] - others
             else
                 pendCustom = math.min(qty, boughtSession[k] or 0)
             end
             if existing then
                 existing.need = existing.need + qty
                 existing.bought = existing.bought + pendCustom
-                existing.remain = existing.remain + math.max(0, qty - pendCustom)
+                existing.others = (existing.others or 0) + others
+                existing.remain = existing.remain + math.max(0, qty - pendCustom - others)
                 existing.estCost = existing.unitPrice * existing.remain
                 existing.done = (existing.remain <= 0)
                 existing.hasCustom = true
             else
                 local name, icon, q = lookupItemMeta(id, c.name)
                 local bought = pendCustom
-                local remain = math.max(0, qty - bought)
+                local remain = math.max(0, qty - bought - others)
                 local unitP = (id and M.Price(id)) or 0
                 local row = {
                     key       = k,
@@ -1021,6 +1106,7 @@ function M.ShoppingItems()
                     quality   = q,
                     need      = qty,
                     bought    = bought,
+                    others    = others,
                     remain    = remain,
                     bank      = 0,
                     unitPrice = unitP,
@@ -1080,7 +1166,7 @@ function M.ActiveCraftGoalSummary()
 end
 
 function M.AddShopItem(nameOrLink, qty, explicitID)
-    local _, root = M.DB()
+    local shop = M.Shop()
     local q = math.max(1, math.floor(tonumber(qty) or 1))
     local itemID = tonumber(explicitID)
     local cleanName = tostring(nameOrLink or ""):match("^%s*(.-)%s*$")
@@ -1101,7 +1187,7 @@ function M.AddShopItem(nameOrLink, qty, explicitID)
 
     -- Merge if already in custom list
     local key = shopKey(itemID, cleanName)
-    for _, c in ipairs(root.shop) do
+    for _, c in ipairs(shop) do
         if shopKey(c.id, c.name) == key then
             c.qty = (tonumber(c.qty) or 1) + q
             if itemID and not c.id then c.id = itemID end
@@ -1109,17 +1195,17 @@ function M.AddShopItem(nameOrLink, qty, explicitID)
             return true
         end
     end
-    root.shop[#root.shop + 1] = { id = itemID, name = cleanName, qty = q }
+    shop[#shop + 1] = { id = itemID, name = cleanName, qty = q }
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
     return true
 end
 
 function M.RemoveShopItem(key)
-    local _, root = M.DB()
-    for i = #root.shop, 1, -1 do
-        local c = root.shop[i]
+    local shop = M.Shop()
+    for i = #shop, 1, -1 do
+        local c = shop[i]
         if shopKey(c.id, c.name) == key then
-            table.remove(root.shop, i)
+            table.remove(shop, i)
         end
     end
     boughtSession[key] = nil
@@ -1129,6 +1215,7 @@ function M.RemoveShopItem(key)
         for _, e in ipairs(mailLedger() or {}) do
             if e.id == id then e.custom = 0 end
         end
+        for _, items in pairs((shopMail())) do items[id] = nil end
     end
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
 end
@@ -1155,6 +1242,7 @@ end
 function M.ResetShopBought()
     boughtSession = {}
     if type(FP.db) == "table" then FP.db.ahMail = {} end
+    shareMail()
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
 end
 

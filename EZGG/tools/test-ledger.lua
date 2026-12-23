@@ -173,6 +173,43 @@ fails(L.Summary("today", true).totalIn == 1250, "All characters: 1000 + 250")
 local chars, total = L.Characters()
 fails(#chars == 2 and total == gold + chars[1].gold and chars[2].me, "Gold on hand per character, richest first")
 
+-- 8b. WoW: Forever: characters by full name, gold per ruleset and faction
+do
+    local keep, last, realm, faction = EZGGLedgerDB, "Cannons", "PvE", "Horde"
+    local class = "WARRIOR"
+    _G.GetRealmName = function() return "" end
+    _G.UnitClass = function() return class, class end
+    FP.Realm = function() return realm end
+    FP.Faction = function() return faction end
+    FP.CharacterName = function() return playerName .. " " .. last end
+    local today8 = L.DayKey()
+    EZGGLedgerDB = { chars = {
+        ["Zug-"] = { gold = 900, class = "WARRIOR", days = { [today8] = { i = { loot = 40 }, o = {}, s = {}, items = {} } }, months = {} },
+        ["Old-"] = { gold = 77, days = {}, months = {} },
+    } }
+    local function login(n, l, r, f, g) playerName, last, realm, faction, gold = n, l, r, f, g; fire("PLAYER_ENTERING_WORLD") end
+    login("Zug", "Cannons", "PvE", "Horde", 1000)
+    fails(EZGGLedgerDB.chars["Zug Cannons"] and not EZGGLedgerDB.chars["Zug-"], "saved under the full name")
+    fails(L.Summary("today").totalIn == 40, "with its history")
+    login("Zug", "Other", "PvE", "Horde", 200)
+    fails(L.Char().gold == 200 and L.Summary("today").totalIn == 0, "same first name, different character")
+    login("Ally", "One", "PvE", "Alliance", 5000); earn(10)
+    login("Pvp", "One", "PvP", "Horde", 7000); earn(20)
+    login("Zug", "Cannons", "PvE", "Horde", 1000)
+    local list, sum, others = L.Characters()
+    fails(#list == 2 and sum == 1200, "PvE Horde gold only: got " .. sum)
+    fails(#others == 3 and others[1].label == "PvP Horde" and others[1].gold == 7020
+        and others[2].label == "PvE Alliance" and others[2].gold == 5010 and others[3].gold == 77, "other groups listed apart")
+    fails(L.Summary("today", true).totalIn == 40 and L.GroupName() == "PvE Horde", "totals leave the other groups out")
+    class = "MAGE"
+    EZGGLedgerDB.chars["Mia-"] = { gold = 5, class = "PRIEST", days = {}, months = {} }
+    login("Mia", "Two", "PvE", "Horde", 1)
+    fails(EZGGLedgerDB.chars["Mia-"], "someone else's old record isn't taken over")
+    EZGGLedgerDB = keep
+    FP.Realm, FP.Faction, FP.CharacterName = nil, nil, nil
+    _G.GetRealmName = function() return "Forever" end
+end
+
 -- 9. Old days are trimmed, months stay
 nowT = nowT + 70 * 86400
 L.Prune()

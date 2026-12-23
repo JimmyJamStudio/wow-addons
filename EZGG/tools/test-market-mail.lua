@@ -157,12 +157,11 @@ bags[CRYSTAL] = 3
 fire("BAG_UPDATE_DELAYED")
 r = row(CRYSTAL)
 fails(r.need == 2 and r.bought == 0 and r.remain == 2, "delivered custom purchase reduces the custom qty to 2")
-local _, root = M.DB()
-fails(root.shop[1] and root.shop[1].qty == 2, "custom entry qty persisted as 2")
+fails(M.Shop()[1] and M.Shop()[1].qty == 2, "custom entry qty persisted as 2")
 buy(CRYSTAL, 2)
 bags[CRYSTAL] = 5
 fire("BAG_UPDATE_DELAYED")
-fails(row(CRYSTAL) == nil and #root.shop == 0, "custom entry completes once everything is delivered")
+fails(row(CRYSTAL) == nil and #M.Shop() == 0, "custom entry completes once everything is delivered")
 
 -- Mixed: Thorium short 5 for crafting (3 in bags + 2 in bank) + custom 3. Buying 6 covers
 -- crafting and 1 of the custom 3.
@@ -176,7 +175,7 @@ fails(row(THORIUM).remain == 2, "2 left to buy while 6 are in the mail")
 bags[THORIUM] = bags[THORIUM] + 6
 fire("BAG_UPDATE_DELAYED")
 r = row(THORIUM)
-fails(pending(THORIUM) == 0 and r.need == 2 and r.remain == 2 and root.shop[1].qty == 2,
+fails(pending(THORIUM) == 0 and r.need == 2 and r.remain == 2 and M.Shop()[1].qty == 2,
     "after delivery: crafting covered by bags, custom 3 -> 2, still 2 to buy")
 M.RemoveShopItem("id:" .. THORIUM)
 
@@ -190,5 +189,61 @@ fails(row(THORIUM).remain == before and pending(THORIUM) == 0, "un-tick removes 
 buy(THORIUM, 1)
 M.ResetShopBought()
 fails(#M.InTheMail() == 0 and row(THORIUM).remain == before, "Reset clears every bought mark")
+
+-- 10. Rulesets and factions: prices and lists stay apart; characters of one group share a list
+do
+    local realm, faction, who = "PvE", "Horde", "Zug Cannons"
+    _G.UnitFactionGroup = function() return faction end
+    goalNeed, bags, bank = {}, {}, {}
+    local dbs = {}
+    local function play(r, f, w)
+        realm, faction, who = r, f, w
+        dbs[w] = dbs[w] or {}
+        charDB = dbs[w]
+        loadMarket()
+        FP.Realm = function() return realm end
+        FP.CharacterName = function() return who end
+        fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD"); fire("BAG_UPDATE_DELAYED")
+    end
+    local function scan(price) M.RecordItemSnapshot(THORIUM, "Thorium Bar", nil, 1, { price }, 5, 1) end
+
+    -- Data from before the ruleset was saved goes to the first ruleset you play
+    EZGGMarketDB = { realms = { ["-Horde"] = { items = { [THORIUM] = { min = 700, last = nowT, hist = {} } } },
+                                ["-Alliance"] = { items = { [THORIUM] = { min = 800, last = nowT, hist = {} } } } },
+                     shop = { { id = CRYSTAL, name = "Crystal", qty = 5 } } }
+    play("PvE", "Horde", "Zug Cannons")
+    fails(M.Price(THORIUM) == 700, "old prices kept")
+    fails(#M.Shop() == 1 and EZGGMarketDB.shop == nil, "old shopping list kept")
+    fails(EZGGMarketDB.realms["-Horde"] == nil and EZGGMarketDB.realms["PvE-Horde"], "under the ruleset now")
+
+    play("PvE", "Alliance", "Ally One")
+    fails(M.Price(THORIUM) == 800 and #M.Shop() == 0, "Alliance on the same ruleset: its own prices and list")
+    play("PvP", "Horde", "Pvp One")
+    fails(M.Price(THORIUM) == nil and #M.Shop() == 0, "another ruleset starts empty")
+    scan(300)
+    play("PvE", "Horde", "Zug Cannons")
+    fails(M.Price(THORIUM) == 700, "and doesn't change PvE prices")
+
+    -- One character buys: an alt of the group sees it, other groups don't
+    buy(CRYSTAL, 3)
+    play("PvE", "Horde", "Alt Two")
+    local r = row(CRYSTAL)
+    fails(r.need == 5 and r.remain == 2 and r.others == 3 and r.bought == 0, "the alt only needs the other 2")
+    buy(CRYSTAL, 2)
+    fails(row(CRYSTAL).done, "bought between them")
+    bags[CRYSTAL] = 2; fire("BAG_UPDATE_DELAYED")
+    r = row(CRYSTAL)
+    fails(M.Shop()[1].qty == 3 and r.done and r.others == 3, "the alt's 2 arrive, the other 3 are still on their way")
+    bags = {}
+    play("PvE", "Horde", "Zug Cannons")
+    bags[CRYSTAL] = 3; fire("BAG_UPDATE_DELAYED")
+    fails(#M.Shop() == 0, "everything collected: off the list")
+    M.AddShopItem("Crystal", 4, CRYSTAL) -- before anything redraws this character's list
+    bags = {}
+    play("PvE", "Horde", "Alt Two")
+    r = row(CRYSTAL)
+    fails(#M.Shop() == 1 and r.need == 4 and r.remain == 4 and r.others == 0,
+        "collected mail is off the list and no longer counted for the alt")
+end
 
 print("OK market mail")

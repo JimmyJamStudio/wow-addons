@@ -9,6 +9,17 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.50",
+        items = {
+            { "Prices for each ruleset and faction",
+              "PvE, PvP, Horde and Alliance no longer share auction prices. If you've scanned on more than one ruleset, scan again on each." },
+            { "Log in once on each character",
+              "The gold view now adds up characters of the same ruleset and faction. Logging in sorts each one into its group." },
+            { "Your characters share a shopping list",
+              "It shows what another character already bought, so you don't buy it twice. Each ruleset and faction has its own list." },
+        },
+    },
+    {
         version = "0.3.48",
         items = {
             { "Mount-speed gear swaps by itself",

@@ -157,4 +157,28 @@ FP.db.tracker.hideBlizzTracker = false
 fire("ADDON_LOADED", "EZGG")
 fails(FP.db.tracker.hideBlizzTracker == false, "Unticking it afterwards is kept")
 
+-- 5. Who you share an Auction House with: the ruleset on Forever (empty realm name), else the realm
+do
+    local on = {}
+    IsLoggedIn = nil
+    GetRealmName = function() return "" end
+    fails(FP.Realm() == "", "no realm and no game rules: unknown")
+    Enum = Enum or {}
+    Enum.GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 }
+    C_GameRules = { IsGameRuleActive = function(id) return on[id] == true end }
+    fails(FP.Realm() == "PvE", "no rule active is the normal ruleset")
+    on = { [1] = true }; fails(FP.Realm() == "PvP", "PvP")
+    on = { [2] = true }; fails(FP.Realm() == "RP", "RP")
+    on = { [1] = true, [2] = true }; fails(FP.Realm() == "RP-PvP", "RP-PvP")
+    on = { [1] = true, [3] = true }; fails(FP.Realm() == "Hardcore", "Hardcore")
+    GetRealmName = function() return "Whitemane" end
+    fails(FP.Realm() == "Whitemane", "a named realm wins")
+    UnitFactionGroup = function() return "Neutral" end
+    fails(FP.Faction() == nil, "no faction picked yet")
+    UnitNameUnmodified = function() return "Zug", "Cannons" end
+    fails(FP.CharacterName() == "Zug Cannons", "full name on Forever")
+    UnitNameUnmodified = function() return "Zug" end
+    fails(FP.CharacterName() == "Zug", "just the name elsewhere")
+end
+
 print("OK core")

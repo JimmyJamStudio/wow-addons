@@ -22,14 +22,25 @@ L.SPENDING = {
 
 ---------------------------------------------------------------------------
 -- Saved data (account-wide so every character adds up)
--- EZGGLedgerDB.chars["Name-Realm"] = { gold, class, seen,
+-- EZGGLedgerDB.chars["First Last"] (or "Name-Realm") = { gold, class, seen, realm, faction,
 --   days = { ["2026-12-13"] = { i = {cat=copper}, o = {cat=copper}, s = {gross, cut, dep}, items = { [name] = {q, g} } } },
 --   months = { ["2026-12"] = { i = {}, o = {} } } }
 ---------------------------------------------------------------------------
 local function charKey()
-    local n = (UnitName and UnitName("player")) or "?"
-    local r = (GetRealmName and GetRealmName()) or "?"
-    return n .. "-" .. r
+    local r = GetRealmName and GetRealmName()
+    if r == "" and FP.CharacterName then return FP.CharacterName() end   -- WoW: Forever
+    return ((UnitName and UnitName("player")) or "?") .. "-" .. (r or "?")
+end
+
+-- Up to 0.3.49, Forever characters were saved by first name only ("Zugzug-").
+local function adoptOldName(db, key)
+    local first = UnitName and UnitName("player")
+    if not first or key:sub(-1) == "-" then return end
+    local old = db.chars[first .. "-"]
+    if not old or db.chars[key] then return end
+    local class = UnitClass and select(2, UnitClass("player"))
+    if old.class and class and old.class ~= class then return end   -- someone else with that first name
+    db.chars[key], db.chars[first .. "-"] = old, nil
 end
 
 function L.DB()
@@ -41,7 +52,10 @@ end
 
 function L.Char(key)
     local db = L.DB()
-    key = key or charKey()
+    if not key then
+        key = charKey()
+        adoptOldName(db, key)
+    end
     local c = db.chars[key]
     if not c then
         c = { days = {}, months = {} }
@@ -229,6 +243,27 @@ local function add(dst, src)
     for k, v in pairs(src or {}) do dst[k] = (dst[k] or 0) + v end
 end
 
+-- Gold only adds up between characters of the same ruleset and faction: the others can't mail
+-- each other or use the same Auction House.
+local function myGroup()
+    return FP.Realm and FP.Realm() or "", FP.Faction and FP.Faction() or nil
+end
+local function groupLabel(realm, faction)
+    if not realm then return nil end
+    return ((realm .. " " .. (faction or "")):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+local function stampGroup(c)
+    local realm, faction = myGroup()
+    c.realm, c.faction = realm, faction or c.faction
+end
+local function sameGroup(c, me)
+    return c == me or (c.realm ~= nil and c.realm == me.realm and c.faction == me.faction)
+end
+function L.GroupName()
+    local label = groupLabel(myGroup())
+    return label ~= "" and label or "your"
+end
+
 -- { inc = {cat=copper}, out = {...}, totalIn, totalOut, net, gross, cut, dep, sold,
 --   ahNet, items = { {name, q, g} best first } }
 function L.Summary(range, allChars)
@@ -237,7 +272,9 @@ function L.Summary(range, allChars)
     local keys = rangeDays(range)
     local chars = {}
     if allChars then
-        for _, c in pairs(L.DB().chars) do chars[#chars + 1] = c end
+        local me = L.Char()
+        stampGroup(me)
+        for _, c in pairs(L.DB().chars) do if sameGroup(c, me) then chars[#chars + 1] = c end end
     else
         chars[1] = L.Char()
     end
@@ -271,17 +308,26 @@ function L.Summary(range, allChars)
     return res
 end
 
--- Gold on hand: { {key, gold, seen, me} } richest first, and the total.
+-- Gold on hand of this ruleset and faction: { {key, gold, seen, me} } richest first, the
+-- total, and the totals of your other groups: { {label, gold} } richest first.
 function L.Characters()
-    local list, total, me = {}, 0, charKey()
+    local mine, me = L.Char()
+    stampGroup(mine)
+    local list, total, sums = {}, 0, {}
     for key, c in pairs(L.DB().chars) do
-        if c.gold then
+        if c.gold and not sameGroup(c, mine) then
+            local label = groupLabel(c.realm, c.faction) or "Not sorted yet (log in once)"
+            sums[label] = (sums[label] or 0) + c.gold
+        elseif c.gold then
             list[#list + 1] = { key = key, gold = c.gold, seen = c.seen, me = key == me }
             total = total + c.gold
         end
     end
+    local others = {}
+    for label, gold in pairs(sums) do others[#others + 1] = { label = label, gold = gold } end
+    table.sort(others, function(a, b) return a.gold > b.gold end)
     table.sort(list, function(a, b) return a.gold > b.gold end)
-    return list, total
+    return list, total, others
 end
 
 ---------------------------------------------------------------------------
@@ -352,13 +398,13 @@ function L.BuildPanel(win)
         panel.rangeBtns[#panel.rangeBtns + 1] = b
         x = x + 86
     end
-    panel.whoBtn = T.Button(panel, 120, 22, "This character", { small = true })
+    panel.whoBtn = T.Button(panel, 150, 22, "This character", { small = true })
     panel.whoBtn:SetPoint("TOPLEFT", x + 10, -10)
     panel.whoBtn:SetScript("OnClick", function() view.all = not view.all; L.UpdatePanel() end)
     panel.whoBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:AddLine("Whose gold", 1, 1, 1)
-        T.AddTipBody(GameTooltip, "Each character's gold is counted while you play it.\nClick: switch between this character and all your characters")
+        T.AddTipBody(GameTooltip, "Each character's gold is counted while you play it.\nClick: switch between this character and all your " .. L.GroupName() .. " characters.\nOther rulesets and factions are kept apart, because gold can't move between them")
         GameTooltip:Show()
     end)
     panel.whoBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -393,14 +439,14 @@ end
 function L.UpdatePanel()
     if not (panel and panel:IsShown()) then return end
     for _, b in ipairs(panel.rangeBtns) do b:SetActive(b._key == view.range) end
-    panel.whoBtn:SetText(view.all and "All characters" or "This character")
+    panel.whoBtn:SetText(view.all and ("All " .. L.GroupName()) or "This character")
     panel.whoBtn:SetActive(view.all)
 
     local s = L.Summary(view.range, view.all)
     local left, right = panel.left, panel.right
     left:Reset(); right:Reset()
 
-    left:Add("|cffffd200" .. rangeLabel() .. (view.all and " · all characters" or "") .. "|r",
+    left:Add("|cffffd200" .. rangeLabel() .. (view.all and (" · all " .. L.GroupName()) or "") .. "|r",
         "|cffffd200Net " .. signed(s.net) .. "|r", true)
     left:Gap()
     left:Add("|cff40e080Money in|r", money(s.totalIn), true)
@@ -436,11 +482,15 @@ function L.UpdatePanel()
         end
     end
     right:Gap()
-    local chars, total = L.Characters()
-    right:Add("|cff8fd8ffGold on hand|r", money(total), true)
-    for i = 1, math.min(#chars, math.max(1, right:Room() - 1)) do
+    local chars, total, others = L.Characters()
+    right:Add("|cff8fd8ffGold on hand|r |cffc4c9d2" .. L.GroupName() .. "|r", money(total), true)
+    for i = 1, math.min(#chars, math.max(1, right:Room() - 1 - #others)) do
         local ch = chars[i]
         right:Add("   " .. (ch.me and "|cffffffff" or "|cffc4c9d2") .. ch.key .. "|r", money(ch.gold))
+    end
+    for _, o in ipairs(others) do
+        if right:Room() <= 0 then break end
+        right:Add("|cffc4c9d2" .. o.label .. "|r", money(o.gold))
     end
 end
 
@@ -495,5 +545,6 @@ FP:On("PLAYER_ENTERING_WORLD", function()
     local c = L.Char()
     c.gold, c.seen = GetMoney and GetMoney() or c.gold, now()
     c.class = UnitClass and select(2, UnitClass("player")) or c.class
+    stampGroup(c)
     pcall(L.Prune)
 end)

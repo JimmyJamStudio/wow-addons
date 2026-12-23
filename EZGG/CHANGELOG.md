@@ -4,6 +4,12 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-23
+
+- **Auction prices are kept apart per ruleset and faction.** WoW: Forever doesn't give add-ons a server name, so characters on PvE and PvP shared one price history. Your existing prices go to the ruleset of the first character you log in with. If you've scanned on more than one ruleset, scan again on each to clear out mixed prices.
+- **The gold view adds up characters of the same ruleset and faction**, and lists your other groups separately. Characters are saved by their full name, so two with the same first name no longer share a history. Log in once on each character to sort it.
+- **The shopping list is per ruleset and faction**, and shows what another of your characters has already bought but not collected, so you don't buy it twice.
+
 ## [0.3.49] - 2026-12-23
 
 - **Mount-speed gear now sets itself up for existing players too.** If you already had one Travel Gear slot set before 0.3.48, EZGG left your other slots empty and you still had to press Auto-detect. It now fills them and keeps your own picks. To keep a slot empty, press its **x** in `/ezgg gear`.

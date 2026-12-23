@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.49"
+FP.version = "0.3.50"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -227,6 +227,50 @@ local function compareVer(a, b)
     if a1 ~= b1 then return a1 - b1 end
     if a2 ~= b2 then return a2 - b2 end
     return a3 - b3
+end
+
+-- Who you share an Auction House with. WoW: Forever has one server per ruleset and gives
+-- addons an empty realm name, so there it's the ruleset: "PvE", "PvP", "RP", "RP-PvP" or
+-- "Hardcore". Elsewhere the realm's name. "" when the game says neither.
+local realmName
+function FP.Realm()
+    if realmName then return realmName end
+    local r = GetRealmName and GetRealmName()
+    if type(r) ~= "string" then r = "" end
+    if r == "" and C_GameRules and C_GameRules.IsGameRuleActive and Enum and Enum.GameRule then
+        local known = false
+        local function active(rule)
+            local id = Enum.GameRule[rule]
+            if id == nil then return false end
+            local ok, on = pcall(C_GameRules.IsGameRuleActive, id)
+            known = known or ok
+            return ok and on == true
+        end
+        local pvp, rp, hc = active("PvPRuleset"), active("RPRuleset"), active("HardcoreRuleset")
+        if hc then r = "Hardcore"
+        elseif pvp and rp then r = "RP-PvP"
+        elseif pvp then r = "PvP"
+        elseif rp then r = "RP"
+        elseif known then r = "PvE" end
+    end
+    if r ~= "" and IsLoggedIn and IsLoggedIn() then realmName = r end   -- settled once logged in
+    return r
+end
+
+-- "Horde" or "Alliance", or nil when the game doesn't say (yet).
+function FP.Faction()
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    return (f == "Horde" or f == "Alliance") and f or nil
+end
+
+-- This character's full name. First names aren't unique on WoW: Forever; first + last is.
+function FP.CharacterName()
+    local name, last
+    if UnitNameUnmodified then name, last = UnitNameUnmodified("player") end
+    if not name and UnitName then name, last = UnitName("player") end
+    name = name or "?"
+    if type(last) == "string" and last ~= "" then return name .. " " .. last end
+    return name
 end
 
 -- Peer version check prefix (the check itself is at the end of this file).

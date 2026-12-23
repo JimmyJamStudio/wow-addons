@@ -1665,7 +1665,8 @@ function UI.UpdateShopping()
 
         local tag
         if item.done then
-            tag = "|cff33f29eBought (in mail)|r"
+            tag = (item.others or 0) > 0 and "|cff33f29eBought by another character (in mail)|r"
+                or "|cff33f29eBought (in mail)|r"
         elseif item.isVendor then
             tag = "|cff8a909eVendor item|r · or click for AH"
         elseif item.source == "craft" then
@@ -1677,6 +1678,9 @@ function UI.UpdateShopping()
         end
         if not item.done and (item.bought or 0) > 0 then
             tag = tag .. string.format(" · |cff33f29e%d in mail|r", item.bought)
+        end
+        if not item.done and (item.others or 0) > 0 then
+            tag = tag .. string.format(" · |cff33f29e%d in another character's mail|r", item.others)
         end
         r.sub:SetText(tag)
 
