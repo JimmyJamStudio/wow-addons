@@ -476,4 +476,58 @@ fails(not saidStill(), "no 'Still in Travel Gear' warning after dying")
 EquipCursorItem = realEquip
 UnitIsDeadOrGhost = nil
 
+-- 13. Your normal trinket went to the bank while you rode, and you put on another one. The
+-- old one never comes back, but that mustn't stop the next rides from swapping.
+do
+    local OTHER = "|cff0070dd|Hitem:20006::::::::60:::::::|h[Other Trinket]|h|r"
+    ITEM_INFO[20006] = { "INVTYPE_TRINKET", 134006, "Other Trinket" }
+    local function bagSlot(link)
+        for s = 1, 4 do if bagSlots[0][s] and bagSlots[0][s].hyperlink == link then return s end end
+    end
+    local db = FP.db.travel
+    equipped[8], equipped[14] = LINK[20004], LINK[20005]
+    bagSlots[0][3] = { itemID = 11122, hyperlink = LINK[11122] }
+    bagSlots[0][4] = { itemID = 20003, hyperlink = LINK[20003] }
+    db.savedNormal, db.normalSlots = {}, {}
+    fails(not db.wearing and equipped[14] == LINK[20005], "normal trinket on before the bank test")
+    mounted = true; Travel.SyncMounted()
+    fails(equipped[14] == LINK[11122], "riding with the Carrot")
+    local s = bagSlot(LINK[20005])
+    local banked = bagSlots[0][s]
+    bagSlots[0][s] = nil
+    mounted = false; Travel.SyncMounted()
+    fails(equipped[14] == LINK[11122] and db.wearing, "nothing to swap back to: Carrot stays on")
+    bagSlots[0][s] = { itemID = 11122, hyperlink = LINK[11122] }
+    equipped[14] = OTHER
+    mounted = true; Travel.SyncMounted()
+    fails(equipped[14] == LINK[11122], "the next ride still swaps the Carrot in")
+    mounted = false; Travel.SyncMounted()
+    fails(equipped[14] == OTHER and not db.wearing, "and the new trinket comes back")
+
+    -- On foot with another trinket on: the banked one is forgotten
+    db.wearing, db.savedNormal[14] = true, { id = 20005, link = LINK[20005], name = "Blackhand's Breadth" }
+    fire("PLAYER_REGEN_ENABLED")
+    fails(not db.wearing and not db.savedNormal[14] and equipped[14] == OTHER, "a banked trinket isn't waited for")
+
+    -- The game refuses the first swap: tried again shortly after
+    local real, refuse = EquipCursorItem, 3
+    EquipCursorItem = function(inv)
+        if refuse > 0 then refuse = refuse - 1; cursor = nil; return end
+        real(inv)
+    end
+    mounted = true; Travel.SyncMounted()
+    fails(equipped[14] == LINK[11122] and equipped[10] == LINK[20001], "a refused swap is tried again")
+    EquipCursorItem = real
+    mounted = false; Travel.SyncMounted()
+    fails(equipped[14] == OTHER and equipped[10] == LINK[20002], "and swaps back")
+
+    -- Zoned in already mounted, normal gear on
+    mounted = true
+    fire("PLAYER_ENTERING_WORLD")
+    fails(equipped[14] == LINK[11122], "mounted after a loading screen: Travel Gear goes on")
+    mounted = false; Travel.SyncMounted()
+    fails(equipped[14] == OTHER, "off again on foot")
+    bagSlots[0][s] = bagSlots[0][s] or banked
+end
+
 print("OK travel & spellranks")

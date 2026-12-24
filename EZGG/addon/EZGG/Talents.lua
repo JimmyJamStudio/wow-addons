@@ -282,6 +282,15 @@ function TL.Record(loud)
     if loud then
         FP:Print(string.format("Recorded %d %s talents in %d trees for the raid log analyzer.",
             found, classFile:lower(), #tabs))
+        for i, t in ipairs(tabs) do
+            local picked = {}
+            for _, n in ipairs(t.talents) do
+                if type(n.rank) == "number" and n.rank > 0 then
+                    picked[#picked + 1] = string.format("%s %d/%s", n.name or "?", n.rank, tostring(n.maxRank or "?"))
+                end
+            end
+            if #picked > 0 then FP:Print(string.format("  Tree %d: %s", i, table.concat(picked, ", "))) end
+        end
     end
     return true
 end
@@ -299,6 +308,7 @@ local function soon() tries = 0; FP:Schedule("talents", 5, attempt) end
 FP:On("PLAYER_LOGIN", soon)
 FP:On("CHARACTER_POINTS_CHANGED", soon)
 FP:On("PLAYER_TALENT_UPDATE", soon)
+FP:On("TRAIT_CONFIG_UPDATED", soon) -- Forever: talents are a trait tree, so a respec fires this
 FP:On("PLAYER_REGEN_ENABLED", function()
     if TL.pending then
         TL.pending = false

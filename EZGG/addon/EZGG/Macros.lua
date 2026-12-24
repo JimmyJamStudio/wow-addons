@@ -619,6 +619,22 @@ local function castingNow()
     return false
 end
 
+-- Is this one of your Travel Gear pieces (in any slot)?
+local function isTravelPiece(db, link)
+    for _, item in pairs(db.slots) do
+        if isSameEntry(link, item) then return true end
+    end
+    return false
+end
+
+-- Travel Gear that's in your bags instead of on you.
+local function travelWaiting(db)
+    for invSlot, item in pairs(db.slots) do
+        if travelSlotState(invSlot, item) == "bag" then return true end
+    end
+    return false
+end
+
 local lastAutoMounted = isMountedNow()
 local pendingEquip, pendingRestore = false, false
 local CONFIRM_DELAY, CONFIRM_RETRIES = 1.5, 2
@@ -667,13 +683,16 @@ function Travel.EquipTravel(quiet)
             -- Mounting in fishing gear: Fishing hands over what you wore before it, so your
             -- real gear (not the fishing hat) comes back when you dismount.
             local handed = FP.Fishing and FP.Fishing.ClaimHandoff and FP.Fishing.ClaimHandoff(invSlot)
+            local norm
             if handed then
-                local norm = { id = handed.id, link = handed.link, name = handed.name }
-                if not db.savedNormal[invSlot] then db.savedNormal[invSlot] = norm end
-                db.normalSlots[invSlot] = norm
-            elseif handed == nil and curLink then
-                local norm = makeItemEntry(curLink)
-                if not db.savedNormal[invSlot] then db.savedNormal[invSlot] = norm end
+                norm = { id = handed.id, link = handed.link, name = handed.name }
+            elseif handed == nil and curLink and not isTravelPiece(db, curLink) then
+                norm = makeItemEntry(curLink)
+            end
+            -- What you wear now is your normal gear, also when an older piece is still
+            -- remembered for this slot (banked or sold since).
+            if norm then
+                db.savedNormal[invSlot] = norm
                 db.normalSlots[invSlot] = norm
             end
             if equipBagSlotToInv(bag, slot, invSlot, travelItem) then
@@ -791,6 +810,11 @@ function Travel.RestoreNormal(quiet, auto)
                 else
                     failed[#failed + 1] = normalItem.name or (SLOT_NAME[invSlot] or "item")
                 end
+            elseif curLink and not isTravelPiece(db, curLink) then
+                -- The old piece is gone (banked, sold) and you've put on something else: that
+                -- slot is out of Travel Gear. Waiting for the old piece would stop every later swap.
+                alreadyNormal = alreadyNormal + 1
+                db.savedNormal[invSlot] = nil
             else
                 missing[#missing + 1] = normalItem.name or (SLOT_NAME[invSlot] or "item")
             end
@@ -931,6 +955,19 @@ function Travel.BlockedHere()
     return FP.UI and FP.UI.InPvPMatch and FP.UI.InPvPMatch() or false
 end
 
+-- A little after mounting (or zoning in mounted): is the Travel Gear really on? The game can
+-- quietly refuse a swap, so pieces still in your bags are tried again, twice.
+local equipTries = 0
+function Travel.ConfirmEquip()
+    local db = travelDB()
+    if db.autoSwap == false or loading or not isMountedNow() or isDeadNow() or Travel.BlockedHere()
+        or (InCombatLockdown and InCombatLockdown()) or not travelWaiting(db) then return end
+    if equipTries >= CONFIRM_RETRIES then return end
+    equipTries = equipTries + 1
+    Travel.EquipTravel(true)
+    FP:Schedule("travelequip", CONFIRM_DELAY, Travel.ConfirmEquip)
+end
+
 local fishMountSeen = false
 function Travel.SyncMounted()
     local db = travelDB()
@@ -957,7 +994,11 @@ function Travel.SyncMounted()
     lastAutoMounted = mounted
     if mounted then
         if Travel.BlockedHere() then pendingEquip = false; return end
-        if not db.wearing then Travel.EquipTravel(true) end
+        -- "wearing" can still be set from an earlier ride whose normal gear went missing, so
+        -- look at what's really on.
+        if not db.wearing or travelWaiting(db) then Travel.EquipTravel(true) end
+        equipTries = 0
+        FP:Schedule("travelequip", CONFIRM_DELAY, Travel.ConfirmEquip)
     else
         if db.wearing then Travel.RestoreNormal(true, true) end
     end
@@ -1011,6 +1052,9 @@ FP:On("PLAYER_ENTERING_WORLD", function()
             Travel.RestoreNormal(false, true)
         end
     end)
+    -- Still mounted after the loading screen: no mount event comes, so check the gear here.
+    equipTries = 0
+    FP:Schedule("travelequip", CONFIRM_DELAY, Travel.ConfirmEquip)
 end)
 -- Alive again (resurrected, or back at your corpse): finish the swap back that waited.
 -- PLAYER_ALIVE also fires on releasing your spirit, while still a ghost; that one is skipped.

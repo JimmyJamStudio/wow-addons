@@ -161,4 +161,36 @@ local saved = first.gearSamples
 InCombatLockdown = function() return true end
 G.Command("sample")
 fails(first.gearSamples == saved, "combat leaves both samples intact")
+-- Logout and /reload: bags, bank, worn links and talents, for comparing sets outside the game
+do
+    local LOC = { [13967] = "INVTYPE_FEET", [272397] = "INVTYPE_WAIST", [13444] = "", [4500] = "INVTYPE_BAG" }
+    local function link(id) return "|cnIQ3:|Hitem:" .. id .. ":904::|h[Item " .. id .. "]|h|r" end
+    local bag = { link(13967), link(13444), link(4500) }
+    C_Item = { GetItemInfoInstant = function(l) local id = tonumber(l:match("item:(%d+)")) return id, "", "", LOC[id] end }
+    C_Container = { GetContainerNumSlots = function(b) return b == 0 and 4 or 0 end,
+                    GetContainerItemLink = function(_, s) return bag[s] end }
+    C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "+20 Agility" } } } end }
+    GetInventoryItemLink = function(_, s) return s == 8 and link(16675) or nil end
+    FP.Items = { BagIDs = function() return { 0, 1 } end }
+    FP.db.bank = { at = 5, links = { link(272397) } }
+    local readable = true
+    FP.Talents = { Read = function()
+        if not readable then return 0 end
+        return 2, "HUNTER", { { talents = { { name = "Deadly Aspects", rank = 5, maxRank = 5 }, { name = "Frenzy", rank = 0 } } } }
+    end }
+    for _, fn in ipairs(handlers.PLAYER_LOGOUT) do fn() end
+    local own = FP.db.ownedGear
+    fails(#own.items == 2 and own.items[1].id == 13967 and own.items[1].from == "bags" and own.items[2].from == "bank"
+        and own.bankAt == 5, "bag and bank gear only")
+    fails(own.items[1].lines[1] == "+20 Agility" and own.worn[8]:find("16675:904"), "stats and enchants kept")
+    fails(#own.talents == 1 and own.talents[1].name == "Deadly Aspects", "picked talents only")
+    readable = false
+    G.SaveOwned()
+    fails(#FP.db.ownedGear.talents == 1, "talents not readable at logout: last ones kept")
+    bag, FP.db.bank = {}, nil
+    GetInventoryItemLink = function() end
+    G.SaveOwned()
+    fails(#FP.db.ownedGear.items == 2, "nothing readable: last save kept")
+end
+
 print("OK gear")

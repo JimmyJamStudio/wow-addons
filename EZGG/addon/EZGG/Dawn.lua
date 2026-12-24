@@ -59,6 +59,23 @@ local function equippedID(slot)
     return GetInventoryItemID and call(GetInventoryItemID, "player", slot) or nil
 end
 
+-- A trinket that's only on for the ride (Carrot on a Stick): Travel Gear swaps it in and out,
+-- so it's never the trinket to swap back to.
+local function isTravelTrinket(id)
+    local t = id and FP.db and FP.db.travel
+    for _, item in pairs(t and t.slots or {}) do
+        if item.id == id then return true end
+    end
+    return false
+end
+
+-- The trinket a slot really holds: under the Carrot, the one that comes back at dismount.
+local function underTravel(slot, id)
+    if not isTravelTrinket(id) then return id end
+    local saved = FP.db.travel.savedNormal and FP.db.travel.savedNormal[slot]
+    return saved and saved.id or nil
+end
+
 -- Bag slot of an item, or nil.
 local function findInBags(itemID)
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
@@ -119,6 +136,8 @@ function D.WorstSlot()
     if not b then return TRINKET2 end
     local pick = cfg().replace
     if pick == TRINKET1 or pick == TRINKET2 then return pick end
+    -- On a mount, judge the trinket you'll get back, not the Carrot.
+    a, b = underTravel(TRINKET1, a), underTravel(TRINKET2, b)
     local la, lb = itemLevel(a), itemLevel(b)
     if la ~= lb then return la < lb and TRINKET1 or TRINKET2 end
     local qa, qb = itemQuality(a), itemQuality(b)
@@ -168,12 +187,21 @@ function D.On()
     if not id then return false end
     local slot = D.WorstSlot()
     local prev = equippedID(slot)
-    cfg().restore = { slot = slot, itemID = prev, dawnID = id, empty = prev == nil or nil }
+    local old, empty = cfg().restore, prev == nil or nil
+    local riding = isTravelTrinket(prev)
+    if riding then
+        -- Clicked on a mount: what it really replaces is the trinket you'd get back at dismount.
+        prev = underTravel(slot, prev)
+        if IS_DAWN[prev or 0] then prev = old and old.slot == slot and old.itemID or nil end
+    end
+    cfg().restore = { slot = slot, itemID = prev, dawnID = id, empty = empty }
     if not equipToSlot(id, slot) then
-        cfg().restore = nil
+        cfg().restore = old
         FP:Print("Couldn't put " .. itemName(id) .. " on. Is the item locked or your bags busy?")
         return false
     end
+    -- Leave the Dawn trinket on at dismount, instead of swapping the old one over it.
+    if riding and FP.db.travel.savedNormal then FP.db.travel.savedNormal[slot] = nil end
     FP:Print(string.format("|cff33f29eArgent Dawn on:|r %s%s. Click the Dawn button again to swap back.",
         itemName(id), prev and (" in place of " .. itemName(prev)) or ""))
     return true
@@ -188,7 +216,7 @@ local function isTrinket(id)
     return equipLoc == "INVTYPE_TRINKET"
 end
 
--- The best trinket in your bags (highest item level, then quality), Dawn ones aside.
+-- The best trinket in your bags (highest item level, then quality), Dawn and mount ones aside.
 function D.BestBagTrinket()
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
     local best, bl, bq
@@ -196,7 +224,7 @@ function D.BestBagTrinket()
         for slot = 1, (call(C_Container.GetContainerNumSlots, bag) or 0) do
             local info = call(C_Container.GetContainerItemInfo, bag, slot)
             local id = info and info.itemID
-            if id and isTrinket(id) then
+            if id and isTrinket(id) and not isTravelTrinket(id) then
                 local l, q = itemLevel(id), itemQuality(id)
                 if not best or l > bl or (l == bl and q > bq) then best, bl, bq = id, l, q end
             end
@@ -212,6 +240,7 @@ function D.Off()
     if not id then return false end
     local r = cfg().restore
     local back = r and r.slot == slot and r.itemID or nil
+    if isTravelTrinket(back) then back = nil end   -- saved by 0.3.50 and earlier
     if back and not findInBags(back) then
         FP:Print(string.format("%s isn't in your bags any more, so here's your best trinket instead.", itemName(back)))
         back = nil
@@ -271,10 +300,12 @@ local function watchSlot(slot)
     local c = cfg()
     c.seen = c.seen or {}
     local cur = equippedID(slot)
+    if isTravelTrinket(cur) then return end   -- mounted: the slot's real trinket comes back
     if cur and IS_DAWN[cur] then
         local r = c.restore
         if not (r and r.slot == slot) then
             local prev = c.seen[slot]
+            if isTravelTrinket(prev) then prev = nil end
             c.restore = { slot = slot, itemID = prev or nil, dawnID = cur, empty = prev == false or nil }
         end
     else
@@ -298,7 +329,7 @@ FP:On("PLAYER_ENTERING_WORLD", function()
     c.seen = c.seen or {}
     for _, s in ipairs({ TRINKET1, TRINKET2 }) do
         local cur = equippedID(s)
-        if cur and not IS_DAWN[cur] then c.seen[s] = cur end
+        if cur and not IS_DAWN[cur] and not isTravelTrinket(cur) then c.seen[s] = cur end
     end
 end)
 

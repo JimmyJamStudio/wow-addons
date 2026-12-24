@@ -46,6 +46,7 @@ local ITEMS = {
     [11815] = { "Hand of Justice", 58, 3 },
     [13965] = { "Blackhand's Breadth", 62, 3 },
     [1404]  = { "Tidal Charm", 30, 2 },
+    [11122] = { "Carrot on a Stick", 99, 2 },
     [2589]  = { "Linen Cloth", 5, 1, "" },
 }
 FP.Items = { Name = function(id) return ITEMS[id] and ITEMS[id][1] or ("item " .. id) end }
@@ -202,5 +203,44 @@ fails(D.State() == nil, "no Commission, no button")
 BAGS = { [0] = { 12846 } }
 D.Config().shown = false
 fails(D.State() == nil, "hidden when turned off")
+
+-- 10. The Carrot goes on over the Commission for a ride: turning Dawn off afterwards puts your
+-- real trinket back, not the Carrot
+D.Config().shown = true
+local function equip(id, slot) C_Item.EquipItemByName(id, slot) end
+local function reset()
+    EQUIP = { [13] = 13965, [14] = 11815 }
+    BAGS = { [0] = { 12846, 11122, 1404 } }
+    FP.db.dawn.restore, FP.db.dawn.seen = nil, nil
+    FP.db.travel = { slots = { [14] = { id = 11122 } }, savedNormal = {} }
+    fire("PLAYER_ENTERING_WORLD")
+end
+reset()
+D.Toggle()
+fails(EQUIP[14] == 12846, "Commission on before the ride")
+equip(11122, 14); equip(12846, 14)          -- mount, dismount
+D.Toggle()
+fails(EQUIP[14] == 11815, "Hand of Justice back after a ride, got " .. tostring(EQUIP[14]))
+-- The Carrot saved by an older version isn't used; nor is it ever your "best" trinket
+reset()
+EQUIP[14] = 12846; BAGS[0] = { 11815, 11122, 1404 }
+FP.db.dawn.restore = { slot = 14, itemID = 11122, dawnID = 12846 }
+FP.db.dawn.seen = { [13] = 13965, [14] = 11122 }
+D.Toggle()
+fails(EQUIP[14] == 11815, "old saved Carrot ignored, best real trinket on, got " .. tostring(EQUIP[14]))
+-- Turned on while mounted: remembers the trinket under the Carrot, and stays on at dismount
+reset()
+equip(11122, 14); FP.db.travel.savedNormal[14] = { id = 11815 }
+D.Toggle()
+fails(EQUIP[14] == 12846 and not FP.db.travel.savedNormal[14], "Dawn on mid-ride, and Travel leaves it on")
+D.Toggle()
+fails(EQUIP[14] == 11815, "then off: Hand of Justice, got " .. tostring(EQUIP[14]))
+-- Same, with the Commission itself under the Carrot
+reset()
+D.Toggle()
+equip(11122, 14); FP.db.travel.savedNormal[14] = { id = 12846 }
+D.Toggle(); D.Toggle()
+fails(EQUIP[14] == 11815, "Commission under the Carrot: still Hand of Justice, got " .. tostring(EQUIP[14]))
+FP.db.travel = nil
 
 print("OK test-dawn")

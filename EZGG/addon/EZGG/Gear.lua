@@ -4,6 +4,8 @@
 --   * EZGGCharDB.gear: what this character wears, and its stats.
 --   * EZGGAccountDB.items[itemID]: name and tooltip lines of items you've worn (no names of
 --     people), so the analyzer can name the item IDs it sees in a log.
+--   * EZGGCharDB.ownedGear: gear in your bags and (when last opened) bank, with enchants, your
+--     worn item links and your talents. Saved at logout and /reload; never uploaded.
 -- Read at login and after you change gear, out of combat. /ezgg gear shows the hit summary.
 local _, FP = ...
 local G = {}
@@ -278,6 +280,7 @@ local function sample()
 end
 
 function G.Command(rest)
+    if rest and rest:lower():match("^plan%s+base%s*$") and G.Plan then return G.Plan(false, true) end
     if rest and rest:lower():match("^sample%s*$") then return sample() end
     if rest and rest:lower():match("^plan%s*$") and G.Plan then return G.Plan() end
     if rest and rest:lower():match("^ranks%s*$") and G.Plan then return G.Plan(true) end
@@ -307,6 +310,67 @@ function G.Command(rest)
     if #extra > 0 then FP:Print("  Also: " .. table.concat(extra, ", ") .. ".") end
 end
 
+---------------------------------------------------------------------------
+-- Everything you could wear, for comparing sets outside the game
+---------------------------------------------------------------------------
+local NOT_GEAR = { INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_AMMO = true, INVTYPE_NON_EQUIP = true,
+    INVTYPE_NON_EQUIP_IGNORE = true, INVTYPE_BODY = true, INVTYPE_TABARD = true }
+
+local function ownedItem(link, source)
+    link = str(link)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if not id then return nil end
+    local _, _, _, loc = call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, link)
+    loc = str(loc)
+    if not loc or not loc:find("^INVTYPE_") or NOT_GEAR[loc] then return nil end
+    local lines = {}
+    local tip = call(C_TooltipInfo and C_TooltipInfo.GetHyperlink, link)
+    for _, l in ipairs(type(tip) == "table" and type(tip.lines) == "table" and tip.lines or {}) do
+        local left, right = str(l.leftText), str(l.rightText)
+        local text = left and right and (left .. "  " .. right) or left or right
+        if text then lines[#lines + 1] = text end
+    end
+    return { id = id, link = link, loc = loc, from = source, lines = #lines > 0 and lines or nil }
+end
+
+function G.SaveOwned()
+    if not FP.db then return end
+    local own = { at = (time and time()) or 0, worn = {}, items = {} }
+    for _, s in ipairs(SLOTS) do own.worn[s[1]] = str(call(GetInventoryItemLink, "player", s[1])) end
+    local function add(link, source)
+        local it = ownedItem(link, source)
+        if it then own.items[#own.items + 1] = it end
+    end
+    if FP.Items and FP.Items.BagIDs and C_Container then
+        for _, bag in ipairs(FP.Items.BagIDs()) do
+            for slot = 1, num(call(C_Container.GetContainerNumSlots, bag)) or 0 do
+                add(call(C_Container.GetContainerItemLink, bag, slot), "bags")
+            end
+        end
+    end
+    local bank = FP.db.bank
+    own.bankAt = bank and bank.at
+    for _, link in ipairs(bank and bank.links or {}) do add(link, "bank") end
+    -- This character's talents: EZGGAccountDB.talents holds one build per class.
+    local found, class, tabs = 0, nil, nil
+    if FP.Talents and FP.Talents.Read then found, class, tabs = FP.Talents.Read() end
+    if (found or 0) > 0 then
+        own.class, own.talents = class, {}
+        for tree, t in ipairs(tabs) do
+            for _, n in ipairs(t.talents) do
+                if (n.rank or 0) > 0 then
+                    own.talents[#own.talents + 1] = { tree = tree, name = n.name, rank = n.rank, max = n.maxRank }
+                end
+            end
+        end
+    elseif FP.db.ownedGear then
+        own.class, own.talents = FP.db.ownedGear.class, FP.db.ownedGear.talents
+    end
+    -- Nothing readable (the game was already closing down): keep the last good save.
+    if next(own.worn) or #own.items > 0 then FP.db.ownedGear = own end
+end
+
+FP:On("PLAYER_LOGOUT", function() pcall(G.SaveOwned) end) -- also on /reload
 FP:On("PLAYER_LOGIN", function() FP:Schedule("gear", 8, attempt) end)
 FP:On("PLAYER_EQUIPMENT_CHANGED", function() tries = 0; FP:Schedule("gear", 3, attempt) end)
 FP:On("PLAYER_REGEN_ENABLED", function()

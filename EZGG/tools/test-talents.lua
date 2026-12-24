@@ -96,7 +96,7 @@ fails(EZGGAccountDB.talents and EZGGAccountDB.talents.classes.HUNTER, "records a
 
 -- /ezgg talents says what it recorded.
 TL.Record(true)
-fails(printed[#printed] and printed[#printed]:find("Recorded 3 hunter talents in 2 trees", 1, true), "loud record reports: " .. tostring(printed[#printed]))
+fails(table.concat(printed, "\n"):find("Recorded 3 hunter talents in 2 trees", 1, true), "loud record reports: " .. tostring(printed[#printed]))
 
 -- Later clients: talentID, name, icon, selected, available, spellID.
 function GetTalentInfo(tab, i)
@@ -167,7 +167,15 @@ fails(tr[1].points == 5 and tr[2].points == 35 and tr[3].points == 6, "points pe
 fails(tr[1].talents[1].talentID == 104960 and tr[1].talents[1].name == "Deadly Aspects"
     and tr[1].talents[1].rank == 5 and tr[1].talents[1].maxRank == 5, "node ID, name and rank kept")
 fails(tr[1].talents[1].lines and tr[1].talents[1].lines[1]:find("19552", 1, true), "spell description kept")
-fails(printed[#printed]:find("Recorded 5 hunter talents in 3 trees", 1, true), "loud: " .. tostring(printed[#printed]))
+local said = table.concat(printed, "\n")
+fails(said:find("Recorded 5 hunter talents in 3 trees", 1, true), "loud: " .. said)
+fails(said:find("Tree 1: Deadly Aspects 5/5", 1, true) and not said:find("Bestial Wrath", 1, true), "lists what you picked: " .. said)
+-- A respec on Forever only fires TRAIT_CONFIG_UPDATED.
+NODES[104960].rank, NODES[104961].rank = 4, 1
+fire("TRAIT_CONFIG_UPDATED")
+fails(EZGGAccountDB.talents.classes.HUNTER.tabs[1].talents[1].rank == 4, "respec recorded")
+NODES[104960].rank, NODES[104961].rank = 5, 0
+fire("TRAIT_CONFIG_UPDATED")
 local pts = TL.PointsByTree()
 fails(pts and pts[2] == 35, "points by tree for Raid readiness")
 -- The Legacy Tree (profession perks) is never read as class talents.
