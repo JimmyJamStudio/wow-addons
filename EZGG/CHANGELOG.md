@@ -7,6 +7,7 @@ All notable changes to **EZGG** are documented in this file.
 - **Turning the Argent Dawn button off no longer puts on your Carrot on a Stick.** If you rode with the Commission on, EZGG forgot which trinket it had replaced. It now remembers your real one, and never picks mount gear instead. Turning Dawn on while mounted now keeps it on when you dismount.
 - **Mount gear could stop swapping for good.** If the trinket, gloves or boots you wore before a ride went to the bank or got sold, EZGG kept waiting to put them back and skipped every later swap. It now goes by what you're wearing. It also tries again if the game refuses a swap, and checks your gear when you zone in mounted.
 - **EZGG saves the gear in your bags and your talents** when you log out or `/reload`, next to the bank gear it already kept, so you can compare sets outside the game. It stays on your computer.
+- `/ezgg gear plan base` compares Hunter gear without enchants, so an unenchanted upgrade isn't hidden by the enchant on your old piece. On other classes the gear plan now says it only covers Hunters so far.
 - `/ezgg talents` now lists the talents you've picked, and a respec is recorded right away.
 
 ## [0.3.50] - 2026-12-23

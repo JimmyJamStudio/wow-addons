@@ -357,6 +357,7 @@ local HELP = {
     "/ezgg rep - reputation gained in the last hour, with rep per kill (recorded automatically)",
     "/ezgg gear - your hit chance and which items give it (your gear is recorded for the raid log analyzer)",
     "/ezgg gear plan - Hunter gear swaps for 8% hit with current talents (/ezgg gear ranks compares Surefooted ranks)",
+    "/ezgg gear plan base - Compare Hunter gear without enchants",
     "/ezgg gear sample - save a local gear test before and after a swap (keeps two per character)",
     "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
     "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",

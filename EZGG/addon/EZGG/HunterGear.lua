@@ -22,8 +22,10 @@ function G.Ranks()
     return sure, aim
 end
 
-local function readItem(link, aim, source)
-    local info = C_TooltipInfo.GetHyperlink(link)
+local function readItem(link, aim, source, base)
+    -- Clear only the enchant field. Keep suffixes and the original link for chat.
+    local query = base and link:gsub("(item:%d+:)%d+", "%1", 1) or link
+    local info = C_TooltipInfo.GetHyperlink(query)
     if not (info and info.lines and info.lines[2]) then return end
     local lines = {}
     local it = { name = info.lines[1].leftText, link = link, source = source,
@@ -35,7 +37,7 @@ local function readItem(link, aim, source)
         if s:find("^classes:") and not s:find("hunter") then it.invalid = true end
         if s:find("set%s*:") then
             it.set = true
-        elseif not s:find("spell") and not s:find("against") and not s:find("^use:") and not s:find("chance on hit")
+        elseif not (base and s:find("^%s*enchanted:")) and not s:find("spell") and not s:find("against") and not s:find("^use:") and not s:find("chance on hit")
             and not s:find("for %d+ sec") then
             lines[#lines + 1] = s
             it.agi = it.agi + (tonumber(s:match("%+(%d+) agility") or s:match("agility %+(%d+)")) or 0)
@@ -117,8 +119,12 @@ local function optimize(groups, baseHit, wornBeast, currentRank)
     return best, highest, future
 end
 
-function G.Plan(compareRanks)
+function G.Plan(compareRanks, base)
     if InCombatLockdown and InCombatLockdown() then FP:Print("Run the gear plan out of combat."); return end
+    local _, class = FP.Talents.Read()
+    if class and class ~= "HUNTER" then
+        FP:Print("The gear plan only knows ranged Hunters so far. /ezgg gear shows hit, crit and set bonuses for every class."); return
+    end
     local rank, aim = G.Ranks()
     if not rank or not aim or not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then
         FP:Print("Ranged Hunter plan needs readable Surefooted, Careful Aim and item tooltips."); return
@@ -126,14 +132,20 @@ function G.Plan(compareRanks)
     local rec, complete = G.Record()
     if not complete then FP:Print("Waiting for gear tooltips. Retry /ezgg gear plan."); return end
     local summary = G.HitSummary(rec)
-    if summary.rating > 0 then FP:Print("Raw hit rating needs a conversion. Cannot safely compare these outfits."); return end
     local groups, wornBeast, missing = {}, 0, 0
     for _, slot in ipairs(G.SLOTS) do
         local k = slot[1]
-        if k < 16 and rec.slots[k] then
+        local it
+        if (base or k < 16) and rec.slots[k] then
             local link = GetInventoryItemLink("player", k)
-            local it = link and readItem(link, aim, "worn")
+            it = link and readItem(link, aim, "worn", base)
             if not it then FP:Print("Missing equipped item data. Retry /ezgg gear plan."); return end
+            if base then
+                summary.total = summary.total - rec.slots[k].hit + it.hit
+                summary.rating = summary.rating - rec.slots[k].hitRating + it.rating
+            end
+        end
+        if it and k < 16 then
             wornBeast = wornBeast + it.beast
             local key = (k == 12 or k == 14) and k-1 or k
             local group = groups[key] or {options={}}
@@ -142,6 +154,8 @@ function G.Plan(compareRanks)
             groups[key] = group
         end
     end
+    if summary.rating > 0 then FP:Print("Raw hit rating needs a conversion. Cannot safely compare these outfits."); return end
+    if base then FP:Print("Comparing all gear without enchants.") end
     local function consider(link, source)
         local _, _, _, loc = C_Item.GetItemInfoInstant(link)
         local group = groups[slots[loc]]
@@ -149,7 +163,7 @@ function G.Plan(compareRanks)
         local name, _, _, _, level, _, _, _, _, _, _, class, sub = C_Item.GetItemInfo(link)
         if not name then missing = missing + 1; return end
         if (level or 0) > UnitLevel("player") or (class == 4 and sub == 4) then return end
-        local it = readItem(link, aim, source)
+        local it = readItem(link, aim, source, base)
         if not it then missing = missing + 1; return end
         if not it.invalid and it.rating == 0 then group.options[#group.options+1] = it end
     end

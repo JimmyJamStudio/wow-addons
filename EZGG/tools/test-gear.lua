@@ -135,6 +135,17 @@ printed = {}
 G.Command("ranks")
 all = table.concat(printed, "\n")
 fails(all:find("0/3 · 8.1% hit · -74 ranged AP",1,true), "without belt lose 30 set AP plus wrist enchant and agility")
+-- Base mode removes a weapon hit enchant as well as stats on either side of a swap.
+FP.Talents.Read = function() return 2, "HUNTER", {{talents={
+    {name="Surefooted",rank=0}, {name="Careful Aim",rank=5}
+}}} end
+gear[16][3] = "Enchanted: Improves your chance to hit by 1.0%."
+gear[13211][5] = "Enchanted: Agility +10"
+printed = {}
+G.Command("plan base")
+all = table.concat(printed, "\n")
+fails(all:find("6.1% hit now",1,true) and all:find("8.1% hit · -60 ranged AP",1,true)
+    and all:find("Wrist -> item:13211",1,true), "ignore worn and bag enchants while retaining set loss")
 -- The two measurements follow the character, including when another alt
 -- has the same class. Missing spell APIs must not become fabricated zeros.
 local power, rank = 11, 2
@@ -161,6 +172,16 @@ local saved = first.gearSamples
 InCombatLockdown = function() return true end
 G.Command("sample")
 fails(first.gearSamples == saved, "combat leaves both samples intact")
+-- Other classes are told plainly
+do
+    local read = FP.Talents.Read
+    InCombatLockdown = function() return false end
+    FP.Talents.Read = function() return 2, "MAGE", {} end
+    printed = {}
+    G.Command("plan")
+    fails(#printed == 1 and printed[1]:find("every class", 1, true), "not a Hunter: says so and points to /ezgg gear")
+    FP.Talents.Read = read
+end
 -- Logout and /reload: bags, bank, worn links and talents, for comparing sets outside the game
 do
     local LOC = { [13967] = "INVTYPE_FEET", [272397] = "INVTYPE_WAIST", [13444] = "", [4500] = "INVTYPE_BAG" }
