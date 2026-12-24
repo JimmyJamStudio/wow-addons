@@ -5,7 +5,7 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "ezgg-data"
-database_id = "REPLACE_AFTER_CREATE"
+database_id = "4d8656b6-9842-43f3-82a0-418d9cc9f1ed"
 
 [[r2_buckets]]
 binding = "FILES"

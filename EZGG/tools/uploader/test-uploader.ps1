@@ -71,6 +71,11 @@ Check "market drops watch list" (-not ($market -match 'watch'))
 
 Check "ledger is never selected" ($null -eq (Select-SavedTable $split "EZGGAccountDB" $TesterParts.EZGGAccountDB))
 
+$tips = "[""l""] = {`r`n""Wand"",`r`n""|cff00ff00<Made by Some Player>|r"",`r`n""|cnGREEN:<Made by Other Player>|r"", -- [3]`r`n""Chance on hit: <5 sec"",`r`n},`r`n"
+$clean = Remove-NameLines $tips
+Check "crafter names are removed" (-not ($clean -match 'Player'))
+Check "other item text stays" ($clean -match '"Wand"' -and $clean -match '<5 sec' -and $clean -match '\},')
+
 # The rebuilt text must still be valid Lua with the same values.
 $luajit = (Get-Command luajit -ErrorAction SilentlyContinue).Source
 if ($luajit) {

@@ -4,6 +4,7 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+- Item text EZGG saves no longer includes the "Made by" line of crafted gear, which holds a player's name.
 - **Lures: vendors now offer the strongest one your Fishing skill can use**, not the cheapest. You can also choose which lure to buy, from the arrow on the vendor panel or under Buy at vendors in `/ezgg`.
 - **Turning the Argent Dawn button off no longer puts on your Carrot on a Stick.** If you rode with the Commission on, EZGG forgot which trinket it had replaced. It now remembers your real one, and never picks mount gear instead. Turning Dawn on while mounted now keeps it on when you dismount.
 - **Mount gear could stop swapping for good.** If the trinket, gloves or boots you wore before a ride went to the bank or got sold, EZGG kept waiting to put them back and skipped every later swap. It now goes by what you're wearing. It also tries again if the game refuses a swap, and checks your gear when you zone in mounted.

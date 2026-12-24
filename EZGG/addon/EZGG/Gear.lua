@@ -34,6 +34,11 @@ local function isGray(c)
     return type(c) == "table" and c.r and math.abs(c.r - c.g) < 0.05 and math.abs(c.g - c.b) < 0.05 and c.r < 0.6
 end
 
+-- "<Made by Someone>" and the like: player names, which are never saved.
+local function hasPlayerName(text)
+    return text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", ""):find("^%s*<.*>%s*$") ~= nil
+end
+
 -- Tooltip lines of the item in an equipment slot: { "text", ... } and, per line, whether it's
 -- an inactive set bonus (shown gray). nil when the tooltip isn't ready yet.
 local function slotLines(slot)
@@ -44,7 +49,7 @@ local function slotLines(slot)
     for _, l in ipairs(info.lines) do
         local left, right = str(l.leftText), str(l.rightText)
         local text = left and right and (left .. "  " .. right) or left or right
-        if text then
+        if text and not hasPlayerName(text) then
             lines[#lines + 1] = text
             if text:find("Set%s*:") and isGray(l.leftColor) then inactive[#lines] = true end
         end
@@ -328,7 +333,7 @@ local function ownedItem(link, source)
     for _, l in ipairs(type(tip) == "table" and type(tip.lines) == "table" and tip.lines or {}) do
         local left, right = str(l.leftText), str(l.rightText)
         local text = left and right and (left .. "  " .. right) or left or right
-        if text then lines[#lines + 1] = text end
+        if text and not hasPlayerName(text) then lines[#lines + 1] = text end
     end
     return { id = id, link = link, loc = loc, from = source, lines = #lines > 0 and lines or nil }
 end

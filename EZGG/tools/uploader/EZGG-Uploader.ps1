@@ -26,7 +26,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-$DefaultEndpoint = "https://ezgg-data.REPLACE.workers.dev"
+$DefaultEndpoint = "https://ezgg-data.immy-am-tudio.workers.dev"
 $Home_      = if ($env:EZGG_UPLOADER_HOME) { $env:EZGG_UPLOADER_HOME } else { Join-Path $env:LOCALAPPDATA "EZGG-Uploader" }
 $ConfigFile = Join-Path $Home_ "config.json"
 $StateFile  = Join-Path $Home_ "state.json"
@@ -147,6 +147,10 @@ function Split-SavedVariables([string]$text) {
     return $result
 }
 
+# Crafted items say "<Made by Someone>" in their tooltip: drop those lines, so no player's name is sent.
+$NameLineRx = New-Object Text.RegularExpressions.Regex('(?m)^[ \t]*(?:\[\d+\] = )?"(?:\|c[0-9A-Fa-f]{8}|\|cn[^:"]*:)?\s*<[^"\r\n]*>\s*(?:\|r)?",?[^\r\n]*\r?\n')
+function Remove-NameLines([string]$text) { return $NameLineRx.Replace($text, "") }
+
 function Get-EntryKey([string]$entry) {
     if ($entry -match '^\s*\["((?:[^"\\]|\\.)*)"\]\s*=') { return $Matches[1] }
     if ($entry -match '^\s*\[(-?\d+)\]\s*=') { return $Matches[1] }
@@ -223,6 +227,7 @@ function Get-Payloads($cfg) {
             $market = Select-SavedTable $split "EZGGMarketDB" $TesterParts.EZGGMarketDB
             if ($market) { $items.Add(@{ Kind = "market"; Source = $acctId; Label = "AH and vendor prices"; Bytes = $utf8.GetBytes($market) }) }
             $account = Select-SavedTable $split "EZGGAccountDB" $TesterParts.EZGGAccountDB
+            if ($account) { $account = Remove-NameLines $account }
             if ($account) { $items.Add(@{ Kind = "account"; Source = $acctId; Label = "talent trees and item text"; Bytes = $utf8.GetBytes($account) }) }
             if ($isOwner) { $items.Add(@{ Kind = "full-account"; Source = $acct.Name; Label = "full account file (backup)"; Path = $accFile }) }
         }
