@@ -190,9 +190,8 @@ function M.SellersHere(cat)
     local Q = QDB()
     local area = areaForMap(map)
     if not (Q and Q.Item and Q.Item.vendors and Q.Npc and area) then return out end
-    local level = UnitLevel("player")
     for itemID, s in pairs((FP.db.seen or {})[cat] or {}) do
-        if (s.l or 0) <= level then
+        if FP.Items.CanUse(itemID, s.l) then
             local ok, npcs = pcall(Q.Item.vendors, itemID)
             for _, npc in ipairs(ok and npcs or {}) do
                 if not out[npc] and not (FP.db.vendors and FP.db.vendors[npc]) then
@@ -268,12 +267,16 @@ function M.Offers()
     local offers = {}
     for _, row in ipairs(short) do
         local prefer = FP.Items.PICKABLE[row.key] and row.cfg.prefer
-        local best, picked
+        local best, picked, few
         for _, s in ipairs(stock[row.key] or {}) do
             if prefer and s.id == prefer then picked = s end
-            if s.usable and (not best or s.rank > best.rank
-                or (s.rank == best.rank and s.info.price < best.info.price)) then
-                best = s
+            local usable = s.usable and (row.key ~= "lure" or FP.Items.CanUse(s.id))
+            -- Vendors stock the strongest lure one at a time: only when there's enough of it.
+            local n = s.info.numAvailable
+            local scarce = row.key == "lure" and n and n >= 0 and n < row.target - row.count or false
+            if usable and (not best or (few and not scarce) or (few == scarce and (s.rank > best.rank
+                or (s.rank == best.rank and s.info.price < best.info.price)))) then
+                best, few = s, scarce
             end
         end
         local choice = picked or best
@@ -467,7 +470,7 @@ local function makeRow(i)
             if a.level ~= b.level then return a.level > b.level end
             return (a.name or "") < (b.name or "")
         end)
-        FP.UI.PickList(self, FP.UI.BuyEntries(choices), function(value)
+        FP.UI.PickList(self, FP.UI.BuyEntries(choices, o.row.key), function(value)
             o.row.cfg.prefer = value or nil
             M.Update()
             FP.UI.Update()
@@ -508,9 +511,11 @@ local function makeRow(i)
                     GameTooltip:AddLine("Your pick", 0.2, 1, 0.6)
                 end
             elseif o.pickMissing then
-                GameTooltip:AddLine("This vendor doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. "), so this is the highest tier for your level.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("This vendor doesn't sell your pick (" .. FP.Items.Name(o.row.cfg.prefer) .. "), so this is the best one here you can use.", 1, 0.82, 0, true)
             elseif o.expectedRank then
                 GameTooltip:AddLine("Highest tier for your level (" .. rankText(o.row.key, o.expectedRank) .. ")", 0.2, 1, 0.6)
+            elseif o.row.key == "lure" then
+                GameTooltip:AddLine(string.format("Best lure here for your Fishing skill (+%d)", o.rank or 0), 0.2, 1, 0.6)
             else
                 GameTooltip:AddLine("Best for your level", 0.2, 1, 0.6)
             end

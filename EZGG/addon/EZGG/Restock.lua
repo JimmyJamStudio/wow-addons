@@ -159,7 +159,7 @@ local function shortScreenText(rows)
 end
 
 -- Could you fix this shortage in the town you're in? A vendor here sells it,
--- or the bank has some. Tracked items and lures we can't look up, so yes.
+-- or the bank has some. Tracked items we can't look up, so yes.
 function R.CanGetHere(row)
     if row.bank > 0 or not FP.Items.PICKABLE[row.key] then return true end
     return FP.Merchant and FP.Merchant.SellersText and FP.Merchant.SellersText(row.key) ~= nil

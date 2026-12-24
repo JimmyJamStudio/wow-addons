@@ -228,6 +228,13 @@ end
 function UI.ItemText(id, name, level)
     local icon = FP.Items.Icon(id)
     local t = (icon and ("|T" .. icon .. ":14|t ") or "") .. (name or FP.Items.Name(id))
+    local lure = FP.Items.Lure and FP.Items.Lure(id)
+    if lure then
+        if not FP.Items.CanUse(id) then
+            return "|cff808080" .. t .. " (needs Fishing " .. lure.req .. ")|r"
+        end
+        return t .. " |cff8a909e+" .. lure.bonus .. "|r"
+    end
     if level and level > 0 then
         if level > UnitLevel("player") then
             t = "|cff808080" .. t .. " (level " .. level .. ")|r"
@@ -239,8 +246,9 @@ function UI.ItemText(id, name, level)
 end
 
 -- The "Buy" choice for a category: auto (best for your level) or one item.
-function UI.BuyEntries(choices)
-    local entries = { { text = "|cff33f29eBest for my level (auto)|r", value = false,
+function UI.BuyEntries(choices, cat)
+    local entries = { cat == "lure" and { text = "|cff33f29eBest for my Fishing skill (auto)|r", value = false,
+                        tip = "Buys the strongest lure the vendor sells that your Fishing skill can use." } or { text = "|cff33f29eBest for my level (auto)|r", value = false,
                         tip = "Buys the highest-level item the vendor sells that you can use." } }
     for _, ch in ipairs(choices) do
         entries[#entries + 1] = { text = UI.ItemText(ch.id, ch.name, ch.level), id = ch.id, value = ch.id }
@@ -260,6 +268,11 @@ function UI.SeenChoices(cat)
             out[#out + 1] = { id = id, name = s.n, level = s.l or 0 }
         end
     end
+    -- There are only a few lures: list them all, also before you've met a vendor.
+    if cat == "lure" and FP.Fishing and FP.Fishing.LURES then
+        out = {}
+        for _, l in ipairs(FP.Fishing.LURES) do out[#out + 1] = { id = l.id, name = l.name, level = l.bonus } end
+    end
     table.sort(out, function(a, b)
         if a.level ~= b.level then return a.level > b.level end
         return (a.name or "") < (b.name or "")
@@ -269,7 +282,7 @@ end
 
 function UI.PreferText(cat, cfg)
     local id = cfg and cfg.prefer
-    if not id then return "|cff33f29eBest for level|r" end
+    if not id then return cat == "lure" and "|cff33f29eBest for skill|r" or "|cff33f29eBest for level|r" end
     local s = FP.db.seen and FP.db.seen[cat]
     return UI.ItemText(id, s and s[id] and s[id].n)
 end
@@ -3632,7 +3645,7 @@ local function catRow(i)
     r.buy = T.Button(r, 178, 20, "", { small = true, align = "LEFT" })
     r.buy:SetPoint("LEFT", 432, 0)
     r.buy:SetScript("OnClick", function(self)
-        UI.PickList(self, UI.BuyEntries(UI.SeenChoices(r.key)), function(value)
+        UI.PickList(self, UI.BuyEntries(UI.SeenChoices(r.key), r.key), function(value)
             r.cfg.prefer = value or nil
             FP:Refresh()
         end)
@@ -3640,7 +3653,9 @@ local function catRow(i)
     r.buy:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine("What to buy at vendors")
-        GameTooltip:AddLine("Best for level picks the highest-level item the vendor sells that you can use. Pick an item to always buy that one; if a vendor doesn't sell it, the best for your level is offered instead.", 1, 1, 1, true)
+        if r.key == "lure" then
+            GameTooltip:AddLine("Best for skill picks the strongest lure the vendor sells that your Fishing skill can use. Pick a lure to always buy that one; if a vendor doesn't sell it, the best one there is offered instead.", 1, 1, 1, true)
+        else GameTooltip:AddLine("Best for level picks the highest-level item the vendor sells that you can use. Pick an item to always buy that one; if a vendor doesn't sell it, the best for your level is offered instead.", 1, 1, 1, true) end
         if r.cfg.prefer then
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Your pick: " .. FP.Items.Name(r.cfg.prefer), 0.2, 0.95, 0.62)

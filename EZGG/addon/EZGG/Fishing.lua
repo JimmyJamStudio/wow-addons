@@ -43,6 +43,8 @@ local FISHING_LURES = {
     { id = 6529, bonus = 25,  name = "Shiny Bauble",               req = 0 },
 }
 
+F.LURES = FISHING_LURES
+
 -- Base Fishing skill (skill line 356), or nil when the client can't tell us.
 local function fishingSkill()
     if not (GetProfessions and GetProfessionInfo) then return nil end
@@ -57,6 +59,7 @@ local function fishingSkill()
     end
     return nil
 end
+F.Skill = fishingSkill
 
 local castBtn          -- hidden SecureActionButtonTemplate: EZGGFishCastBtn
 local keyOwner         -- SecureHandlerStateTemplate: owns the fish key's priority override bindings

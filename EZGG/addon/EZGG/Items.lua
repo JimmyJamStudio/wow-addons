@@ -125,7 +125,7 @@ function Items.Classify(id)
         c.cats.ammo = true
         c.ammoType = subClassID
     end
-    if LURES[id] then c.cats.lure = true end
+    if LURES[id] then c.cats.lure, c.id = true, id end
     cache[id] = c
     return c
 end
@@ -352,10 +352,31 @@ function Items.CountAll(bagIDs, links)
     return out
 end
 
--- How "good" an item is within a category: required level, or item level for
--- pet food (most pet food has no level requirement).
+-- A lure's data from Fishing.lua: { id, bonus, name, req } (req = Fishing skill), or nil.
+function Items.Lure(id)
+    for _, l in ipairs(FP.Fishing and FP.Fishing.LURES or {}) do
+        if l.id == id then return l end
+    end
+end
+
+-- Can you use it yet? Lures need Fishing skill, everything else a character level.
+function Items.CanUse(id, level)
+    local lure = Items.Lure(id)
+    if lure then
+        local skill = FP.Fishing.Skill and FP.Fishing.Skill()
+        return not skill or skill >= (lure.req or 0)
+    end
+    return (level or 0) <= UnitLevel("player")
+end
+
+-- How "good" an item is within a category: required level, item level for pet food
+-- (most pet food has no level requirement), or the Fishing bonus for lures.
 function Items.Rank(cat, c)
     if not c then return 0 end
+    if cat == "lure" then
+        local lure = Items.Lure(c.id)
+        return lure and lure.bonus or 0
+    end
     return (cat == "petfood" and c.itemLevel or c.minLevel) or 0
 end
 
@@ -405,7 +426,7 @@ function Items.RankLabel(cat, rank)
 end
 
 -- Categories where you can choose which item to buy.
-Items.PICKABLE = { food = true, drink = true, petfood = true, ammo = true, bandage = true, healpot = true, manapot = true }
+Items.PICKABLE = { food = true, drink = true, petfood = true, ammo = true, bandage = true, healpot = true, manapot = true, lure = true }
 
 -- Remember items seen at vendors or carried, per category, so the "Buy" picker
 -- can offer them later: FP.db.seen[cat][itemID] = { n = name, l = rank, v = fromUnlimitedVendor }.

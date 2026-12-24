@@ -323,4 +323,47 @@ do
     _G.Enum, _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, _G.NUM_BAG_SLOTS = realEnum, realTotal, realNum
 end
 
+-- Lures: the strongest one your Fishing skill can use, not the cheapest; or your pick
+do
+    local skill = 300
+    FP.Fishing = { Skill = function() return skill end, LURES = {
+        { id = 6533, bonus = 100, req = 100, name = "Aquadynamic Fish Attractor" },
+        { id = 6532, bonus = 75, req = 100, name = "Bright Baubles" },
+        { id = 6530, bonus = 50, req = 50, name = "Nightcrawlers" },
+        { id = 6529, bonus = 25, req = 0, name = "Shiny Bauble" } } }
+    for _, l in ipairs(FP.Fishing.LURES) do ITEM_DB[l.id] = { l.name, 10, 0, 0, 8, "Lure", 20 } end
+    FP.db.cats.lure = { enabled = true, min = 3, target = 10 }
+    FP.Restock.VendorNeeds = function()
+        return { { key = "lure", label = "Fishing lures", count = 6, target = 10, cfg = FP.db.cats.lure } }
+    end
+    playerMoney = 500000
+    merchantStock = {
+        { id = 6530, name = "Nightcrawlers", price = 100 },
+        { id = 6532, name = "Bright Baubles", price = 250 },
+        { id = 6529, name = "Shiny Bauble", price = 50 },
+        { id = 6533, name = "Aquadynamic Fish Attractor", price = 203, numAvailable = 1 },
+    }
+    local function pick() local o = M.Offers()[1]; return o and o.id, o end
+    local id, o = pick()
+    fails(id == 6532 and o.buys == 4, "skill 300: 4 Bright Baubles, got " .. tostring(id))
+    merchantStock[4].numAvailable = 5
+    fails(pick() == 6533, "enough Attractors in stock: the strongest one")
+    merchantStock[4].numAvailable = 1
+    skill = 60
+    fails(pick() == 6530, "skill 60: Nightcrawlers")
+    skill = 1
+    fails(pick() == 6529, "skill 1: Shiny Bauble")
+    skill = nil
+    fails(pick() == 6532, "skill unknown: goes by what the vendor says you can use")
+    skill = 300
+    FP.db.cats.lure.prefer = 6530
+    id, o = pick()
+    fails(id == 6530 and o.picked, "your pick wins")
+    fails(FP.db.seen.lure[6532].l == 75, "vendor lures are remembered with their bonus")
+    FP.db.cats.lure.prefer = nil
+    merchantStock = { merchantStock[4] }
+    id, o = pick()
+    fails(id == 6533 and o.buys == 1, "only a limited one here: still offered")
+end
+
 print("OK: merchant tier warnings & auto-buy tests passed")
