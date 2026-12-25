@@ -182,6 +182,44 @@ K.Changed()
 fails(not K.Reasons(22047), "completed downstream quest (8995) clears Top Piece of Amulet warning")
 fails(K.Reasons(22057) and K.Reasons(22057)[1].kind == "future", "reusable Brazier of Invocation (22057) stays protected permanently")
 
+-- Cache of Mau'ari: locked by itself, so deleting it is blocked; /ezgg unlock still works.
+clearedCursor, hiddenPopup = false, nil
+fails(K.IsLocked(12384), "Cache of Mau'ari is locked")
+fails(K.CheckDelete("DELETE_ITEM", 12384, "Cache of Mau'ari") and clearedCursor, "deleting the Cache is blocked")
+bags[12384] = 1
+local inList = false
+for _, it in ipairs(K.LockedList()) do if it.id == 12384 and it.unlockable then inList = true end end
+fails(inList, "a carried Cache is on the locked list")
+fails(K.Unlock(12384) and not K.IsLocked(12384), "the Cache can be unlocked")
+fails(not K.CheckDelete("DELETE_ITEM", 12384, "Cache of Mau'ari"), "and then deleted")
+K.Lock(12384); FP.db.keep.locked[12384] = nil
+fails(K.IsLocked(12384), "locking again brings the guard back")
+bags[12384] = nil
+
+-- Rep turn-ins are kept until Exalted with that faction.
+local standing = {}
+C_Reputation = { GetFactionDataByID = function(f) return standing[f] and { reaction = standing[f] } or nil end }
+K.Changed()
+fails(K.Reasons(21377) and K.Reasons(21377)[1].text:find("Timbermaw", 1, true), "feathers kept with an unknown faction")
+standing[576] = 7
+K.Changed()
+fails(K.Reasons(21377), "feathers kept at Revered")
+standing[576] = 8
+K.Changed()
+fails(not K.Reasons(21377) and not K.Reasons(21383), "Timbermaw items clear at Exalted")
+fails(K.Reasons(12840) and K.Reasons(12431), "other turn-ins stay marked")
+fails(not K.CheckDelete("DELETE_ITEM", 12840, "Minion's Scourgestone"), "turn-ins warn, but aren't blocked")
+
+-- Secrets: items by ID, and by name when the ID isn't known.
+NAMES[77] = "Ancient Hilt"
+bags[77] = 1
+FP.Secrets = { KeepItems = function() return { [264908] = { { why = "Secret: Dawn Waker", need = 1 } } }, { ["ancient hilt"] = "Secret: Dawn Waker" } end }
+K.Changed()
+fails(K.Reasons(264908) and K.Reasons(77) and K.Reasons(77)[1].text:find("Dawn Waker", 1, true), "secret items are kept")
+fails(not K.Reasons(4), "linen still isn't kept")
+FP.Secrets, bags[77] = nil, nil
+K.Changed()
+
 -- Blizzard reuses bag buttons: reopening a bag can put a marked button on an empty slot, no event
 K.Lock(1, "test")
 K.Changed()

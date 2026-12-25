@@ -15,6 +15,12 @@ local ICON_WORG    = "Interface\\Icons\\Ability_Mount_BlackDireWolf"
 local ICON_SPIDER  = "Interface\\Icons\\INV_Misc_Web_01"
 local ICON_CHICKEN = "Interface\\Icons\\INV_Misc_Birdbeck_01"
 local ICON_HEARTH  = "Interface\\Icons\\INV_Misc_Rune_01"
+local ICON_KATANA  = "Interface\\Icons\\INV_Sword_35"
+local ICON_TORCH   = "Interface\\Icons\\INV_Torch_Lit"
+local ICON_BANDANA = "Interface\\Icons\\INV_Misc_Bandana_03"
+local ICON_SIGN    = "Interface\\Icons\\INV_Misc_Note_01"
+local ICON_REDBAG  = "Interface\\Icons\\INV_Misc_Bag_10_Red"
+local ICON_DAWN    = "Interface\\Icons\\INV_Sword_39"
 local ICON_SECRET  = "Interface\\Icons\\INV_Misc_Map_01"
 
 -- Zones: { areaID, name, color }
@@ -37,6 +43,18 @@ local Z = {
     FERALAS      = { 357,   "Feralas",             "|cff4ade80" },
     HINTERLANDS  = { 47,    "The Hinterlands",     "|cff4ade80" },
     EPL          = { 139,   "Eastern Plaguelands", "|cffc084fc" },
+    SHENDRALAS   = { 16651, "Shen'dralas",         "|cffc084fc" },
+    DUSKWOOD     = { 10,    "Duskwood",            "|cff60a5fa" },
+    DUSTWALLOW   = { 15,    "Dustwallow Marsh",    "|cff60a5fa" },
+    ALCAZ        = { 16620, "Alcaz Prison",        "|cff33f29e" },
+    ORGRIMMAR    = { 1637,  "Orgrimmar",           "|cfff97316" },
+    STORMWIND    = { 1519,  "Stormwind City",      "|cff60a5fa" },
+    BRD          = { 1584,  "Blackrock Depths",    "|cfff97316" },
+    WINTERSPRING = { 618,   "Winterspring",        "|cff38bdf8" },
+    ASHENVALE    = { 331,   "Ashenvale",           "|cff4ade80" },
+    DARKSHORE    = { 148,   "Darkshore",           "|cff60a5fa" },
+    AZSHARA      = { 16,    "Azshara",             "|cfff97316" },
+    DIREMAUL     = { 2557,  "Dire Maul",           "|cff4ade80" },
 }
 
 local function playerFaction()
@@ -333,6 +351,412 @@ local function buildCatalog(faction)
             },
         },
         {
+            -- The die-with-the-sword step comes from player guides; Wowhead's quest text only hints at it.
+            key        = "ghost_katana",
+            title      = "Ghost Katana",
+            category   = "Weapon",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 42,
+            icon       = ICON_KATANA,
+            rewardName = "Spectral Magister's Commission",
+            doneQuest  = 96060,
+            keep       = { 258734, 271992 }, -- Unfinished Masterwork Sword, the second Phantasmal Blade
+            summary    = "A ghostly one-hand sword that players call the katana. To earn it, you have to die while carrying a blacksmith's unfinished blade. Guides say the first quest opens at level 35 and the rest at 42.",
+            steps = {
+                {
+                    title  = "Pick up: Phantasmal Problems",
+                    quests = { 93450, 93451 },
+                    where  = { Z.SHENDRALAS, 42.0, 79.0, "Vindael (blacksmith)" },
+                    todo   = "Find Vindael, a blacksmith in Shen'dralas, and accept Phantasmal Problems. Then take the Unfinished Masterwork Sword from the anvil.",
+                },
+                {
+                    title  = "Die with the sword in your bags",
+                    manual = true,
+                    sticky = true,
+                    item   = 258735,
+                    where  = { Z.SHENDRALAS, 42.0, 79.0, "Near Vindael" },
+                    todo   = "With the Unfinished Masterwork Sword in your bags, die and release your spirit. The sword turns into the Phantasmal Blade.",
+                    tip    = "Check that the sword is in your bags before you die.",
+                },
+                {
+                    title  = "Bring the Phantasmal Blade to Vindael",
+                    quests = { 93450, 93451 },
+                    where  = { Z.SHENDRALAS, 42.0, 79.0, "Vindael (blacksmith)" },
+                    todo   = "Come back to life and turn in Phantasmal Problems.",
+                },
+                {
+                    title  = "Spectral Iron Ore",
+                    quests = { 93546 },
+                    where  = { Z.SHENDRALAS, 42.0, 79.0, "Vindael (blacksmith)" },
+                    todo   = "Do Vindael's second quest, Spectral Iron Ore. Your quest log says what to gather.",
+                },
+                {
+                    title  = "Tempered Expectations",
+                    quests = { 96060 },
+                    where  = { Z.SHENDRALAS, 42.0, 79.0, "Vindael (blacksmith)" },
+                    todo   = "Use the new Phantasmal Blade to finish off 8 badly wounded animals in Shen'dralas, then return to Vindael. Pick Spectral Magister's Commission for the katana.",
+                    tip    = "You only get one reward. The other two are a dagger and a two-hand sword.",
+                },
+            },
+        },
+        {
+            key        = "night_watch_torch",
+            title      = "Night Watchman's Torch",
+            category   = "Item",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 1,
+            icon       = ICON_TORCH,
+            rewardName = "Night Watchman's Torch",
+            rewardItem = 280612,
+            summary    = "A torch you can carry through the dark for 5 minutes at a time. You also need it for the Dawn Waker secret.",
+            steps = {
+                {
+                    title  = "Go to Duskwood at night",
+                    manual = true,
+                    where  = { Z.DUSKWOOD, 17.2, 54.4, "West of Raven Hill" },
+                    todo   = "Players report that the body only appears at night, with the best odds from 20:00 game time. Any level can do this, but Duskwood is dangerous for low levels.",
+                },
+                {
+                    title  = "Find the slain Night Watch Guard",
+                    manual = true,
+                    where  = { Z.DUSKWOOD, 17.2, 54.4, "Slain Night Watch Guard" },
+                    allPointsLabel = "Plot 6 Spots",
+                    allPoints = {
+                        { Z.DUSKWOOD, 17.2, 54.4, "Spot 1 (west of Raven Hill, most common)" },
+                        { Z.DUSKWOOD, 23.6, 33.2, "Spot 2 (north of the graveyard)" },
+                        { Z.DUSKWOOD, 47.6, 59.6, "Spot 3 (south of Twilight Grove)" },
+                        { Z.DUSKWOOD, 45.6, 79.0, "Spot 4 (road to Stranglethorn)" },
+                        { Z.DUSKWOOD, 68.8, 69.6, "Spot 5 (west of Tranquil Gardens)" },
+                        { Z.DUSKWOOD, 66.0, 33.8, "Spot 6 (northwest of Darkshire)" },
+                    },
+                    todo   = "Look for a guard's body with a yellow exclamation mark above it. It can be in any of 6 places.",
+                },
+                {
+                    title  = "Complete An Unfortunate End",
+                    quests = { 98372, 99267 },
+                    item   = 280612,
+                    where  = { Z.DUSKWOOD, 17.2, 54.4, "Slain Night Watch Guard" },
+                    todo   = "Accept An Unfortunate End from the body and turn it in right there to get the torch.",
+                },
+            },
+        },
+        {
+            key        = "alcaz_insignia",
+            title      = "Alcaz Operative Insignia",
+            category   = "Toy",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 48,
+            icon       = ICON_BANDANA,
+            rewardName = "Alcaz Operative Insignia",
+            toy        = 279471,
+            keepNames  = { "Document Box", "Mason's Note" },
+            summary    = "A toy that disguises you as a Defias operative for 10 minutes. It takes 6 Fractured Insignia, and each character earns only one, so plan to buy or trade for the rest.",
+            steps = {
+                {
+                    title  = "Find Mason Connery in Alcaz Prison",
+                    quests = { 96335 },
+                    where  = { Z.DUSTWALLOW, 75.3, 14.1, "Alcaz Prison entrance" },
+                    todo   = "Skip the first boss, The Questioner. Find Mason Connery chained up near the end of the dungeon and accept The Man in the Iron Chains.",
+                    tip    = "Leave The Questioner alive until everyone in the group has the quest.",
+                },
+                {
+                    title  = "Free Mason Connery",
+                    quests = { 96335 },
+                    where  = { Z.ALCAZ, nil, nil, "The Questioner, then Mason Connery" },
+                    todo   = "Go back and defeat The Questioner, loot the shackle key and bring it to Mason. Then accept More Valuable Than Gold.",
+                },
+                {
+                    title  = "Search the Moonbrook inn",
+                    quests = { 96337 },
+                    where  = { Z.WESTFALL, 43.4, 67.8, "Upper floor of the Moonbrook inn" },
+                    todo   = "Look for the loose floorboard and Connery's Trunk in the Moonbrook inn to get the Document Box.",
+                    tip    = "Don't sell the Document Box to a vendor. You need it for the next step.",
+                },
+                {
+                    title  = "Turn in the box: State Secrets",
+                    quests = { 96376, 96377, 96379 },
+                    where  = isHorde
+                        and { Z.ORGRIMMAR, 32.3, 35.8, "Nazgrel (Valley of Wisdom)" }
+                        or  { Z.STORMWIND, 75.8, 60.2, "Renzik \"The Shiv\" (SI:7, Old Town)" },
+                    todo   = isHorde
+                        and "Bring the Document Box to Nazgrel in Orgrimmar for one Fractured Insignia. Rix Xizzix in Booty Bay (28.5, 75.8) takes it too."
+                        or  "Bring the Document Box to Renzik \"The Shiv\" in Stormwind for one Fractured Insignia. Rix Xizzix in Booty Bay (28.5, 75.8) takes it too.",
+                },
+                {
+                    title     = "Collect 6 Fractured Insignia",
+                    manual    = true,
+                    item      = 279450,
+                    itemCount = 6,
+                    where     = { Z.STV, 28.5, 75.8, "Booty Bay" },
+                    todo      = "Buy or trade for the ones you're missing. Guides say they can be sold on the auction house.",
+                },
+                {
+                    title  = "Combine them and learn the toy",
+                    manual = true,
+                    item   = 279471,
+                    todo   = "Out of combat, use the Fractured Insignia to combine all 6. Then right-click the Alcaz Operative Insignia to learn it.",
+                },
+            },
+        },
+        {
+            key        = "travelers_symbols",
+            title      = "Traveler's Symbols",
+            category   = "Toy",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 48,
+            icon       = ICON_SIGN,
+            rewardName = "Traveler's Symbols",
+            toy        = 221315,
+            summary    = "A toy that puts up a signpost with a message other players can read. It comes from a dwarf on a hidden ledge in Blackrock Depths.",
+            steps = {
+                {
+                    title  = "Go to the bridge east of the Ring of Law",
+                    manual = true,
+                    where  = { Z.BRD, nil, nil, "Bridge east of the Ring of Law" },
+                    todo   = "In Blackrock Depths, go to the bridge over the lava just east of the Ring of Law and clear the enemies on it.",
+                    tip    = "Be quick. One guide says the dwarf leaves about 5 minutes after the first player enters. If the ledge is empty, reset the dungeon and try again.",
+                },
+                {
+                    title  = "Drop to the hidden ledge",
+                    manual = true,
+                    where  = { Z.BRD, nil, nil, "Hidden ledge below the bridge" },
+                    todo   = "On the left side of the bridge, get on the railing by the small brazier and hop to the platform against the rock wall. Follow the wall to its end, then keep your left shoulder against it and run until you drop to the ledge.",
+                    tip    = "Hug the wall. If you miss, you fall into the lava.",
+                },
+                {
+                    title  = "Complete Ever After",
+                    quests = { 82062 },
+                    where  = { Z.BRD, nil, nil, "Rugged Traveler" },
+                    todo   = "Talk to the Rugged Traveler and complete Ever After.",
+                    tip    = "Finish this before you touch the door on the ledge. It sends you above Lord Incendius, and there's no way back.",
+                },
+                {
+                    title  = "Learn the toy",
+                    manual = true,
+                    item   = 221315,
+                    todo   = "Right-click Traveler's Symbols in your bags to learn it.",
+                },
+            },
+        },
+        {
+            key        = "red_bag",
+            title      = "Red Bag & Ingenious Toy",
+            category   = "Bag",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 55,
+            icon       = ICON_REDBAG,
+            rewardName = "Red Bag (16 slots)",
+            doneQuest  = 84213,
+            keep       = { 226856 }, -- Guided Buoyancy Accelerant (swim potion, needed twice)
+            summary    = "A questline that starts at a buried robot on a Tanaris beach. You get a free 16-slot bag partway through. The last fight gives the Sun Shades and the Ingenious Toy, which has no known use yet.",
+            steps = {
+                {
+                    title  = "Beach Bot",
+                    quests = { 84135 },
+                    where  = { Z.TANARIS, 59.2, 91.5, "Half-Buried Mech (south coast)" },
+                    todo   = "Click the Half-Buried Mech twice: once to accept Beach Bot and once to complete it. You get a swim speed potion.",
+                },
+                {
+                    title  = "Mechanical Romance",
+                    quests = { 84137 },
+                    where  = { Z.TANARIS, 59.2, 91.5, "Swim south from the Half-Buried Mech" },
+                    todo   = "Accept Mechanical Romance from the mech, drink the potion and swim south toward the lighthouse. Turn it in to Sebastian Jurgens there, then accept Frosty Favors.",
+                    tip    = "The potion has 3 charges. Save some, because you come back here later.",
+                },
+                {
+                    title  = "Frosty Favors",
+                    manual = true,
+                    where  = { Z.WINTERSPRING, 61.2, 37.0, "Nami (Everlook)" },
+                    todo   = "Turn in Frosty Favors to Nami in Everlook and accept Red Bag Blues.",
+                },
+                {
+                    title  = "Red Bag Blues",
+                    manual = true,
+                    sticky = true,
+                    item   = 226697,
+                    where  = { Z.BURNING, 53.0, 24.8, "Red Bag (mountain camp)" },
+                    todo   = "In the Burning Steppes, climb the mountain at 59.0, 29.0 and head north to the camp. Turn in at the red bag there to get it, then accept Poacher's Den.",
+                    tip    = "Rogues and Druids: wearing this bag lowers your stealth by 2 levels.",
+                },
+                {
+                    title  = "Poacher's Den",
+                    manual = true,
+                    where  = { Z.BURNING, 53.0, 24.8, "Blackrock Bootleggers and Sulfuron Smugglers" },
+                    todo   = "Get both machine parts from the enemies at the camp or off the ground. Return to Nami in Everlook (61.2, 37.0), then accept Bookin' it Back. Guides say this part needs level 58.",
+                },
+                {
+                    title  = "Bookin' it Back",
+                    manual = true,
+                    where  = { Z.TANARIS, 59.2, 91.5, "Swim south to Sebastian Jurgens" },
+                    todo   = "Swim back to Sebastian Jurgens south of Tanaris and turn in the book.",
+                },
+                {
+                    title  = "Rift Away",
+                    quests = { 84213 },
+                    where  = { Z.TANARIS, 59.2, 91.5, "Swim south to Sebastian Jurgens" },
+                    todo   = "Bring a healer and a damage dealer or two. Sebastian sends you to Westfall or Tirisfal Glades, where you summon Harvest Golem V000-A. Interrupt its casts, kite it while its armor is up, then finish it.",
+                    tip    = "Loot the golem and the Mech Arm on the ground before you leave.",
+                },
+            },
+        },
+        {
+            -- Players finished this chain on 10 December 2026. Guides agree on the order; Blizzard hasn't
+            -- confirmed anything, and 40 players is a recommendation, not a known minimum.
+            key        = "dawn_waker",
+            title      = "Dawn Waker",
+            category   = "Weapon",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 55,
+            icon       = ICON_DAWN,
+            rewardName = "Eluvi'tor + Shen'dorei Wisp",
+            rewardItem = 284042,
+            keepNames  = {
+                "Ancient Hilt", "Ancient Skyborne Blade", "Strange Water Globe", "Clouded Water Globe",
+                "Narassin's Tome", "Star of Elune", "Abyssal Mote", "Tear of Anguish", "Tears of Anguish",
+                "Scrawled Note",
+            },
+            summary    = "A long chain across the world that players first finished in December 2026. It ends with a raid group forging the epic sword Eluvi'tor in a dragon's breath, and a wisp pet drops too. You can start the early steps well before 55.",
+            steps = {
+                {
+                    title  = "Get the Night Watchman's Torch",
+                    quests = { 98372, 99267 },
+                    item   = 280612,
+                    where  = { Z.DUSKWOOD, 17.2, 54.4, "Slain Night Watch Guard" },
+                    todo   = "Get the torch in Duskwood at night. The Night Watchman's Torch secret in this list has all 6 spots.",
+                },
+                {
+                    title  = "Get the Ancient Heirloom ring",
+                    manual = true,
+                    sticky = true,
+                    item   = 264908,
+                    where  = { Z.ZEPHRAS, 41.7, 23.4, "Upper floor (Thendal Village)" },
+                    todo   = "Take the ring from the upper floor of the building in Thendal Village. Skyborne get it from the quest Coming of Age instead.",
+                    tip    = "Keep this ring for the whole chain. Some objects only appear while you wear it.",
+                },
+                {
+                    title  = "Reveal the Ancient Hilt",
+                    quests = { 93161 },
+                    pickup = true,
+                    where  = { Z.ZEPHRAS, 58.1, 24.0, "Ruins of Ban'aethal" },
+                    todo   = "Use the torch at the Ruins of Ban'aethal and accept The Ancient Hilt.",
+                    tip    = "The dragon Altairus sleeps nearby. Don't fight Altairus yet.",
+                },
+                {
+                    title  = "Earn Eluvi'ana",
+                    manual = true,
+                    sticky = true,
+                    item   = 276188,
+                    where  = { Z.ZEPHRAS, 65.9, 74.4, "Ealaane Nimbuswalker" },
+                    allPointsLabel = "Plot 5 Spots",
+                    allPoints = {
+                        { Z.ZEPHRAS, 48.9, 72.7, "Ancient Skyborne Blade spot 1" },
+                        { Z.ZEPHRAS, 50.4, 44.3, "Ancient Skyborne Blade spot 2" },
+                        { Z.ZEPHRAS, 66.3, 43.2, "Ancient Skyborne Blade spot 3" },
+                        { Z.ZEPHRAS, 59.9, 82.2, "Ancient Skyborne Blade spot 4" },
+                        { Z.ZEPHRAS, 47.6, 71.9, "Ancient Skyborne Blade spot 5" },
+                    },
+                    todo   = "Bring the hilt to Ealaane Nimbuswalker, find the Ancient Skyborne Blade in one of 5 spots, and return it for Eluvi'ana.",
+                    tip    = "Keep both Eluvi'ana and the hilt. You need them later.",
+                },
+                {
+                    title  = "Get the Befouled Water Globe",
+                    manual = true,
+                    sticky = true,
+                    item   = 282337,
+                    where  = isHorde
+                        and { Z.ASHENVALE, 11.6, 34.2, "Je'neu Sancrea (Zoram'gar Outpost)" }
+                        or  { Z.DARKSHORE, 58.9, 22.6, "Ruins of Mathystra" },
+                    todo   = isHorde
+                        and "Defeat Baron Aquanis in Blackfathom Deeps and bring the water globe to Je'neu Sancrea. Then talk to Je'neu again to get the globe back."
+                        or  "Collect 20 amulet fragments from the naga at the Ruins of Mathystra, combine them and use the amulet at the water stone. Defeat Baron Marinous and bring the globe to Onu (43.6, 76.4). Then talk to Onu again to get it back.",
+                    tip    = isHorde and "One guide says a group member needs the quest Amongst the Ruins to summon Baron Aquanis." or nil,
+                },
+                {
+                    title  = "Get Narassin's Tome",
+                    manual = true,
+                    where  = { Z.ASHENVALE, 15.7, 19.3, "Highborne Spirit (Zoram Strand)" },
+                    todo   = "Wear the ring and talk to the Highborne Spirit. Defeat Athrikus Narassin at the top of the Tower of Althalaxx in Darkshore (56.4, 26.5), loot the key and open the lockbox behind. Then return to the spirit.",
+                },
+                {
+                    title  = "Talk to Mordent Evenshade",
+                    manual = true,
+                    where  = { Z.SHENDRALAS, 35.0, 46.5, "Mordent Evenshade" },
+                    todo   = "Bring the hilt, Eluvi'ana, the tome and the Befouled Water Globe to Mordent. Mordent asks for 3 things, which are the next 3 steps. Do those in any order.",
+                },
+                {
+                    title    = "Star of Elune",
+                    manual   = true,
+                    anyOrder = true,
+                    where    = { Z.FERALAS, 58.5, 71.6, "Vault (Ruins of Isildien)" },
+                    allPointsLabel = "4 Switches",
+                    allPoints = {
+                        { Z.FERALAS, 58.5, 71.0, "Switch 1 (upstairs)" },
+                        { Z.FERALAS, 57.3, 71.8, "Switch 2" },
+                        { Z.FERALAS, 59.7, 72.0, "Switch 3" },
+                        { Z.FERALAS, 61.0, 73.7, "Switch 4" },
+                    },
+                    todo     = "Bring at least 4 players, all wearing the Ancient Heirloom ring. Flip the 4 switches at the same moment, then loot the Star of Elune from the vault.",
+                },
+                {
+                    title    = "Abyssal Mote",
+                    manual   = true,
+                    anyOrder = true,
+                    where    = { Z.AZSHARA, 66.0, 54.1, "Underwater chest (Bay of Storms)" },
+                    todo     = isHorde
+                        and "First finish the quests from Fall From Grace (Fallen Hero of the Horde, Swamp of Sorrows 34.3, 66.1) through The Name of the Beast (Lord Arkkoroc, Azshara 77.0, 43.0). Then open the underwater chest."
+                        or  "First finish the quests from Petty Squabbles (Ambassador Ardalan, Blasted Lands 67.0, 19.0) through The Name of the Beast (Lord Arkkoroc, Azshara 77.0, 43.0). Then open the underwater chest.",
+                    tip      = "Bring water breathing. The chest takes a while to open.",
+                },
+                {
+                    title    = "20 Tears of Anguish",
+                    manual   = true,
+                    anyOrder = true,
+                    where    = { Z.WINTERSPRING, 53.6, 43.2, "Lake Kel'Theril" },
+                    todo     = "Collect 20 Tears of Anguish from the Anguished and Suffering Highborne at Lake Kel'Theril. They only drop after you've talked to Mordent.",
+                },
+                {
+                    title  = "Cleanse the water globe",
+                    manual = true,
+                    sticky = true,
+                    item   = 282699,
+                    where  = { Z.HYJAL, 72.7, 37.2, "Shrine of Coalescence" },
+                    todo   = "Use the Befouled Water Globe from your bags at the Shrine of Coalescence, then return to Mordent.",
+                },
+                {
+                    title  = "Get the Arcanum of Binding",
+                    manual = true,
+                    sticky = true,
+                    item   = 282707,
+                    where  = { Z.DIREMAUL, nil, nil, "Lorekeeper Lydros (library)" },
+                    todo   = "Bring Lorekeeper Lydros a Libram of Binding, 1 Pristine Black Diamond, 2 Large Brilliant Shards and 1 Arcane Crystal. The library is in Dire Maul.",
+                    tip    = isHorde
+                        and "You need the Crescent Key from Pusillin in Dire Maul East, and the quest Elven Legends from Sage Korolusk at Camp Mojache."
+                        or  "You need the Crescent Key from Pusillin in Dire Maul East, and the quest Elven Legends from Scholar Runethorn at Feathermoon Stronghold.",
+                },
+                {
+                    title  = "Bind the hilt",
+                    manual = true,
+                    where  = { Z.DIREMAUL, nil, nil, "Prince Tortheldrin (Dire Maul West)" },
+                    todo   = "Use the Arcanum of Binding on the Ancient Hilt, then talk to Prince Tortheldrin for the Scrawled Note.",
+                    tip    = "Guides disagree on whether you need your class's Royal Seal of Eldre'Thalas for this talk. Bring it if you have it.",
+                },
+                {
+                    title  = "Forge Eluvi'tor at Altairus",
+                    manual = true,
+                    item   = 284042,
+                    where  = { Z.ZEPHRAS, 58.1, 24.0, "Altairus (Ruins of Ban'aethal)" },
+                    todo   = "Bring a raid; guides recommend 40 players. Put the bound hilt on the ground in front of Altairus before the pull. After the dragon breathes on it, one player with Eluvi'ana and one with a finished Quel'Serrar use the hilt together for about 10 seconds.",
+                    tip    = "Everyone who wants the sword needs their own bound hilt. Guides say a Warrior or Paladin has to bring Quel'Serrar.",
+                },
+            },
+        },
+        {
             key        = "weevil_neevil",
             title      = "Weevil K. Neevil",
             category   = "Pet",
@@ -523,6 +947,7 @@ function S.ToggleStepManual(key, idx)
     local db = secDB()
     db.steps[key] = db.steps[key] or {}
     db.steps[key][idx] = not db.steps[key][idx]
+    if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
     if FP.Goals and FP.Goals.Update then FP.Goals.Update() end
     S.Update()
 end
@@ -531,6 +956,7 @@ function S.SetSecretDone(key, on)
     local db = secDB()
     db.done[key] = on and true or nil
     if not on then db.steps[key] = nil end
+    if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
     if FP.Goals and FP.Goals.Update then FP.Goals.Update() end
     S.Update()
 end
@@ -591,6 +1017,11 @@ function S.State(sec)
                 -- or quest in log counts as done for a pickup step; for pure item steps it's done.
                 done = true
                 inBag = true
+                -- sticky: a later step uses this item up, so remember that you had it.
+                if st.sticky and not manualSteps[i] then
+                    manualSteps[i] = true
+                    db.steps[sec.key] = manualSteps
+                end
             elseif not done and st.item and bagHave > 0 then
                 inBag = true
             end
@@ -609,11 +1040,14 @@ function S.State(sec)
     end
 
     -- If a later step is already done (e.g. quest turned in), earlier prereq steps are implicitly done too.
-    local seenLaterDone = false
+    -- anyOrder steps don't imply each other: only a done step after the whole group does.
+    local seenLaterDone, seenPastGroup = false, false
     for i = n, 1, -1 do
+        local anyOrder = sec.steps[i].anyOrder
         if stepStates[i].done then
             seenLaterDone = true
-        elseif seenLaterDone and (sec.steps[i].manual or isPickupStep(sec, i)) then
+            if not anyOrder then seenPastGroup = true end
+        elseif (anyOrder and seenPastGroup or not anyOrder and seenLaterDone) and (sec.steps[i].manual or isPickupStep(sec, i)) then
             stepStates[i].done = true
         end
     end
@@ -637,6 +1071,33 @@ function S.State(sec)
         nextIdx    = nextIdx,
         steps      = stepStates,
     }
+end
+
+-- Items not to throw away while a secret is unfinished, for Keep.lua.
+-- Returns { [itemID] = { { why, need }, ... } } and { [lowercase item name] = why } (for items
+-- whose ID isn't known: sec.keepNames).
+function S.KeepItems()
+    local ids, names = {}, {}
+    local fac, cls = playerFaction(), playerClass()
+    for _, sec in ipairs(S.Catalog()) do
+        local mine = (not sec.class or sec.class == cls)
+            and (not sec.faction or sec.faction == "Both" or sec.faction == fac)
+        if mine and not S.State(sec).done then
+            local why = "Secret: " .. sec.title .. " (/ezgg secrets)"
+            local seen = {}
+            local function keep(id, need)
+                if id and not seen[id] then
+                    seen[id] = true
+                    ids[id] = ids[id] or {}
+                    table.insert(ids[id], { why = why, need = need })
+                end
+            end
+            for _, step in ipairs(sec.steps) do keep(step.item, step.itemCount or 1) end
+            for _, id in ipairs(sec.keep or {}) do keep(id, 1) end
+            for _, n in ipairs(sec.keepNames or {}) do names[n:lower()] = names[n:lower()] or why end
+        end
+    end
+    return ids, names
 end
 
 local pointCycleIdx = {}
@@ -986,7 +1447,7 @@ local function buildWindow()
 
     hdr.reward = hdr:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hdr.reward:SetPoint("BOTTOMRIGHT", -10, 12)
-    hdr.reward:SetWidth(174)
+    hdr.reward:SetWidth(340)
     hdr.reward:SetJustifyH("RIGHT")
     hdr.reward:SetWordWrap(false)
     win.hdr = hdr

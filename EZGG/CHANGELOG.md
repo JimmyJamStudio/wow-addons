@@ -5,6 +5,10 @@ All notable changes to **EZGG** are documented in this file.
 ## [Unreleased]
 
 - **New secret: the Scarlet Hearthstone toy.** `/ezgg secrets` shows where players found it, with an arrow to Tyr's Hand. Pin it and EZGG marks High General Abbendis when you target or hover over the rare. It checks itself off once you've learned the toy.
+- **Six more secrets in `/ezgg secrets`:** the Ghost Katana, the Night Watchman's Torch, the Alcaz Operative Insignia and Traveler's Symbols toys, the Red Bag questline and the full Dawn Waker chain. The steps come from player guides, with arrows wherever the location is known.
+- **More items EZGG tells you not to sell or delete:** Argent Dawn, Timbermaw, Thorium Brotherhood, Ravenholdt and Cenarion Circle turn-ins, Winterspring E'ko, the Cenarion Beacon, and anything an unfinished secret still needs. Rep items lose their mark once you're Exalted.
+- **The Cache of Mau'ari can't be deleted by accident.** E'ko only drops while you carry it, so EZGG locks it. Use `/ezgg unlock` if you really want it gone.
+- **Secrets remember items you've handed in,** so a finished step no longer opens again when the next one uses up its item.
 - Item text EZGG saves no longer includes the "Made by" line of crafted gear, which holds a player's name.
 - **Lures: vendors now offer the strongest one your Fishing skill can use**, not the cheapest. You can also choose which lure to buy, from the arrow on the vendor panel or under Buy at vendors in `/ezgg`.
 - **Turning the Argent Dawn button off no longer puts on your Carrot on a Stick.** If you rode with the Commission on, EZGG forgot which trinket it had replaced. It now remembers your real one, and never picks mount gear instead. Turning Dawn on while mounted now keeps it on when you dismount.

@@ -38,9 +38,9 @@ chunk("EZGG", FP)
 local S = FP.Secrets
 assert(S, "FP.Secrets missing")
 
--- 1. Catalog integrity: all 9 secrets present with valid steps & Forever zones
+-- 1. Catalog integrity: all 15 secrets present with valid steps & Forever zones
 local cat = S.Catalog()
-assert(#cat == 9, "expected 9 curated secrets")
+assert(#cat == 15, "expected 15 curated secrets")
 for _, sec in ipairs(cat) do
     assert(sec.key and sec.title and #sec.steps >= 3, "invalid secret: " .. tostring(sec.key))
 end
@@ -165,6 +165,80 @@ local ab = S.MatchSecretMob(10828, "High General Abbendis")
 assert(ab and ab[1].badge == "RARE!", "Abbendis is marked while pinned")
 S.SetTracked("scarlet_hearthstone", false)
 
+-- 6e. Ghost Katana: the Phantasmal Blade is handed in, and its step stays done.
+doneQuests, logQuests, bags = {}, {}, {}
+local kat = S.ByKey("ghost_katana")
+logQuests[93450] = true
+assert(S.State(kat).nextIdx == 2, "katana: dying is next once the quest is accepted")
+bags[258735] = 1
+assert(S.State(kat).nextIdx == 3, "katana: hand in the blade next")
+bags = {}
+assert(S.State(kat).nextIdx == 3, "katana: the step stays done after the blade is gone")
+doneQuests[96060] = true
+assert(S.State(kat).done, "katana: done after Tempered Expectations")
+
+-- 6f. Dawn Waker: the three reagents can be done in any order.
+doneQuests, logQuests, bags = {}, {}, {}
+local dawn = S.ByKey("dawn_waker")
+S.ToggleStepManual("dawn_waker", 10)
+st = S.State(dawn)
+assert(st.steps[10].done and st.steps[7].done and not st.steps[8].done and not st.steps[9].done,
+    "one reagent doesn't tick off the other two, but Mordent is done")
+bags[282699] = 1
+st = S.State(dawn)
+assert(st.steps[8].done and st.steps[9].done and st.steps[11].done, "a later step ticks off all three")
+S.SetSecretDone("dawn_waker", false)
+bags = {}
+assert(S.State(dawn).doneCount == 0, "Mark not done clears remembered steps")
+
+-- 6g. Alcaz: any State Secrets turn-in counts; the toy finishes it. Factions get their own turn-in.
+local alc = S.ByKey("alcaz_insignia")
+doneQuests[96379] = true
+assert(S.State(alc).steps[4].done, "the neutral turn-in counts")
+_G.PlayerHasToy = function(id) return id == 279471 end
+assert(S.State(alc).done, "Alcaz done once the toy is learned")
+_G.PlayerHasToy = function() return false end
+assert(alc.steps[4].where[1][1] == 1637, "Horde turns in at Orgrimmar")
+faction = "Alliance"
+assert(S.ByKey("alcaz_insignia").steps[4].where[1][1] == 1519, "Alliance turns in at Stormwind")
+faction = "Horde"
+
+-- 6h. The torch has no single completion quest: either version finishes it.
+doneQuests = { [99267] = true }
+assert(S.State(S.ByKey("night_watch_torch")).done, "torch done from its quest")
+doneQuests = {}
+
+-- 6j. Items unfinished secrets still need; finishing a secret lets its items go.
+do
+    S.SetSecretDone("ghost_katana", false)
+    local ids, names = S.KeepItems()
+    assert(ids[258734] and ids[264908] and ids[279450][1].need == 6, "katana, ring and insignia are kept")
+    assert(names["ancient hilt"], "items without a known ID are kept by name")
+    assert(ids[280612], "the torch is kept for Dawn Waker")
+    S.SetSecretDone("ghost_katana", true)
+    S.SetSecretDone("dawn_waker", true)
+    ids, names = S.KeepItems()
+    assert(not ids[258734] and not ids[264908] and not names["ancient hilt"], "finished secrets free their items")
+    S.SetSecretDone("ghost_katana", false)
+    S.SetSecretDone("dawn_waker", false)
+end
+
+-- 6i. Every step with coordinates points at a zone the arrow knows.
+do
+    local zfp = {}
+    assert(loadfile(dir .. "/TradeData.lua"))("EZGG", zfp)
+    for _, sec in ipairs(S.Catalog()) do
+        for i, step in ipairs(sec.steps) do
+            local pts = { step.where }
+            for _, p in ipairs(step.allPoints or {}) do pts[#pts + 1] = p end
+            for _, p in ipairs(pts) do
+                assert(p[1], sec.key .. " step " .. i .. " has no zone")
+                if p[2] then assert(zfp.ZONES[p[1][1]], sec.key .. " step " .. i .. ": arrow doesn't know " .. p[1][2]) end
+            end
+        end
+    end
+end
+
 -- 7. Ta'shkal Hunter radar matches Corrupted Cat Figurine, Lonely Lantern & Ta'shkal in Hyjal!
 _G.C_Map = { GetBestMapForUnit = function() return 2482 end } -- Mount Hyjal
 local figHit = S.MatchSecretObject(nil, "Corrupted Cat Figurine")
@@ -238,6 +312,8 @@ themeChunk("EZGG", FP)
 S.Show("excitable_slime")
 S.Show("tashkal")
 S.Show("cozy_sleeping_bag")
+S.Show("dawn_waker")
+S.Show("travelers_symbols")
 assert(_G.EZGGSecretsFrame and _G.EZGGSecretsFrame:IsShown(), "Secrets window builds & opens cleanly with real Theme.lua")
 assert(_G.EZGGSecretsFrame.sideBody and _G.EZGGSecretsFrame.stepBody, "Sidebar and step scroll bodies created cleanly")
 

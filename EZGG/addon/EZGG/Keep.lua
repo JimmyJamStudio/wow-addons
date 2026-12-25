@@ -111,6 +111,21 @@ local function profToolLockReason(id)
     return tool.why
 end
 
+-- Items you have to carry for something else to drop, and may not get back once deleted:
+-- locked like profession tools (/ezgg unlock [item] overrides).
+local GUARDED_ITEMS = {
+    [12384] = "Winterspring: carry the Cache of Mau'ari or no E'ko will drop. You may not get another",
+}
+K.GUARDED_ITEMS = GUARDED_ITEMS
+
+local function guardReason(id)
+    local why = GUARDED_ITEMS[id]
+    if not why then return nil end
+    local udb = FP.db and FP.db.keep and FP.db.keep.unlockedAuto
+    if udb and udb[id] then return nil end
+    return why
+end
+
 -- Returns lock reason string if itemID is manually locked, Travel Gear, OR a tool for your profession, else nil.
 function K.IsLocked(id)
     if not id then return nil end
@@ -124,7 +139,7 @@ function K.IsLocked(id)
     end
     local pr = profToolLockReason(id)
     if pr then return pr end
-    return nil
+    return guardReason(id)
 end
 
 function K.Lock(id, reason)
@@ -145,7 +160,7 @@ function K.Unlock(id)
         ldb[id] = nil
         changed = true
     end
-    if PROFESSION_TOOLS[id] and profToolLockReason(id) then
+    if profToolLockReason(id) or guardReason(id) then
         unlockedAutoDB()[id] = true
         changed = true
     end
@@ -184,27 +199,26 @@ function K.LockedList()
             end
         end
     end
-    -- Include carried/banked profession tools that are currently auto-locked.
+    -- Include carried/banked profession tools and guarded items that are currently auto-locked.
     local bags, bank = {}, {}
     if FP.Crafting and FP.Crafting.Inventory then
         local ok, b, bk = pcall(FP.Crafting.Inventory)
         if ok then bags, bank = b or {}, bk or {} end
     end
-    for id in pairs(PROFESSION_TOOLS) do
-        if not seen[id] and ((bags[id] or 0) > 0 or (bank[id] or 0) > 0) then
-            local why = profToolLockReason(id)
-            if why then
-                seen[id] = true
-                out[#out + 1] = {
-                    id = id,
-                    name = (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("Item " .. id),
-                    reason = why,
-                    auto = true,
-                    unlockable = true,
-                }
-            end
+    local function addAuto(id, why)
+        if why and not seen[id] and ((bags[id] or 0) > 0 or (bank[id] or 0) > 0) then
+            seen[id] = true
+            out[#out + 1] = {
+                id = id,
+                name = (FP.Items and FP.Items.Name and FP.Items.Name(id)) or ("Item " .. id),
+                reason = why,
+                auto = true,
+                unlockable = true,
+            }
         end
     end
+    for id in pairs(PROFESSION_TOOLS) do addAuto(id, profToolLockReason(id)) end
+    for id in pairs(GUARDED_ITEMS) do addAuto(id, guardReason(id)) end
     table.sort(out, function(a, b) return (a.name or "") < (b.name or "") end)
     return out
 end
@@ -353,6 +367,10 @@ local function lockedItems(out)
             add(out, id, "lock", why)
         end
     end
+    for id in pairs(GUARDED_ITEMS) do
+        local why = guardReason(id)
+        if why then add(out, id, "lock", why) end
+    end
 end
 
 -- Key items & multi-step chain items players commonly sell or destroy by mistake before
@@ -402,6 +420,87 @@ local FUTURE_KEEP_ITEMS = {
 }
 K.FUTURE_ITEMS = FUTURE_KEEP_ITEMS
 
+-- Reputation turn-ins, and items another drop or summon depends on.
+-- rep = factionID: the mark clears once you're Exalted with that faction.
+local TURN_IN_ITEMS = {
+    -- Winterspring: E'ko for Witch Doctor Mau'ari
+    [12430] = { why = "Winterspring: trade Frostsaber E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12431] = { why = "Winterspring: trade Winterfall E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12432] = { why = "Winterspring: trade Shardtooth E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12433] = { why = "Winterspring: trade Wildkin E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12434] = { why = "Winterspring: trade Chillwind E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12435] = { why = "Winterspring: trade Ice Thistle E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    [12436] = { why = "Winterspring: trade Frostmaul E'ko to Witch Doctor Mau'ari in Everlook for a juju" },
+    -- Felwood
+    [11511] = { why = "Felwood: carry the Cenarion Beacon to loot Corrupted Soul Shards" },
+    [11515] = { why = "Felwood: trade Corrupted Soul Shards for Cenarion Plant Salve" },
+    [21377] = { why = "Timbermaw Hold rep: turn in Deadwood Headdress Feathers in Felwood", rep = 576 },
+    [21383] = { why = "Timbermaw Hold rep: turn in Winterfall Spirit Beads in Winterspring", rep = 576 },
+    -- Argent Dawn
+    [12840] = { why = "Argent Dawn rep: turn in Minion's Scourgestones for a Valor Token", rep = 529 },
+    [12841] = { why = "Argent Dawn rep: turn in Invader's Scourgestones for a Valor Token", rep = 529 },
+    [12843] = { why = "Argent Dawn rep: turn in Corruptor's Scourgestones for a Valor Token", rep = 529 },
+    [12844] = { why = "Argent Dawn rep: turn in Argent Dawn Valor Tokens", rep = 529 },
+    -- Thorium Brotherhood
+    [18944] = { why = "Thorium Brotherhood rep: turn in Incendosaur Scales", rep = 59 },
+    [18945] = { why = "Thorium Brotherhood rep: turn in Dark Iron Residue", rep = 59 },
+    -- Ravenholdt
+    [17124] = { why = "Ravenholdt rep: turn in Syndicate Emblems", rep = 349 },
+    [16885] = { why = "Ravenholdt rep: turn in Heavy Junkboxes", rep = 349 },
+    -- Cenarion Circle (Silithus)
+    [20404] = { why = "Cenarion Circle rep: turn in Encrypted Twilight Texts", rep = 609 },
+    [20406] = { why = "Silithus: part of the Twilight disguise for using the wind stones" },
+    [20407] = { why = "Silithus: part of the Twilight disguise for using the wind stones" },
+    [20408] = { why = "Silithus: part of the Twilight disguise for using the wind stones" },
+    [20513] = { why = "Silithus: turn in Abyssal Crests from wind stone bosses" },
+    [20514] = { why = "Silithus: turn in Abyssal Signets from wind stone bosses" },
+    [20515] = { why = "Silithus: turn in Abyssal Scepters from wind stone bosses" },
+}
+K.TURN_IN_ITEMS = TURN_IN_ITEMS
+
+local EXALTED = 8
+local function isExalted(factionID)
+    local standing
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local ok, d = pcall(C_Reputation.GetFactionDataByID, factionID)
+        standing = ok and type(d) == "table" and d.reaction
+    elseif GetFactionInfoByID then
+        local ok, _, _, s = pcall(GetFactionInfoByID, factionID)
+        standing = ok and s
+    end
+    if issecretvalue and issecretvalue(standing) then return false end
+    return type(standing) == "number" and standing >= EXALTED
+end
+
+local function turnInItems(out)
+    local exalted = {}
+    for id, info in pairs(TURN_IN_ITEMS) do
+        local f = info.rep
+        if f and exalted[f] == nil then exalted[f] = isExalted(f) end
+        if not (f and exalted[f]) then add(out, id, "future", info.why) end
+    end
+end
+
+-- Items the secrets you haven't finished still use (/ezgg secrets).
+local function secretItems(out)
+    if FP.Secrets and FP.Secrets.KeepItems then
+        local ids, names = FP.Secrets.KeepItems()
+        for id, list in pairs(ids) do
+            for _, k in ipairs(list) do add(out, id, "future", k.why, k.need) end
+        end
+        if next(names) then
+            local bags, bank = FP.Crafting.Inventory()
+            for _, t in ipairs({ bags, bank }) do
+                for id in pairs(t) do
+                    local n = FP.Items.Name(id)
+                    local why = n and names[n:lower()]
+                    if why then add(out, id, "future", why) end
+                end
+            end
+        end
+    end
+end
+
 local function futureQuestDone(qid)
     if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
         local ok, yes = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
@@ -443,6 +542,8 @@ local function build()
     if c.on then
         pcall(questItems, out)
         pcall(futureQuestItems, out)
+        pcall(turnInItems, out)
+        pcall(secretItems, out)
         pcall(writItems, out)
         if c.goals then pcall(goalItems, out) end
     end
@@ -575,7 +676,7 @@ local function addLines(tt, id, doShow)
         if isLocked then
             tt:AddLine("|cff33f29eEZGG|r |cffffd240— LOCKED (don't sell or delete)|r", 1, 0.85, 0.35)
         elseif hasFuture then
-            tt:AddLine("|cff33f29eEZGG|r |cffff8026— DO NOT SELL (needed for future quest / key)|r", 1, 0.72, 0.28)
+            tt:AddLine("|cff33f29eEZGG|r |cffff8026— DO NOT SELL (you'll need this later)|r", 1, 0.72, 0.28)
         else
             tt:AddLine("|cff33f29eEZGG|r |cffff8026— don't sell (needed)|r", 1, 0.82, 0.5)
         end

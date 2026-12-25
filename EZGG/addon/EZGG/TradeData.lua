@@ -524,6 +524,7 @@ local TRADE_ZONES = {
     [47] = { 1425, "The Hinterlands" },
     [51] = { 1427, "Searing Gorge" },
     [139] = { 1423, "Eastern Plaguelands" },
+    [148] = { 1439, "Darkshore" },
     [267] = { 1424, "Hillsbrad Foothills" },
     [331] = { 1440, "Ashenvale" },
     [357] = { 1444, "Feralas" },
@@ -542,6 +543,7 @@ local TRADE_ZONES = {
     [1637] = { 1454, "Orgrimmar" },
     [16591] = { 2548, "Riverglades" },
     [16593] = { 2521, "Zephras Isle" },
+    [16651] = { 2652, "Shen'dralas" },
 }
 -- Merge, don't replace: DungeonData (loaded earlier) already added dungeon-quest zones.
 FP.ZONES = FP.ZONES or {}
