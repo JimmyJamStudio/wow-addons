@@ -14,6 +14,7 @@ local ICON_BUG     = "Interface\\Icons\\INV_Misc_MonsterSpiderCarapace_01"
 local ICON_WORG    = "Interface\\Icons\\Ability_Mount_BlackDireWolf"
 local ICON_SPIDER  = "Interface\\Icons\\INV_Misc_Web_01"
 local ICON_CHICKEN = "Interface\\Icons\\INV_Misc_Birdbeck_01"
+local ICON_HEARTH  = "Interface\\Icons\\INV_Misc_Rune_01"
 local ICON_SECRET  = "Interface\\Icons\\INV_Misc_Map_01"
 
 -- Zones: { areaID, name, color }
@@ -35,6 +36,7 @@ local Z = {
     TANARIS      = { 440,   "Tanaris",             "|cfffbbf24" },
     FERALAS      = { 357,   "Feralas",             "|cff4ade80" },
     HINTERLANDS  = { 47,    "The Hinterlands",     "|cff4ade80" },
+    EPL          = { 139,   "Eastern Plaguelands", "|cffc084fc" },
 }
 
 local function playerFaction()
@@ -83,6 +85,12 @@ local function itemCount(itemID)
     if not fn then return 0 end
     local ok, n = pcall(fn, itemID, true)
     return (ok and type(n) == "number") and n or 0
+end
+
+local function hasToy(itemID)
+    if not (itemID and PlayerHasToy) then return false end
+    local ok, v = pcall(PlayerHasToy, itemID)
+    return ok and v == true
 end
 
 local function secDB()
@@ -280,6 +288,47 @@ local function buildCatalog(faction)
                     quests = { 79976 },
                     where  = { Z.ARATHI, 22.5, 24.1, "Messenger Bag & Satchel (top of Thoradin's Wall)" },
                     todo   = "Approach Thoradin's Wall from Hillsbrad (87.3, 49.6), jump up the broken cart onto the wall, click the hanging Messenger Bag, then click the Hastily Rolled-Up Satchel right beside it for your Cozy Sleeping Bag!",
+                },
+            },
+        },
+        {
+            -- Player reports from November 2026. The drop chance and respawn time aren't known,
+            -- and guides put Abbendis at 78, 74 or 80, 74.
+            key        = "scarlet_hearthstone",
+            title      = "Scarlet Hearthstone",
+            category   = "Toy",
+            forever    = true,
+            faction    = "Both",
+            minLevel   = 58,
+            icon       = ICON_HEARTH,
+            rewardName = "Scarlet Hearthstone",
+            toy        = 284164,
+            summary    = "A Scarlet Crusade hearthstone that players found on High General Abbendis, a rare elite in Tyr's Hand. It isn't a sure drop, and nobody knows the chance yet.",
+            watchMobs = {
+                { id = 10828, name = "High General Abbendis", label = "High General Abbendis", title = "Scarlet Hearthstone", badge = "RARE!", icon = ICON_HEARTH },
+            },
+            steps = {
+                {
+                    title  = "Go to Tyr's Hand with a group",
+                    manual = true,
+                    where  = { Z.EPL, 78.0, 74.1, "Tyr's Hand" },
+                    todo   = "Travel to Tyr's Hand in the southeast of Eastern Plaguelands. It's full of Scarlet elites, so bring a group.",
+                },
+                {
+                    title  = "Defeat High General Abbendis",
+                    manual = true,
+                    item   = 284164,
+                    where  = { Z.EPL, 78.0, 74.1, "High General Abbendis (search nearby)" },
+                    todo   = "Find and defeat High General Abbendis, a rare elite around level 60. Loot the Scarlet Hearthstone if it drops.",
+                    tip    = "Abbendis isn't always there. Pin this secret and EZGG marks Abbendis when you target or hover over the rare.",
+                },
+                {
+                    title  = "Learn the toy and use it",
+                    manual = true,
+                    item   = 284163,
+                    where  = { Z.EPL, 78.0, 74.1, "Tyr's Hand" },
+                    todo   = "Right-click the toy to learn it. Using it puts a Scarlet Hearthstone in your bags, and that one takes you home.",
+                    tip    = "Not in your Toy Box? One player had that too, and a macro still worked: /use item:284164",
                 },
             },
         },
@@ -507,6 +556,7 @@ function S.State(sec)
     local manualSteps = db.steps[sec.key] or {}
     local overallDone = (db.done[sec.key] == true)
         or (sec.doneQuest and isQuestDone(sec.doneQuest))
+        or hasToy(sec.toy)
     if not overallDone and sec.rewardItem and itemCount(sec.rewardItem) > 0 then
         overallDone = true
         -- Without a completion quest, the reward item is the only sign it's done, and learning

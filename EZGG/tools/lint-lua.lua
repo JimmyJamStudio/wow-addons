@@ -44,7 +44,7 @@ local ALLOWED_GGET = setOf({
     "DEFAULT_CHAT_FRAME", "UISpecialFrames", "StaticPopupDialogs", "StaticPopup_Show",
     "StaticPopup_Hide", "SlashCmdList", "Enum", "Settings", "SettingsPanel", "WorldMapFrame",
     "InterfaceOptions_AddCategory", "ShowUIPanel", "HideUIPanel", "CloseSpecialWindows",
-    "PlaySound", "PlaySoundFile", "SOUNDKIT", "ChatTypeInfo", "RaidWarningFrame",
+    "PlaySound", "PlaySoundFile", "PlayerHasToy", "SOUNDKIT", "ChatTypeInfo", "RaidWarningFrame",
     "RaidNotice_AddMessage", "Minimap", "MerchantFrame", "AuctionHouseFrame",
     "AuctionFrame", "QuestLogFrame", "QuestWatchFrame", "WatchFrame",
     "ObjectiveTrackerFrame", "QuestWatch_Update", "WatchFrame_Update",

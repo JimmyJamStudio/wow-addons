@@ -38,9 +38,9 @@ chunk("EZGG", FP)
 local S = FP.Secrets
 assert(S, "FP.Secrets missing")
 
--- 1. Catalog integrity: all 8 secrets present with valid steps & Forever zones
+-- 1. Catalog integrity: all 9 secrets present with valid steps & Forever zones
 local cat = S.Catalog()
-assert(#cat == 8, "expected 8 curated secrets")
+assert(#cat == 9, "expected 9 curated secrets")
 for _, sec in ipairs(cat) do
     assert(sec.key and sec.title and #sec.steps >= 3, "invalid secret: " .. tostring(sec.key))
 end
@@ -145,6 +145,25 @@ bags[12529] = 1
 st = S.State(web)
 assert(st.done == true and not FP.db.secrets.done.smolderweb, "item-based done isn't persisted when a doneQuest exists")
 bags = {}
+
+-- 6d. Scarlet Hearthstone: learning a toy uses up the item, so the toy itself marks it done.
+local hearth = S.ByKey("scarlet_hearthstone")
+st = S.State(hearth)
+assert(not st.done and st.nextIdx == 1, "Scarlet Hearthstone starts open, also without PlayerHasToy")
+bags[284164] = 1 -- looted, not learned yet
+st = S.State(hearth)
+assert(not st.done and st.nextIdx == 3 and st.doneCount == 2, "looted: learning it is next")
+bags = {}
+_G.PlayerHasToy = function(id) return id == 284164 end
+st = S.State(hearth)
+assert(st.done and st.doneCount == 3, "done once the toy is learned")
+_G.PlayerHasToy = function() return false end
+assert(not S.State(hearth).done, "open for a player without the toy")
+assert(S.MatchSecretMob(10828, "High General Abbendis") == nil, "Abbendis isn't marked unless pinned")
+S.SetTracked("scarlet_hearthstone", true)
+local ab = S.MatchSecretMob(10828, "High General Abbendis")
+assert(ab and ab[1].badge == "RARE!", "Abbendis is marked while pinned")
+S.SetTracked("scarlet_hearthstone", false)
 
 -- 7. Ta'shkal Hunter radar matches Corrupted Cat Figurine, Lonely Lantern & Ta'shkal in Hyjal!
 _G.C_Map = { GetBestMapForUnit = function() return 2482 end } -- Mount Hyjal
