@@ -691,6 +691,45 @@ local function qualityName(itemID, fallback)
     return nameStr
 end
 
+local expandedRecipe
+local function materialRows(e)
+    if #e.reagents == 0 then return end
+    local parent = lines[#lines]
+    local open = expandedRecipe == e.id
+    parent.materialButton = true
+    parent.craft = {
+        text = open and "Hide" or "Mats",
+        tip = "Material prices\nCompare each ingredient with earlier daily lows from the past 14 days. Click an ingredient for its Market chart.",
+        fn = function()
+            if open then expandedRecipe = nil else expandedRecipe = e.id end
+            GameTooltip:Hide()
+            UI.Update()
+        end,
+    }
+    if not open then return end
+
+    local P = FP.Profit
+    local rows, delta = P.MaterialPrices(e)
+    local summary = "Need more price history to compare the total."
+    if delta == 0 then
+        summary = "The total cost is unchanged."
+    elseif delta then
+        summary = "One craft costs " .. P.Gold(math.abs(delta)) .. (delta > 0 and " more" or " less") .. " than usual."
+    end
+    addLine("note", "|cff8fd8ff    " .. summary .. "|r  Unit prices vs earlier 14-day lows. Totals on the right use the cheaper source.")
+    for _, mat in ipairs(rows) do
+        local id = mat.id
+        lines[#lines+1] = {
+            kind = "material", left = "    " .. mat.need .. "x " .. mat.name,
+            mid = mat.detail, right = mat.cost, itemTip = id,
+            tip = mat.history and "Click for the Market chart. Change is measured against the median of earlier daily lows in the last 14 days."
+                or "Scan the Auction House to record prices for this material.",
+            click = mat.history and function() FP.MarketUI.Show(id) end or nil,
+        }
+    end
+    addLine("gap")
+end
+
 local function buildProfit(prof, text)
     local P = FP.Profit
     local list, any = P.ForProfession(prof.id)
@@ -705,7 +744,7 @@ local function buildProfit(prof, text)
     addLine("note", string.format("|cffffd200Prices from the %s|r |cffc4c9d2(switch in the Market window). Profit = sale price after the %d%% cut,|r",
         P.HouseName(), math.floor(P.Cut() * 100 + 0.5)))
     addLine("note", "|cffc4c9d2minus materials at the cheaper of the AH or a vendor.|r")
-    addLine("note", "|cffc4c9d2Hover a row for the breakdown, including whether crafting beats selling the materials you farmed.|r")
+    addLine("note", "|cffc4c9d2Click Mats to compare ingredient prices. Hover a recipe to compare crafting with selling the materials.|r")
     addLine("gap")
 
     local needle = (text or ""):lower()
@@ -735,6 +774,7 @@ local function buildProfit(prof, text)
                 end
             end,
         }
+        materialRows(e)
     end
     local key = "profit:" .. prof.id .. ":"
     addSection("Money makers", groups.profit, row,
@@ -780,6 +820,7 @@ local function buildProfit(prof, text)
                 end
             end,
         }
+        materialRows(e)
     end
     if oldPrices > 0 then
         addLine("note", "|cffffb84dOld prices|r  Over a week old. A new scan only updates listed items. Hover to see price ages.")
@@ -1314,7 +1355,7 @@ local function buildLookup(text)
     end
     addLine("note", string.format("|cffffd200Material cost at the %s|r |cffc4c9d2(switch in the Market window) or a vendor, whichever is cheaper. Crafter's fee not included.|r",
         P.HouseName()))
-    addLine("note", "|cffc4c9d2Materials in |r|cffffb84damber|r|cffc4c9d2 have no price yet, so the cost shows a + (or ? when none has one).|r")
+    addLine("note", "|cffc4c9d2Click Mats for price changes. Materials in |r|cffffb84damber|r|cffc4c9d2 have no price yet. A + means the cost is incomplete.|r")
     addLine("gap")
 
     local function row(e)
@@ -1334,6 +1375,7 @@ local function buildLookup(text)
                 end
             end or nil,
         }
+        materialRows(e)
     end
     local groups, total = P.Lookup(searching and searchWords(text) or {}, prof)
     if total == 0 then
@@ -1378,6 +1420,7 @@ local function render()
             r.left:SetWidth(216)
         end
         r.left:SetText(line.left)
+        r.mid:SetWidth(line.materialButton and WIDTH - 448 or WIDTH - 380)
         r.mid:SetText(line.mid)
         r.right:SetText(line.right)
         if line.action then
@@ -1395,7 +1438,9 @@ local function render()
             r.craft.fn, r.craft.tip, r.craft.prof, r.craft.craftName = c.fn, c.tip, c.prof, c.name
             r.craft:SetEnabled(c.enabled ~= false)
             r.craft:ClearAllPoints()
-            if line.action then
+            if line.materialButton then
+                r.craft:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+            elseif line.action then
                 r.craft:SetPoint("RIGHT", r.action, "LEFT", -4, 0)
             else
                 r.craft:SetPoint("RIGHT", -4, 0)

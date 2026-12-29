@@ -9,6 +9,19 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.52",
+        items = {
+            { "Find materials worth farming",
+              "Open Market > Farm to filter rises and drops. Try /ezgg farm wool or click Mats in Crafting to compare ingredient prices." },
+            { "Compare disenchanting with selling",
+              "Hold Shift over gear for material chances and estimated proceeds after the AH cut. Type /ezgg de to check item exceptions." },
+            { "Track weekly PvP quests",
+              "Field of Honor groups your active weeks near the top of the tracker. Right-click its header for a waypoint to Wizzik." },
+            { "Share quests from the tracker",
+              "Right-click an active quest, including In Demand, to offer it to your party. Hover over a disabled Share option to see why." },
+        },
+    },
+    {
         version = "0.3.51",
         items = {
             { "Explore the new Home tab",

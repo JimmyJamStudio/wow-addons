@@ -301,9 +301,8 @@ end
 -- Only top up the user's custom list, never buy anything or reduce an existing order.
 function R.Queue(row)
     if not row.id or row.source or row.need<=0 then return end
-    local _,root = FP.Market.DB()
     local n = row.need
-    for _,item in ipairs(root.shop) do
+    for _,item in ipairs(FP.Market.Shop()) do
         if item.id==row.id or item.name==row.name then n=n-(tonumber(item.qty) or 1) end
     end
     if n<=0 then FP:Print(row.name.." already on your shopping list.")

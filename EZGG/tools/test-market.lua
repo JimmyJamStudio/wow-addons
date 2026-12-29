@@ -363,7 +363,9 @@ do
     w.search:SetText("")
     w.search._scripts.OnTextChanged(w.search)
     click("toggle")
-    w.tabBtns[4]._scripts.OnClick()
+    for _, tab in ipairs(w.tabBtns) do
+        if tab._tkey == "all" then tab._scripts.OnClick() end
+    end
     local first
     for _, row in ipairs(marketRows) do if row.marketItem and row:IsShown() then first = row; break end end
     first._scripts.OnEnter(first)
@@ -796,6 +798,52 @@ do
     M.PruneHistory(t0 + 3 * 86400)
     fails(rec.hr == nil, "login prune clears expired hourly points")
     M.DB().items[id] = nil
+end
+
+-- Farming ranks even cheap cloth. Keep known vendor and crafted inputs out,
+-- and don't put one-scan spikes or old quotes ahead of normal rises.
+do
+    local library = { GetRecipes = function() return {
+        {craftedItemId=9998, reagents={[2589]=2, [2592]=2, [8167]=1, [9999]=1}},
+        {craftedItemId=9997, reagents={[9998]=2, [9996]=1, [9995]=1, [9994]=1, [9993]=1, [9992]=1}},
+    } end }
+    FP.Crafting = {Lib=function() return library end}
+    FP.Profit = {LOOKUP_PROFS={{id=197}}}
+    local items = {}
+    local function item(id, price, pct, qty)
+        local a = {id=id, name=tostring(id), curMin=price, pctVsAvg=pct, baselineDays=14, volNow=qty}
+        items[#items+1] = a
+        return a
+    end
+    item(2589,25,25,400)
+    item(2592,160,5,200)
+    item(8167,285,-27,100)
+    item(9999,500,100,100).vendor=100
+    item(9998,999,300,100)
+    item(9996,900,400,100).signal="SPIKE"
+    item(9995,1000,99,100).stale=true
+    item(9994,1500,85,1)
+    item(9993,130,0,6)
+    item(9992,190,12,60).baselineDays=30
+    local first = {top=2589, change=9996, name=2589, price=9994, cheap=2589, value=9994, supply=2589, scarce=9994}
+    for order, expected in pairs(first) do
+        local up = M.FarmList(items,"up",order)
+        local down = M.FarmList(items,"down",order)
+        local all = M.FarmList(items,"all",order)
+        fails(#up==4 and up[1].id==expected, "rise sort " .. order)
+        for _,a in ipairs(up) do fails(M.MaterialMove(a)>0, "positive only " .. order) end
+        fails(#down==1 and down[1].id==8167, "drops only include Turtle Scale " .. order)
+        fails(#all==8, "flat, stale and missing history are available under All mats " .. order)
+    end
+    fails(M.FarmList(items,"all","value")[8].id==9995, "no estimated proceeds for stale quotes")
+    fails(#M.FarmList({items[1]},"down")==0, "no fallback to opposite moves")
+    fails(not M.MaterialMove({baselineDays=30,pctVsAvg=88}), "no comparison without earlier recent observations")
+    fails(M.FarmValue(285)==5415, "20 at 2s85c after 5% cut")
+    M.SetViewNeutral(true)
+    fails(M.FarmValue(285)==4845, "20 at 2s85c after neutral cut")
+    M.SetViewNeutral(false)
+    _G.EZGGCollectedDB={npcs={{n="Bandit",drops={[2589]=4},s={[1]={}}}},maps={{name="Test zone"}}}
+    fails(M.FarmSource(2589):find("Bandit in Test zone"), "show an observed material source")
 end
 
 print("OK market")

@@ -1646,6 +1646,127 @@ function M.MatchesFilters(a, f)
         and (not f.maxMove or move <= f.maxMove)
 end
 
+-- Use all professions, including ones this character hasn't learned. Some
+-- raw materials are also outputs (leather conversions, transmutes).
+local raw = {}
+for _, id in ipairs({
+    2318,2319,4234,4304,8170, -- leather
+    7076,7078,7080,7082,12803,12808, -- elemental essences
+    10938,10939,10998,11082,11134,11135,11174,11175,16202,16203, -- uncombined/combined essences
+}) do raw[id] = true end
+local farmLibrary, farmIndex
+local function farmMaterials()
+    local lib = FP.Crafting and FP.Crafting.Lib and FP.Crafting.Lib()
+    if not (lib and lib.GetRecipes and FP.Profit and FP.Profit.LOOKUP_PROFS) then return {} end
+    if lib == farmLibrary then return farmIndex end
+    local used, crafted = {}, {}
+    for _, prof in ipairs(FP.Profit.LOOKUP_PROFS) do
+        for spell, recipe in pairs(lib:GetRecipes(prof.id) or {}) do
+            if not (lib.IsHiddenRecipe and lib:IsHiddenRecipe(spell)) then
+                if recipe.craftedItemId then crafted[recipe.craftedItemId] = true end
+                for id in pairs(recipe.reagents or {}) do used[id] = true end
+            end
+        end
+    end
+    for id in pairs(crafted) do if not raw[id] then used[id] = nil end end
+    farmLibrary, farmIndex = lib, used
+    return used
+end
+
+-- Compare the latest floor to earlier daily lows. A single scan or a
+-- 30-day fallback that includes the current quote isn't a 14-day comparison.
+function M.MaterialMove(a)
+    if not a or a.stale or a.baselineDays ~= 14 then return nil end
+    return a.pctVsAvg
+end
+
+-- Direction is independent of sort. Compare the same signed, rounded
+-- percentage shown in the list, so a 0% or missing quote never moves.
+function M.FarmList(items, direction, order)
+    direction = direction or "up"
+    local list, materials = {}, farmMaterials()
+    for _, a in ipairs(items) do
+        if materials[a.id] and not a.vendor then
+            local move = M.MaterialMove(a)
+            if direction == "all" or (move and ((direction == "up" and move > 0)
+                or (direction == "down" and move < 0))) then
+                list[#list+1] = a
+            end
+        end
+    end
+
+    -- Default ranking favors ordinary listings over thin supply and spikes.
+    -- Explicit price, supply and name sorts respect the chosen column.
+    local function rank(a)
+        local move = M.MaterialMove(a)
+        if not move then return -2 end
+        if order ~= "change" and (a.signal == "SPIKE" or a.volNow < 5) then return -1 end
+        return math.abs(move)
+    end
+    table.sort(list, function(a, b)
+        if order == "value" and (not a.stale) ~= (not b.stale) then return not a.stale end
+        if order == "name" then
+            if a.name ~= b.name then return a.name < b.name end
+        elseif order == "supply" or order == "scarce" then
+            if a.volNow ~= b.volNow then
+                if order == "scarce" then return a.volNow < b.volNow end
+                return a.volNow > b.volNow
+            end
+        elseif order == "cheap" then
+            if a.curMin ~= b.curMin then return a.curMin < b.curMin end
+        elseif order ~= "price" and order ~= "value" then
+            local x,y = rank(a),rank(b)
+            if x ~= y then return x > y end
+            if x == -1 and math.abs(a.pctVsAvg) ~= math.abs(b.pctVsAvg) then
+                return math.abs(a.pctVsAvg) > math.abs(b.pctVsAvg)
+            end
+        end
+        if a.curMin ~= b.curMin then return a.curMin > b.curMin end
+        return a.id < b.id
+    end)
+    return list
+end
+
+-- Use a source the player has actually looted when possible. A spawn
+-- recorded in several zones is not enough to attribute a drop to one zone.
+function M.FarmSource(id)
+    local db = _G.EZGGCollectedDB
+    local best, count = nil, 0
+    if db then
+        local function check(records)
+            for _, rec in pairs(records or {}) do
+                local n = rec.drops and rec.drops[id]
+                if rec.n and n and n > count then best, count = rec, n end
+            end
+        end
+        check(db.npcs)
+        check(db.objects)
+    end
+    if best then
+        local map = best.s and next(best.s)
+        local zone = map and not next(best.s, map) and db.maps and db.maps[map]
+        return "Your loot history: " .. best.n .. (zone and zone.name and (" in " .. zone.name) or "")
+    end
+    if id == 8167 then return "Try the turtles in the Hinterlands." end
+    local q = _G.LibQuestieDB
+    if q and q.Item and q.Item.npcDrops and q.Npc and q.Npc.name and FP.Crafting.NpcLocation then
+        local ok, npcs = pcall(q.Item.npcDrops, id)
+        if ok and type(npcs) == "table" then
+            for i = 1, math.min(#npcs, 10) do
+                local found, name = pcall(q.Npc.name, npcs[i])
+                if found and type(name) == "string" and name ~= "" then
+                    local zone = FP.Crafting.NpcLocation(npcs[i])
+                    if zone then return "Questie lists " .. name .. " in " .. zone .. "." end
+                end
+            end
+        end
+    end
+end
+
+function M.FarmValue(unitPrice)
+    return math.floor(unitPrice * 20 * (1 - M.AHCut()) + 0.5)
+end
+
 function M.Radar(query, filters)
     local rdb, root = M.DB()
     local qLow = query and query ~= "" and query:lower() or nil
@@ -2135,11 +2256,8 @@ end
 ---------------------------------------------------------------------------
 -- Item Tooltip Integration (Live EZGG Market Price, % vs Avg & Volume!)
 ---------------------------------------------------------------------------
-local function addMarketTooltip(tt, itemID)
-    if not (tt and tt.AddDoubleLine and itemID and itemID > 0) then return end
-    local _, root = M.DB()
-    if root.tooltips == false then return end
-    local a = M.Analyze(itemID)
+local function addAuctionPrices(tt, itemID)
+    local a = M.Summary(itemID)
     if not a then return end
 
     local tag
@@ -2172,17 +2290,27 @@ local function addMarketTooltip(tt, itemID)
     end
 end
 
+local function addMarketTooltip(tt, itemID, data, link)
+    if not (tt and tt.AddDoubleLine and itemID and itemID > 0) then return end
+    local _, root = M.DB()
+    if root.tooltips == false then return end
+    addAuctionPrices(tt, itemID)
+    -- A soulbound drop may have no AH record, but its materials can still be priced.
+    if M.AddDisenchantTooltip then M.AddDisenchantTooltip(tt, itemID, data, link) end
+end
+
 FP:On("PLAYER_LOGIN", function()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
             if not (tt and data and data.id) then return end
-            pcall(addMarketTooltip, tt, data.id)
+            pcall(addMarketTooltip, tt, data.id, data, data.hyperlink)
         end)
     elseif GameTooltip and GameTooltip.HookScript then
         GameTooltip:HookScript("OnTooltipSetItem", function(tt)
-            local _, link = tt.GetItem and tt:GetItem()
+            if not tt.GetItem then return end
+            local _, link = tt:GetItem()
             local id = link and tonumber(link:match("item:(%d+)"))
-            if id then pcall(addMarketTooltip, tt, id) end
+            if id then pcall(addMarketTooltip, tt, id, nil, link) end
         end)
     end
 end)

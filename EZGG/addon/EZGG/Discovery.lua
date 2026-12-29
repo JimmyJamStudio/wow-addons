@@ -99,6 +99,7 @@ local routes = {
     {"Attunements", "keys unlock chains", "attune"},
     {"Secrets", "hidden rewards steps", "secrets"},
     {"Crafting and cooldowns", "profession recipes materials goals shopping", "craft"},
+    {"Farm materials and price trends", "farm farming auction cloth leather ore herbs wool linen turtle scale", function() FP.MarketUI.ShowFarm() end},
     {"Market and auction prices", "ah shopping profit gold auctions", "market"},
     {"Everyday settings", "simple tips chat hints notifications tracker hide minimap icon swap travel protection", "simple", "simple"},
     {"Quick tour", "welcome help guide tutorial", function() UI.StartTour() end},

@@ -249,6 +249,7 @@ local function makeWidget(kind, name, parent, template)
     function w:SetTextColor(r, g, b, a)
         self._color = { r or 1, g or 1, b or 1, a or 1 }
     end
+    function w:GetFont() return nil end
     function w:SetFont(_, size, flags)
         if size then self._fontSize = size end
         self._fontFlags = flags
@@ -819,6 +820,7 @@ if target == "lookup" then
     _G.GetItemInfo = function(id) return names[id], nil, 1 end
     local price = { [14344] = 52000, [12811] = 148000, [16204] = 9500, [16203] = 61000, [11176] = 4200, [20748] = 99000 }
     for id, p in pairs(price) do
+        FP.Market.RecordItemSnapshot(id, names[id], 134400, 1, { id == 12811 and 125000 or math.floor(p*1.1) }, 42, 8, 1796799000-86400)
         FP.Market.RecordItemSnapshot(id, names[id], 134400, 1, { p, p + 500 }, 40, 8, 1796799000)
     end
     _G.GetProfessions = function() return 1, 2, nil, nil, 3 end
@@ -830,7 +832,7 @@ if target == "lookup" then
     FP.db.bank = { all = {} }
     FP.Items = { BagIDs = function() return {} end, CountAll = function() return {} end, Icon = function() end }
     FP.Money = FP.Market.FormatGold
-    for _, f in ipairs({ "Crafting", "Goals", "Profit", "CraftUI" }) do
+    for _, f in ipairs({ "Crafting", "SourceFixes", "Goals", "Profit", "CraftUI" }) do
         assert(loadfile(dir .. "/" .. f .. ".lua"))("EZGG", FP)
     end
     FP.Crafting.ItemSummary = function() return "" end   -- reads a hidden game tooltip
@@ -838,6 +840,20 @@ if target == "lookup" then
     snap("lookup_start", "Recipe Costs: nothing typed yet", _G.EZGGCrafting)
     FP.CraftUI.ShowLookup("crusader")
     snap("lookup_search", "Recipe Costs: search every profession", _G.EZGGCrafting)
+    local function findRow(kind)
+        for _, r in ipairs(allFrames) do
+            if r.kind == kind and r:IsShown() then return r end
+        end
+    end
+    FP.CraftUI.ShowLookup("enchant weapon crusader")
+    local recipe = assert(findRow("lookup"))
+    recipe.craft:Click()
+    local mat = assert(findRow("material"))
+    snap("lookup_mats", "Material prices for a recipe", EZGGCrafting)
+    mat:Click()
+    assert(EZGGMarketFrame.hdr.marketItem == mat.itemTip)
+    EZGGMarketFrame:Hide()
+    recipe.craft:Click()
     FP.CraftUI.ShowLookup("stats")
     snap("lookup_effect", "Recipe Costs: search by effect", _G.EZGGCrafting)
     FP.CraftUI.lookupProf = 333
@@ -849,6 +865,73 @@ if target == "lookup" then
     FP.Goals.Set(333, 20034, 1)
     FP.CraftUI.ShowGoals()
     snap("lookup_queue", "Queue: an enchant's materials", _G.EZGGCrafting)
+    for _, data in ipairs({
+        {8167,"Turtle Scale",390,285,2483}, {2589,"Linen Cloth",20,15,25557},
+        {2592,"Wool Cloth",179,158,13286}, {14256,"Felcloth",7697,17400,284},
+        {4306,"Silk Cloth",500,690,3600}, {2319,"Medium Leather",300,305,170},
+    }) do
+        for day=0,7 do
+            local p = day == 7 and data[4] or (data[3] + (day%3 - 1)*math.floor(data[3]/10))
+            FP.Market.RecordItemSnapshot(data[1],data[2],134400,1,{p},data[5],4,time()-(7-day)*86400)
+        end
+    end
+    -- Check the profit view independently of the Recipe Costs list.
+    FP.db.learned = {[165]={[10511]=true}}
+    FP.Market.RecordItemSnapshot(4304,"Thick Leather",134400,1,{950},500,3,time()-86400)
+    FP.Market.RecordItemSnapshot(4304,"Thick Leather",134400,1,{1000},500,3,time())
+    names[8343] = "Heavy Silken Thread"
+    EZGGMarketDB.vendor = {[8343]=2000}
+    FP.Market.RecordItemSnapshot(8189,"Turtle Scale Breastplate",134400,2,{17500},8,3,time())
+    FP.db.craftView = "profit"
+    FP.CraftUI.ShowTab(165)
+    local profit = assert(findRow("profit"))
+    profit.craft:Click()
+    assert(findRow("material").itemTip == 4304)
+    snap("profit_mats", "Profit with the Turtle Scale comparison expanded", EZGGCrafting)
+    assert(loadfile(dir .. "/UI.lua"))("EZGG", FP)
+    FP.MarketUI.ShowFarm()
+    local market = EZGGMarketFrame
+    snap("farm_rises", "Farming materials", market)
+    local function choose(key, value)
+        market.filters[key]:Click()
+        local menu = assert(EZGGPickList)
+        assert(menu:IsShown())
+        local n = 0
+        for _, entry in ipairs(menu.entries) do
+            if not entry.header and not entry.divider then n = n + 1 end
+            if entry.value == value then menu.buttons[n]:Click(); return end
+        end
+        error("Missing menu option " .. value)
+    end
+    assert(FP.Market.MaterialMove(FP.Market.Summary(market.hdr.marketItem)) > 0)
+    choose("direction", "down")
+    assert(market.hdr.marketItem == 8167, "a sub-5s material can lead the drops")
+    assert(market.insight.body:GetText():find("Hinterlands") and market.insight.body:GetText():find("Previous scan day"))
+    snap("farm_drops", "Farm price drops", market)
+    assert(market.kpiAvg.lbl:GetText()=="USUAL (14D)")
+    assert(market.kpiAvg.val:GetText()==FP.Market.FormatGold(390))
+    assert(market.canvas.avgLbl:GetText():find(FP.Market.FormatGold(390),1,true))
+    for _, order in ipairs({"change","price","cheap","supply","scarce","name","value"}) do
+        choose("order", order)
+        assert(FP.Market.MaterialMove(FP.Market.Summary(market.hdr.marketItem)) < 0)
+        for _, row in ipairs(allFrames) do
+            if row.badge and row.price and row.marketItem and row:IsShown() then
+                local item = FP.Market.Summary(row.marketItem)
+                assert(FP.Market.MaterialMove(item) < 0)
+                local price = order == "value" and FP.Market.FarmValue(item.curMin) or item.curMin
+                assert(row.price:GetText() == FP.Market.FormatGold(price))
+            end
+        end
+    end
+    choose("direction", "all")
+    assert(market.hdr.marketItem == 12811)
+    FP.MarketUI.ShowFarm("turtle")
+    choose("direction", "up")
+    assert(not market.hdr.marketItem and market.sideEmpty:GetText():find("All mats"))
+    for _, word in ipairs({"linen", "wool", "turtle", "medium leather"}) do
+        FP.MarketUI.ShowFarm(word)
+        assert(market.hdr.title:GetText():lower():find(word,1,true), word)
+    end
 end
 
 if target == "all" or target == "tweaks" then

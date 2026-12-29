@@ -318,4 +318,26 @@ do
     FP.Crafting.MasterChef = nil
 end
 
+-- Each craft needs 5 leather and 1 thread. The thread's auction price
+-- doubled, but a cheaper vendor caps both sides of the comparison.
+do
+    local market = FP.Market
+    market.MaterialMove = function(a) return a and a.pctVsAvg end
+    market.Summary = function(id)
+        if id == LEATHER then return {baseline=250, pctVsAvg=-20} end
+        if id == THREAD then return {baseline=200, pctVsAvg=100} end
+    end
+    ah[LEATHER], ah[THREAD] = {price=200}, {price=400}
+    EZGGMarketDB.vendor[THREAD] = 100
+    local function prices() return P.MaterialPrices(P.Evaluate(1001, P.Recipes(165)[1001], bags, bank, 165)) end
+    local rows, delta = prices()
+    fails(#rows==2 and delta==-250, "quantity-weighted change uses vendor cap")
+    fails(rows[1].move==100 and rows[1].detail:find("Vendor") and rows[2].move==-20, "AH moves independent of vendor")
+    ah[LEATHER].stale=true
+    rows,delta=prices()
+    fails(not delta and not rows[2].move and rows[2].detail:find("Old price"), "no stale comparisons")
+    ah[LEATHER]=nil
+    rows,delta=prices()
+    fails(not delta and rows[2].cost=="?", "no incomplete total change")
+end
 print("OK test-profit")

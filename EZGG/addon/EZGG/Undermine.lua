@@ -442,7 +442,7 @@ function U.TrackerLines()
                 .. " |cff8a909e· weekly reset in " .. weekLeft .. "|r"),
             { rail = wk.ready and "ready" or "active", questID = wk.questID,
               click = function() U.Waypoint() end, tip = wk.title,
-              tipBody = "Turn it in to Pix Xizzix in Booty Bay before the weekly reset. Click for a map arrow." })
+              tipBody = "Turn it in to Pix Xizzix in Booty Bay before the weekly reset.\n|cffbcc3cfLeft-click for a map arrow. Right-click to share or link the quest.|r" })
     elseif wk.status == "done" then
         add(string.format("  %s |cffc4c9d2Weekly In Demand done · next in %s|r", themeIcon("ICON_CHECK"), U.FormatDuration(wk.resetIn)),
             { rail = "done", tip = "Weekly: In Demand", tipBody = "Done for this week." })

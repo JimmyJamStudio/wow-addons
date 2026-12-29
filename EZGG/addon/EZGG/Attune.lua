@@ -603,7 +603,7 @@ function A.Waypoint(e)
     A.WaypointTo(w, e.title, e.dungeon)
 end
 
-local function stepTipBody(e)
+local function stepTipBody(e, omitActions)
     local parts = {}
     if e.where then parts[#parts + 1] = "Location: " .. formatWhereLine(e.where, true) end
     local ti = formatTurnIn(e, true)
@@ -613,12 +613,14 @@ local function stepTipBody(e)
     if e.dungeon then parts[#parts + 1] = "Dungeon: |cff38bdf8" .. e.dungeon .. "|r" end
     if e.todo then parts[#parts + 1] = e.todo end
     if e.note then parts[#parts + 1] = "|cffffd240Note:|r " .. e.note end
+    if omitActions then return table.concat(parts, "\n") end
     local nav = (e.state == "active" and e.complete and e.turnin) or e.where
     if nav and nav[2] and nav[3] then
         local verb = (e.state == "active" and e.complete) and "turn-in arrow" or "map arrow"
-        parts[#parts + 1] = "|cff8a909eLeft-click: set " .. verb .. "  ·  Right-click: open Attunements.|r"
+        parts[#parts + 1] = "|cff8a909eLeft-click: set " .. verb .. (e.active and "  ·  Right-click: share or open guide.|r" or "  ·  Right-click: open Attunements.|r")
     else
-        parts[#parts + 1] = "|cff8a909eClick: open Attunements (/ezgg attune).|r"
+        parts[#parts + 1] = e.active and "|cff8a909eLeft-click: Attunements  ·  Right-click: share and more.|r"
+            or "|cff8a909eClick: open Attunements (/ezgg attune).|r"
     end
     return table.concat(parts, "\n")
 end
@@ -846,7 +848,7 @@ function A.ActiveT05Step()
         dest      = dest,
         destText  = dest and formatWhereLine(dest, true) or nil,
         turninText = formatTurnIn(active, false),
-        tipBody   = stepTipBody(active),
+        tipBody   = stepTipBody(active, true),
     }
 end
 

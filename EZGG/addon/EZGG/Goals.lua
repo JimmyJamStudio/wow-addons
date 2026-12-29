@@ -914,6 +914,15 @@ local function showTrackerOptions(anchor, opts)
     end
     entries[#entries + 1] = { divider = true }
     entries[#entries + 1] = { header = "Quests" }
+    local honorOn = trackerOption("fieldOfHonor", true)
+    entries[#entries + 1] = { text = dot(honorOn) .. "Field of Honor (weekly PvP)", keepOpen = true,
+          tip = "Group active weeks together and show where to pick up the series at level 60. Turn off to keep these quests in the zone list.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.fieldOfHonor = not honorOn
+              G.Update()
+              reopen()
+          end }
     local partyOn = trackerOption("partyQuests", true)
     entries[#entries + 1] = { text = dot(partyOn) .. "Teammates' quests", keepOpen = true,
           tip = "With party quest sync on: lists quests your teammates running EZGG are on that you don't have (even ones you've already done), with their progress.",
@@ -2758,9 +2767,70 @@ local function specialItemForLogIdx(logIdx)
     return nil
 end
 
+-- Resolve on click. The log may have changed since a tracked row or menu was drawn.
+local function trackerQuestIndex(id)
+    local QL = C_QuestLog
+    local lookup = (QL and QL.GetLogIndexForQuestID) or GetQuestLogIndexByID
+    local index = safeCall(lookup, id)
+    if index and index > 0 then
+        local info = QL and safeCall(QL.GetInfo, index)
+        if not info or info.questID == id then return index end
+    end
+    if QL and QL.GetInfo then
+        for i = 1, safeCall(QL.GetNumQuestLogEntries) or 0 do
+            local info = safeCall(QL.GetInfo, i)
+            if info and not info.isHeader and info.questID == id then return i end
+        end
+    end
+end
+
+local function shareUnavailable(id)
+    if not (safeCall(IsInGroup) or safeCall(IsInRaid)) then return "Join a party or raid to share quests." end
+    if safeCall(InCombatLockdown) then return "You can share quests after combat." end
+    if not QuestLogPushQuest or not ((C_QuestLog and C_QuestLog.SetSelectedQuest) or SelectQuestLogEntry) then
+        return "Quest sharing is unavailable on this client."
+    end
+    if C_QuestLog and C_QuestLog.IsPushableQuest and not safeCall(C_QuestLog.IsPushableQuest, id) then
+        return "This quest cannot be shared. Use Link in chat to show it to your group."
+    end
+end
+
+local function shareTrackerQuest(id)
+    local idx = trackerQuestIndex(id)
+    if not idx then FP:Print("That quest is no longer in your Quest Log."); return end
+    local reason = shareUnavailable(id)
+    if reason then FP:Print(reason); return end
+
+    -- QuestLogPushQuest acts on the selected quest. Never push an unrelated selection.
+    local byID = C_QuestLog and C_QuestLog.SetSelectedQuest
+    local selectQuest = byID or SelectQuestLogEntry
+    local getSelected = byID and C_QuestLog.GetSelectedQuest or nil
+    if not byID then getSelected = _G.GetQuestLogSelection end
+    local target = byID and id or idx
+    local previous = safeCall(getSelected)
+    local ok, result = pcall(selectQuest, target)
+    if not ok or result == false or (getSelected and safeCall(getSelected) ~= target) then
+        FP:Print("Could not select that quest to share it.")
+        return
+    end
+    if not (C_QuestLog and C_QuestLog.IsPushableQuest) and GetQuestLogPushable and not safeCall(GetQuestLogPushable) then
+        FP:Print("This quest cannot be shared. Use Link in chat to show it to your group.")
+    else
+        ok, result = pcall(QuestLogPushQuest)
+        if not ok or result == false then FP:Print("Could not share that quest.") end
+    end
+    if previous and previous > 0 and previous ~= target then pcall(selectQuest, previous) end
+end
+
 local function showQuestContextMenu(q, nav, anchor)
     if not (FP.UI and FP.UI.PickList) then return end
-    local entries = {}
+    local reason = shareUnavailable(q.id)
+    local entries = {{
+        text = reason and "|cff8a909eShare quest with party|r" or "Share quest with party",
+        tip = reason or "Offer this quest to eligible group members.",
+        disabled = reason ~= nil,
+        value = function() shareTrackerQuest(q.id) end,
+    }}
     if nav and (nav.areaID or nav.uiMap) and nav.x and nav.y then
         entries[#entries + 1] = {
             text = string.format("|cff33f29eSet arrow:|r %s (%s)", nav.label or nav.kind or "Target", nav.zoneName or ""),
@@ -2781,24 +2851,10 @@ local function showQuestContextMenu(q, nav, anchor)
         text = "Link in chat",
         value = function() linkQuestInChat(q.id, q.title) end,
     }
-    local pushable = false
-    if C_QuestLog and C_QuestLog.IsPushableQuest then
-        local ok, p = pcall(C_QuestLog.IsPushableQuest, q.id)
-        pushable = ok and p and true or false
-    end
-    if pushable and ((IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid())) then
-        entries[#entries + 1] = {
-            text = "Share quest with party",
-            value = function()
-                if C_QuestLog and C_QuestLog.SetSelectedQuest and QuestLogPushQuest then
-                    pcall(C_QuestLog.SetSelectedQuest, q.id)
-                    pcall(QuestLogPushQuest)
-                elseif SelectQuestLogEntry and QuestLogPushQuest and q.logIdx then
-                    pcall(SelectQuestLogEntry, q.logIdx)
-                    pcall(QuestLogPushQuest)
-                end
-            end,
-        }
+    if q.special then
+        if q.guide then entries[#entries + 1] = { text = q.guideLabel, value = q.guide } end
+        FP.UI.PickList(anchor, entries, function(fn) fn() end)
+        return
     end
     entries[#entries + 1] = { divider = true }
     entries[#entries + 1] = {
@@ -2819,6 +2875,24 @@ local function showQuestContextMenu(q, nav, anchor)
         end,
     }
     FP.UI.PickList(anchor or tracker, entries, function(fn) fn() end)
+end
+
+-- Guide rows also describe future steps. Preserve their original shortcut until
+-- the player accepts the quest, then include that shortcut in the quest menu.
+local function trackerQuestMenu(m, guideLabel)
+    if not m.questID or m.questID <= 0 then return m.rightClick end
+    return function(anchor)
+        local idx = trackerQuestIndex(m.questID)
+        if not idx or not (FP.UI and FP.UI.PickList) then
+            if m.rightClick then m.rightClick(anchor) end
+            return
+        end
+        local info = C_QuestLog and safeCall(C_QuestLog.GetInfo, idx)
+        showQuestContextMenu({
+            id = m.questID, title = info and info.title or m.tip, logIdx = idx,
+            special = true, guide = m.rightClick, guideLabel = guideLabel,
+        }, nil, anchor)
+    end
 end
 
 -- For Great Honor (first and repeatable) is filed under Orgrimmar.
@@ -2851,7 +2925,99 @@ local function neededHonorMark(zone, objectives)
     end
 end
 
-local function buildZoneQuestRows(showQItems, localDungeonQuests)
+-- These season quests remain available for catch-up. Never infer completion
+-- from a reset date. Only the first eight IDs are verified.
+-- https://www.wowhead.com/forever/guide/pvp-overview-ranking-rewards
+local honorTasks = {
+    "Win 10 duels", "Finish 3 Warsong Gulch battles", "Kill 25 enemies in Warsong Gulch",
+    "Finish 3 Arathi Basin battles", "Kill 25 enemies in Arathi Basin",
+    "Finish 3 Darkspear Islands battles", "Kill 25 enemies in Darkspear Islands",
+    "Kill 25 players in the Gurubashi Arena Battle Ring",
+}
+local honorNPC = { label = "Wizzik Dustfizz", kind = "Turn in", areaID = 440, uiMap = 1446,
+    zoneName = "Tanaris", subZone = "Gadgetzan", x = 51.83, y = 27.23 }
+
+local function honorWaypoint()
+    local n = honorNPC
+    if FP.Trade and FP.Trade.Waypoint then
+        FP.Trade.Waypoint("Field of Honor", n.label, n.areaID, n.x, n.y, n.zoneName, n.uiMap)
+    else
+        FP:Print("Wizzik Dustfizz in Gadgetzan, Tanaris (51.8, 27.2)")
+    end
+end
+
+local function fieldOfHonorRows()
+    local rows, ids = {}, {}
+    local QL = C_QuestLog
+    if not trackerOption("fieldOfHonor", true) or not (QL and QL.GetInfo) then return rows, ids end
+    local hidden = FP.db.tracker and FP.db.tracker.hiddenQuests or {}
+    local ready = 0
+    for i = 1, safeCall(QL.GetNumQuestLogEntries) or 0 do
+        local info = safeCall(QL.GetInfo, i)
+        local id = info and not info.isHeader and not info.isHidden and info.questID
+        local week = id and (honorTasks[id - 96911] and id - 96911
+            or tonumber((info.title or ""):lower():match("^field of hono[u]?r:%s*week%s+(%d+)")))
+        if week and not ids[id] then
+            ids[id] = true
+            if not hidden[id] then
+                local done = safeCall(QL.IsComplete, id) or info.isComplete == true or info.isComplete == 1
+                local q = { id = id, logIdx = i, title = info.title or ("Field of Honor: Week " .. week) }
+                local parts = {}
+                if done then
+                    ready = ready + 1
+                    parts[1] = "|cff33f29eTurn in to Wizzik Dustfizz in Gadgetzan|r"
+                else
+                    for _, obj in ipairs(safeCall(QL.GetQuestObjectives, id) or {}) do
+                        local line = FP.FormatObjective and FP.FormatObjective(obj) or obj.text
+                        if line and line ~= "" then parts[#parts+1] = line end
+                    end
+                    if #parts == 0 then parts[1] = honorTasks[week] or "Click to view objectives" end
+                end
+                local nav = done and honorNPC or nil
+                rows[#rows+1] = {
+                    text = (done and "|cff33f29e" or "|cffffd200") .. "Week " .. week .. "|r",
+                    week = week, indent = 8, rail = done and "done" or "active",
+                    sub = table.concat(parts, "\n"), questID = id, questNav = nav, tip = q.title,
+                    tipBody = (done and "Click for a waypoint to Wizzik." or "Click for quest details.")
+                        .. " Right-click to share or link the quest.",
+                    onClick = done and honorWaypoint or function() openQuestInLog(i, id, nil, q.title) end,
+                    onRightClick = function(anchor) showQuestContextMenu(q, nav, anchor) end,
+                }
+            end
+        end
+    end
+    local count = #rows
+    if count == 0 then
+        if next(ids) or (safeCall(UnitLevel, "player") or 0) < 60 then return rows, ids end
+        local week
+        for n = 1, #honorTasks do
+            if not safeCall(QL.IsQuestFlaggedCompleted, 96911 + n) then week = n; break end
+        end
+        if not week then return rows, ids end
+        rows[1] = { text = "Check for Week " .. week .. " in Gadgetzan", indent = 8,
+            sub = "Wizzik Dustfizz  ·  Tanaris 51.8, 27.2", rail = "ready",
+            tip = honorTasks[week], tipBody = "Click for a waypoint. Earlier weeks can be completed later.",
+            onClick = honorWaypoint }
+    else
+        table.sort(rows, function(a,b) return a.week < b.week end)
+    end
+    table.insert(rows, 1, {
+        section = true, secKey = "fieldOfHonor", zoneCount = count,
+        text = accentHex() .. "Field of Honor|r  |cff9aa4b4Weekly PvP|r",
+        tip = "Field of Honor", tipBody = "Catch up on earlier weeks at level 60. Right-click for Wizzik Dustfizz in Gadgetzan.",
+        progCur = ready, progMax = count > 0 and count or nil,
+        onClick = honorWaypoint,
+        removeTip = "Hide Field of Honor. Enable it again in the tracker menu under Quests.",
+        remove = function()
+            FP.db.tracker = FP.db.tracker or {}
+            FP.db.tracker.fieldOfHonor = false
+            G.Update()
+        end,
+    })
+    return rows, ids
+end
+
+local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
     local rows = {}
     if not zoneQuestsEnabled() then return rows end
     local QL = C_QuestLog
@@ -2933,7 +3099,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     seenQuests = seenQuests + 1
                     local qid = info.questID
                     local inSection = dgMain[qid] or attMain[qid]
-                    if (alsoInZones or not inSection) and not hiddenQ[qid] and not (localDungeonQuests and localDungeonQuests[qid]) then
+                    if (alsoInZones or not inSection) and not hiddenQ[qid] and not honorIDs[qid] and not (localDungeonQuests and localDungeonQuests[qid]) then
                     local isComplete = safeCall(QL.IsComplete, qid) and true or false
                     local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
                     local objs = safeCall(QL.GetQuestObjectives, qid)
@@ -3285,9 +3451,9 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set map arrow  ·  Ctrl-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set map arrow  ·  Ctrl-click: quest details  ·  Shift-click: link  ·  Right-click: share and more.|r"
             else
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: quest details  ·  Shift-click: link  ·  Right-click: share and more.|r"
             end
 
             local qRef, navRef = q, q.nav
@@ -4325,19 +4491,24 @@ local function updateTracker(lines)
             end
         end
     end
-    local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests)
+    local honorRows, honorIDs = fieldOfHonorRows()
+    local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
+    if focus and (focus.mode == "world" or focus.mode == "pvp" or focus.mode == "arena") then
+        focus.primary.fieldOfHonor = true
+    end
     local partyRows = partyQuestRows()
     local bagStarters, bagByQuest = scanBagQuestStarters()
 
-    if (#bagStarters == 0 and #partyRows == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
+    if (#honorRows == 0 and #bagStarters == 0 and #partyRows == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
         if tracker then tracker:Hide() end
         applyExternalTrackerHide()
         return
     end
     applyExternalTrackerHide()
     if not tracker then buildTracker() end
-    local raw = {}
-    -- Pinned Profession Cooldowns (Salt Shaker, Mooncloth, Transmutes) right at top alongside Craft Goals.
+    -- Keep the weekly above pinned professions. Quest starters in bags still take priority.
+    local raw = honorRows
+    -- Pinned Profession Cooldowns (Salt Shaker, Mooncloth, Transmutes) alongside Craft Goals.
     for i, l in ipairs(cdLines) do
         local row = { text = l }
         local key = cdKeys and cdKeys[i]
@@ -4416,7 +4587,7 @@ local function updateTracker(lines)
         local m = attuneMeta and attuneMeta[i]
         if m then
             row.onClick = m.click
-            row.onRightClick = m.rightClick
+            row.onRightClick = trackerQuestMenu(m, "Open Attunements")
             row.tip = m.tip
             row.tipBody = m.tipBody
             row.sub = m.sub
@@ -4447,7 +4618,7 @@ local function updateTracker(lines)
         local m = secMeta and secMeta[i]
         if m then
             row.onClick = m.click
-            row.onRightClick = m.rightClick
+            row.onRightClick = trackerQuestMenu(m, "Open Secrets guide")
             row.tip = m.tip
             row.tipBody = m.tipBody
             row.sub = m.sub
@@ -4477,7 +4648,7 @@ local function updateTracker(lines)
         local m = umMeta and umMeta[i]
         if m then
             row.onClick = m.click
-            row.onRightClick = m.rightClick
+            row.onRightClick = trackerQuestMenu(m)
             row.tip = m.tip
             row.tipBody = m.tipBody
             row.sub = m.sub
@@ -4501,7 +4672,7 @@ local function updateTracker(lines)
         local m = dgMeta and dgMeta[i]
         if m then
             row.onClick = m.click
-            row.onRightClick = m.rightClick
+            row.onRightClick = trackerQuestMenu(m, "Open dungeon quests")
             row.tip = m.tip
             row.tipBody = m.tipBody
             row.sub = m.sub
@@ -4527,7 +4698,7 @@ local function updateTracker(lines)
         local m = setMeta and setMeta[i]
         if m then
             row.onClick = m.click
-            row.onRightClick = m.rightClick
+            row.onRightClick = trackerQuestMenu(m, "Open Tier 0.5 chain")
             row.tip = m.tip
             row.tipBody = m.tipBody
             row.sub = m.sub

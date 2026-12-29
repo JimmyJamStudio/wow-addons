@@ -72,6 +72,7 @@ if ($luajit) {
             @("tools\test-bars.lua",       "addon\EZGG"),
             @("tools\test-waypoint.lua",   "addon\EZGG"),
             @("tools\test-market.lua",     "addon\EZGG"),
+            @("tools\test-disenchant.lua", "addon\EZGG"),
             @("tools\test-fishing.lua",    "addon\EZGG"),
             @("tools\test-core.lua",       "addon\EZGG"),
             @("tools\test-restock.lua",    "addon\EZGG"),

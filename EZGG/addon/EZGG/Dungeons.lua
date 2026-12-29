@@ -1997,7 +1997,10 @@ local function trackerTipBody(dg, q)
     local nav = (q.state == "active" and q.turnin) or q.where
     if nav and nav[2] and nav[3] then
         local targetWord = (q.state == "active") and "turn-in arrow" or "pickup arrow"
-        parts[#parts + 1] = "|cff8a909eLeft-click: set " .. targetWord .. "  ·  Right-click: open " .. dg.name .. " quests.|r"
+        local right = q.state == "active" and "share or open guide" or ("open " .. dg.name .. " quests")
+        parts[#parts + 1] = "|cff8a909eLeft-click: set " .. targetWord .. "  ·  Right-click: " .. right .. ".|r"
+    elseif q.state == "active" then
+        parts[#parts + 1] = "|cff8a909eLeft-click: dungeon quests  ·  Right-click: share and more.|r"
     else
         parts[#parts + 1] = "|cff8a909eClick: open " .. dg.name .. " quests.|r"
     end
@@ -3594,7 +3597,9 @@ local function appendT05QuestRow(out, meta, t05)
             if FP.Attune and FP.Attune.Show then FP.Attune.Show("t05") end
         end,
         tip     = string.format("Tier 0.5 Upgrade (%d/%d) — %s", t05.doneCount, t05.total, e.title or ""),
-        tipBody = (t05.tipBody or "") .. "\n|cff33f29eLeft-click:|r Set waypoint arrow  ·  |cffbcc3cfRight-click:|r Open Tier 0.5 chain",
+        tipBody = (t05.tipBody or "") .. (destRef and destRef[2] and destRef[3] and "\n|cffbcc3cfLeft-click to set a waypoint.|r" or "")
+            .. (phase == "pickup" and "\n|cffbcc3cfRight-click to open the Tier 0.5 chain.|r"
+                or "\n|cffbcc3cfRight-click to share or open the Tier 0.5 chain.|r"),
     }
 end
 

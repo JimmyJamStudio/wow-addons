@@ -1306,4 +1306,144 @@ do
     questObjs[962], questObjs[865] = nil, nil
 end
 
+-- Exercise the actual hit target on Pix's weekly, independently of its zone duplicate.
+do
+    inParty, inCombat = true, false
+    UnitLevel = function() return 60 end
+    assert(loadfile(dir .. "/Undermine.lua"))("EZGG", FP)
+    local weekly = {questID=96090, title="In Demand - Blackrock Legal Records"}
+    questLogEntries = {{isHeader=true, title="Booty Bay"}, weekly, {questID=5002, title="Caught!"}}
+    FP.db.tracker.autoCollapseZones = false
+    FP.db.tracker.zoneQuests = true
+    local menu, arrow, guide
+    FP.UI = {PickList=function(anchor, entries) menu=entries end}
+    FP.Undermine.Waypoint = function() arrow=true end
+    C_QuestLog.GetLogIndexForQuestID = function(id)
+        for i, quest in ipairs(questLogEntries) do if quest.questID == id then return i end end
+    end
+    C_QuestLog.GetSelectedQuest = function() return selectedQuest end
+    C_QuestLog.IsPushableQuest = function(id) return id == 96090 or id == 5002 end
+    selectedQuest = 5002
+    local function rowButton(label)
+        for i, r in ipairs(tracker._out) do
+            if not r.section and r.text:find(label,1,true) then return tracker.rows[i].hit end
+        end
+        error("Missing row " .. label)
+    end
+    local function rightClick(hit)
+        menu = nil
+        hit._scripts.OnClick(hit, "RightButton")
+        return menu and menu[1]
+    end
+    G.Update()
+    local button = rowButton("Weekly:")
+    button._scripts.OnClick(button, "LeftButton")
+    fails(arrow and button.questID == 96090, "weekly keeps its waypoint")
+    local share = rightClick(button)
+    fails(share and share.text == "Share quest with party" and not share.disabled, "active weekly can be shared")
+    local count = #pushedQuests
+    share.value()
+    fails(#pushedQuests == count+1 and pushedQuests[count+1] == 96090 and selectedQuest == 5002,
+        "shares the weekly and restores the selected quest")
+    count = #pushedQuests
+    inParty = false
+    share.value()
+    local solo = rightClick(button)
+    fails(solo.disabled and solo.tip:find("party") and #pushedQuests == count, "group checked at click and menu open")
+    inParty, inCombat = true, true
+    fails(rightClick(button).disabled, "cannot share in combat")
+    inCombat = false
+    C_QuestLog.IsPushableQuest = function() return false end
+    fails(rightClick(button).disabled and menu[3].text == "Link in chat", "non-shareable weekly still has a link action")
+    C_QuestLog.IsPushableQuest = function() return true end
+    local set = C_QuestLog.SetSelectedQuest
+    C_QuestLog.SetSelectedQuest = function() end
+    share.value()
+    fails(#pushedQuests == count, "failed selection cannot share the previously selected quest")
+    C_QuestLog.SetSelectedQuest = set
+    C_QuestLog.GetLogIndexForQuestID = nil
+    C_QuestLog.SetSelectedQuest, C_QuestLog.IsPushableQuest = nil, nil
+    local selectedIndex = 3
+    SelectQuestLogEntry = function(idx) selectedIndex = idx; selectedQuest = questLogEntries[idx].questID end
+    GetQuestLogSelection = function() return selectedIndex end
+    GetQuestLogPushable = function() return selectedIndex == 2 end
+    share.value()
+    fails(#pushedQuests == count+1 and pushedQuests[count+1] == 96090 and selectedIndex == 3,
+        "legacy selection uses the current log index and restores the previous entry")
+    count = #pushedQuests
+    C_QuestLog.SetSelectedQuest = set
+    C_QuestLog.IsPushableQuest = function() return true end
+    table.remove(questLogEntries, 2)
+    share.value()
+    fails(#pushedQuests == count, "turned-in quest cannot share the next log entry")
+    FP.Dungeons.TrackerLines = function()
+        return {"Dungeon", "Guide quest", "Pickup step"}, {[1]="sample"}, {
+            [2]={questID=5002, tip="Caught!", rightClick=function() guide="active" end},
+            [3]={questID=96090, rightClick=function() guide="pickup" end},
+        }
+    end
+    G.Update()
+    fails(not rowButton("Weekly:").questID, "weekly pickup reminder has no quest to share")
+    fails(rightClick(rowButton("Caught!")).text == "Share quest with party", "zone quest shares through the same menu")
+    local action = rightClick(rowButton("Guide quest"))
+    fails(action.text == "Share quest with party" and menu[4].text == "Open dungeon quests", "guide action remains available")
+    menu[4].value()
+    fails(guide == "active", "opens original guide")
+    fails(not rightClick(rowButton("Pickup step")) and guide == "pickup", "unaccepted step still opens guide directly")
+
+    -- Field of Honor catch-up weeks share one section even with zone tracking on.
+    local destination
+    FP.Trade = {Waypoint=function(...) destination = {...} end}
+    C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 96912 end
+    FP.Crafting.TrackerCooldownLines = function() return {"Cooldown"}, {"salt"}, {} end
+    questLogEntries = {}
+    G.Update()
+    local function firstAfterBagStarters()
+        for _,r in ipairs(tracker._out) do
+            if r.section and r.secKey ~= "bagstarters" then return r end
+        end
+    end
+    fails(firstAfterBagStarters().secKey == "fieldOfHonor", "weekly pickup above pinned cooldowns")
+    local pickup = rowButton("Check for Week 2")
+    pickup._scripts.OnClick(pickup, "LeftButton")
+    fails(destination[2]=="Wizzik Dustfizz" and destination[7]==1446 and not pickup.questID, "weekly pickup waypoint")
+    questLogEntries = {{isHeader=true,title="Tanaris"},
+        {questID=96915,title="Field of Honor: Week 4"}, {questID=96913,title="Field of Honor: Week 2"},
+        {questID=99999,title="Field of Honor: Week 10"}}
+    questComplete[96915] = true
+    questObjs[96913] = {{text="2/3 Warsong Gulch matches", finished=false}}
+    G.Update()
+    local weeks, section = {}, nil
+    for _, row in ipairs(tracker._out) do
+        if row.secKey == "fieldOfHonor" then section = row end
+        if row.questID == 96913 or row.questID == 96915 or row.questID == 99999 then
+            weeks[#weeks+1] = row.questID
+        end
+    end
+    fails(section and section.progCur==1 and section.progMax==3 and table.concat(weeks,",")=="96913,96915,99999",
+        "numeric week order, no zone duplicates, future titles recognized")
+    fails(findRow("Week 2").sub:find("Warsong Gulch") and findRow("Week 4").sub:find("Wizzik"), "progress and turn-in")
+    fails(firstAfterBagStarters() == section, "active weeks stay above pinned cooldowns")
+    local oldInstance = IsInInstance
+    IsInInstance = function() return true, "pvp" end
+    G.Update()
+    fails(tracker._out[1].secKey == "fieldOfHonor" and findRow("Week 2"), "weekly stays visible in battlegrounds")
+    IsInInstance = oldInstance
+    G.Update()
+    local offer = rightClick(rowButton("Week 2"))
+    offer.value()
+    fails(pushedQuests[#pushedQuests]==96913, "weekly sharing selects the clicked week")
+    section.remove()
+    fails(findRow("Field of Honor: Week 2"), "turning off PvP section restores zone rows")
+    FP.db.tracker.fieldOfHonor = true
+    questLogEntries = {}
+    C_QuestLog.IsQuestFlaggedCompleted = function() return true end
+    G.Update()
+    fails(not findRow("Check for Week"), "no reminder after all known weeks")
+    UnitLevel = function() return 59 end
+    C_QuestLog.IsQuestFlaggedCompleted = function() return false end
+    G.Update()
+    fails(not findRow("Check for Week"), "no reminder below 60")
+end
+
 print("OK tracker")

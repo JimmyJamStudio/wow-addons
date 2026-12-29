@@ -71,7 +71,12 @@ B.NoteEvent("BANKFRAME_OPENED")
 B.CheckTaint()
 B.NoteEvent("BANKFRAME_CLOSED")
 B.CheckTaint()
-B.NoteEvent("GOSSIP_SHOW")
+for i = 1, 20 do B.NoteEvent("GOSSIP_SHOW") end
+_G.ContainerFrame6 = {}
+B.NoteEvent("BAG_OPEN", 0)
+taintedBy.Items = "EZGG"
+B.CheckTaint()
+taintedBy.Items = nil
 taintedBy[1] = "EZGG"
 -- The game's own values on the way to the bank: one EZGG tainted, one it tainted and cleared
 -- (nil, so pairs() can't see it), one another add-on tainted.
@@ -97,6 +102,10 @@ fails(#printed == n0 + 1 and printed[#printed]:find("bank", 1, true) and printed
 fails(B.notice.shown and B.notice.body.text:find("bank window", 1, true), "the notice explains the bank")
 local w = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
 fails(w.e == "TAINTED" and w.fn == "BankPanel.bankType", "logged as tainted")
+fails(#w.bagTrace == 2 and w.bagTrace[1].fields[1] == "ContainerFrame6.Items"
+    and w.bagTrace[1].visit == 1 and w.bagTrace[1].before:find("BAG_OPEN(0)", 1, true)
+    and w.bagTrace[2].fields[1] == "ContainerFrame6.size" and w.bagTrace[2].visit == 2,
+    "first bag changes retain event context across bank visits")
 fails(w.reads == "#2 ContainerFrameSettingsManager.isUsingCombinedBags,EventRegistry.deferredCallbacks.ContainerFrame.OpenBag,"
     .. "EventRegistry.executingEvents.ContainerFrame.OpenBag", "names what EZGG had tainted before the bank opened: " .. tostring(w.reads))
 taintedBy.isUsingCombinedBags, taintedBy["ContainerFrame.OpenBag"], taintedBy.size = nil, nil, nil

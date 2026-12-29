@@ -56,7 +56,36 @@ local function bankCheck(stage)
     bankChecks[#bankChecks + 1] = string.format("#%d %s(map=%s tab1=%s bankType=%s) page=%s", bankVisit, stage,
         fieldState(frame, "TabIDToBankType"), fieldState(tabs, 1), fieldState(_G.BankPanel, "bankType"),
         fieldState(_G.BankPanel, "currentPage"))
+    -- Repeated gossip visits used to push the previous bank visit out of the log.
+    if stage == "GOSSIP_SHOW" and bankChecks[#bankChecks] == bankChecks[#bankChecks-1] then
+        table.remove(bankChecks)
+    end
     if #bankChecks > 12 then table.remove(bankChecks, 1) end
+end
+
+-- Observe only the first affected sample per field per session. No hooks on
+-- protected bag code. Keep the surrounding events even if the bank opens later.
+local bagProbes = {
+    {"ContainerFrameSettingsManager", "bagsShown"}, {"BagItemSearchBox", "anchorBag"},
+    {"BackpackTokenFrame", "Tokens"}, {"ContainerFrame6", "size"}, {"ContainerFrame6", "Items"},
+    {"ContainerFrameCombinedBags", "size"}, {"ContainerFrameCombinedBags", "Items"},
+    {"ContainerFrameCombinedBags", "shownSlots"},
+}
+local bagTrace = {}
+local function checkBagFields(stage)
+    local sample
+    for i = #bagProbes, 1, -1 do
+        local p = bagProbes[i]
+        if fieldState(_G[p[1]], p[2]) == "EZGG" then
+            if not sample then
+                sample = { t = time and time() or 0, visit = bankVisit, stage = stage,
+                    before = table.concat(recent, " "), fields = {} }
+                bagTrace[#bagTrace+1] = sample
+            end
+            sample.fields[#sample.fields+1] = p[1] .. "." .. p[2]
+            table.remove(bagProbes, i)
+        end
+    end
 end
 
 -- What Blizzard's code reads on its way to setting BankPanel.bankType (traced in its source,
@@ -130,6 +159,9 @@ function B.NoteEvent(event, arg1)
     if type(arg1) == "number" and not (issecretvalue and issecretvalue(arg1)) then entry = event .. "(" .. arg1 .. ")" end
     recent[#recent + 1] = entry
     if #recent > RECENT then table.remove(recent, 1) end
+    if event == "BAG_OPEN" or event == "BANKFRAME_OPENED" or event == "BAG_UPDATE_DELAYED" then
+        pcall(checkBagFields, event)
+    end
 end
 FP.NoteEvent = B.NoteEvent
 
@@ -140,6 +172,7 @@ local function log(event, fn, bars)
     local version = FP.VERSION or FP.version or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
     list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version,
         before = table.concat(recent, " "), bars = bars, reads = event == "TAINTED" and bankReads or nil,
+        bagTrace = event == "TAINTED" and { unpack(bagTrace) } or nil,
         bank = (#bankChecks > 0 and (event == "TAINTED" or fn == "UseContainerItem()" or fn == "PurchaseBankTab()"))
             and table.concat(bankChecks, " ") or nil }
     while #list > KEEP do table.remove(list, 1) end
@@ -213,6 +246,7 @@ local flagged = {}
 
 function B.CheckTaint()
     if not issecurevariable then return end
+    if #bagProbes > 0 then pcall(checkBagFields, "poll") end
     -- BANKFRAME_OPENED can run before Blizzard finishes selecting the tab.
     -- Keep the settled state too, including clean visits before a failure.
     if pendingBank then

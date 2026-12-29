@@ -21,7 +21,9 @@ local QUALITY_HEX = {
 }
 
 local win, ahDock, shopDrawer
-local activeTab = "movers"  -- "movers" | "sell" | "watch" | "all"
+local activeTab = "movers"
+local farmDirection, farmSort = "up", "top"
+local sourceItem, sourceText
 local userPickedTab = false
 local dropsShown = 10
 local risesShown = 10
@@ -118,7 +120,7 @@ local function ensureHitCol(i, parent)
     return b
 end
 
-local function renderChart(canvas, analysis)
+local function renderChart(canvas, analysis, farmDetail)
     clearChartPool()
     local pts = (canvas and analysis and analysis.hist and #analysis.hist > 0) and chartPoints(analysis) or {}
     if canvas and canvas.emptyFs and canvas.emptyFs.defaultText then
@@ -155,7 +157,8 @@ local function renderChart(canvas, analysis)
         if p > maxP then maxP = p end
         if (c.v or 0) > maxV then maxV = c.v or 0 end
     end
-    if analysis.baseline and analysis.baseline > 0 then
+    local showBaseline = not farmDetail or M().MaterialMove(analysis) ~= nil
+    if showBaseline and analysis.baseline and analysis.baseline > 0 then
         minP = math.min(minP, analysis.baseline)
         maxP = math.max(maxP, analysis.baseline)
     end
@@ -175,19 +178,20 @@ local function renderChart(canvas, analysis)
     if canvas.yMid  then canvas.yMid:SetText(Mk.FormatGold((maxP + minP) * 0.5, true)) end
     if canvas.yLow  then canvas.yLow:SetText(Mk.FormatGold(minP, true)) end
 
-    -- Draw horizontal gold Average Reference line
+    -- Farm uses the same reference as its direction filter and usual price tile.
     local avgY = priceBaseY + ((analysis.baseline - minP) / spanP) * priceH
     if canvas.avgLine then
         canvas.avgLine:ClearAllPoints()
         canvas.avgLine:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", plotL, avgY)
         canvas.avgLine:SetPoint("BOTTOMRIGHT", canvas, "BOTTOMRIGHT", -plotR, avgY)
-        canvas.avgLine:Show()
+        canvas.avgLine:SetShown(showBaseline)
     end
     if canvas.avgLbl then
         canvas.avgLbl:ClearAllPoints()
         canvas.avgLbl:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", plotL + 4, avgY + 2)
-        canvas.avgLbl:SetText("|cffffd240Avg " .. Mk.FormatGold(analysis.baseline, true) .. "|r")
-        canvas.avgLbl:Show()
+        local label = farmDetail and "Usual " or "Avg "
+        canvas.avgLbl:SetText("|cffffd240" .. label .. Mk.FormatGold(analysis.baseline, not farmDetail) .. "|r")
+        canvas.avgLbl:SetShown(showBaseline)
     end
 
     -- Determine line color (emerald when Buy/Up, coral when Dip/Sell spike)
@@ -410,6 +414,11 @@ local function ensureSideRow(i)
     return b
 end
 
+local function farmColor(move)
+    if not move or move == 0 then return "|cff9aa4b4" end
+    return move > 0 and "|cffffdc70" or "|cff5ce6a8"
+end
+
 local function makeKPITile(parent, x, w, label)
     local T = FP.Theme
     local tile = CreateFrame("Frame", nil, parent)
@@ -471,6 +480,60 @@ local function buildFilters(T, sideBox)
     button(win, "any", "Any", 12, -96, 54, "Show all signals in this tab.", function(f) f.signal = nil; apply(f) end)
     button(win, "BUY", "Buy", 70, -96, 54, "Only items with a BUY signal.", function(f) f.signal = "BUY"; apply(f) end)
     button(win, "SELL", "Sell", 128, -96, 54, "Only SELL signals. Use Bags to limit results to items you own.", function(f) f.signal = "SELL"; apply(f) end)
+    local directions = {
+        {"up", "Rises", "Rises", "Only materials above their usual price over the last 14 days."},
+        {"down", "Drops", "Drops", "Only materials below their usual price over the last 14 days."},
+        {"all", "All mats", "All materials", "Includes flat prices, old quotes and materials without recent history."},
+    }
+    local orders = {
+        {"top", "Top moves", "Top moves", "Rank by percent change, with thin supply and possible spikes lower down."},
+        {"change", "By change", "Biggest % change"},
+        {"price", "High price", "Unit price, high to low"},
+        {"cheap", "Low price", "Unit price, low to high"},
+        {"value", "Net 20", "Net for 20, high to low", "List estimated proceeds from selling 20 units after the AH cut."},
+        {"supply", "Most listed", "Most units listed"},
+        {"scarce", "Fewest listed", "Fewest units listed"},
+        {"name", "Name A-Z", "Name A-Z"},
+    }
+    local function farmMenu(key, title, x, width, choices, current, set)
+        local b = button(win, key, "", x, -96, width, title, function()
+            local entries = {{header = title}}
+            for _, choice in ipairs(choices) do
+                local label = choice[3]
+                if choice[1] == current() then label = "|cff33f29e" .. label .. "|r" end
+                entries[#entries+1] = {text = label, value = choice[1], tip = choice[4]}
+            end
+            GameTooltip:Hide()
+            FP.UI.PickList(controls[key], entries, function(value)
+                set(value)
+                selectedID, linkedID = nil, nil
+                win.sideScroll:SetVerticalScroll(0)
+                UI.Update()
+            end)
+        end)
+        local text = b:GetFontString()
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", 4, 0)
+        text:SetPoint("RIGHT", -15, 0)
+        local arrow = T.Chevron(b, 11)
+        arrow:SetPoint("RIGHT", -4, 0)
+        b:SetScript("OnHide", function()
+            local menu = _G.EZGGPickList
+            if menu and menu.anchor == b then FP.UI.HidePickList() end
+        end)
+        return function(show)
+            b:SetShown(show)
+            if show then
+                for _, choice in ipairs(choices) do
+                    if choice[1] == current() then b:SetText(choice[2]); break end
+                end
+            end
+        end
+    end
+    local showDirection = farmMenu("direction", "Price vs usual", 12, 78, directions,
+        function() return farmDirection end, function(v) farmDirection = v end)
+    local showOrder = farmMenu("order", "Sort materials", 94, 104, orders,
+        function() return farmSort end, function(v) farmSort = v end)
     button(win, "toggle", "Filters", 186, -96, 102, "Adjust supply, history and price changes across all tabs.", function()
         panel:SetShown(not panel:IsShown())
         sideBox:ClearAllPoints()
@@ -504,6 +567,15 @@ local function buildFilters(T, sideBox)
     button(panel, "reset", "Reset filters", 140, -78, 136, "Clear all filters. Keep the search text.", function() apply({}) end)
     win.updateFilters = function(f)
         f = f or {}
+        local farm = activeTab == "farm"
+        controls.any:SetShown(not farm)
+        controls.BUY:SetShown(not farm)
+        controls.SELL:SetShown(not farm)
+        showDirection(farm)
+        showOrder(farm)
+        controls.toggle:ClearAllPoints()
+        controls.toggle:SetPoint("TOPLEFT", farm and 202 or 186, -96)
+        controls.toggle:SetWidth(farm and 86 or 102)
         controls.any:SetActive(not f.signal)
         controls.BUY:SetActive(f.signal == "BUY")
         controls.SELL:SetActive(f.signal == "SELL")
@@ -535,6 +607,15 @@ local function buildWindow()
         root.tooltips = not (root.tooltips ~= false)
         UI.Update()
     end)
+
+    win.tipBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Item tooltips", 0.2, 0.95, 0.62)
+        GameTooltip:AddLine("Show AH prices and average disenchant proceeds on gear. Hold Shift while hovering over gear to compare materials, vendor value and AH proceeds.", 0.85, 0.88, 0.94, true)
+        GameTooltip:AddLine("Type /ezgg de to check or change an item's disenchant rule.", 0.85, 0.88, 0.94, true)
+        GameTooltip:Show()
+    end)
+    win.tipBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     win.scanBtn = T.Button(win.header, 118, 22, "Scan AH", { small = true, primary = true })
     win.scanBtn:SetPoint("RIGHT", win.tipBtn, "LEFT", -6, 0)
@@ -589,7 +670,7 @@ local function buildWindow()
     win.statusText:SetJustifyH("RIGHT")
     win.statusText:SetWordWrap(false)
 
-    -- Left Sidebar: Search box + 4 Radar Tabs + Scrollable Item List
+    -- Left Sidebar: Search box + Radar Tabs + Scrollable Item List
     win.search = T.Input(win, SIDE_W - 98, 22, { placeholder = "Search items..." })
     win.search:SetPoint("TOPLEFT", 12, -44)
 
@@ -634,6 +715,7 @@ local function buildWindow()
 
     local tabDefs = {
         { key = "movers", label = "Movers", w = 72, tip = "Items whose price dropped or rose the most against their usual price (needs 2+ days of scans)." },
+        { key = "farm", label = "Farm", w = 52, tip = "Raw crafting materials, including low-level cloth. Compare price moves or the value of 20 after the AH cut." },
         { key = "sell",   label = "Bags",   w = 58, tip = "What's in your bags and what it sells for." },
         { key = "watch",  label = "Watch",  w = 68, tip = "Items on your watchlist." },
         { key = "all",    label = "All",    w = 66, tip = "Every item from your last Auction House scan." },
@@ -653,6 +735,7 @@ local function buildWindow()
         end)
         tb:SetScript("OnLeave", function() GameTooltip:Hide() end)
         tb:SetScript("OnClick", function()
+            if tk == "farm" then selectedID, sourceItem = nil, nil end
             activeTab = tk
             linkedID = nil
             userPickedTab = true
@@ -986,17 +1069,26 @@ function UI.Update()
     end
 
     win.updateFilters(root.filters)
-    local radar = Mk.Radar(searchQuery, root.filters)
+    local filters = root.filters
+    if activeTab == "farm" and filters and filters.signal then
+        -- Direction and sort replace the Buy / Sell signal buttons here.
+        filters = {}
+        for k,v in pairs(root.filters) do if k ~= "signal" then filters[k] = v end end
+    end
+    local radar = Mk.Radar(searchQuery, filters)
+    local farm = activeTab == "farm" and Mk.FarmList(radar.all, farmDirection, farmSort) or nil
+    local noMoves = farm and #farm == 0 and farmDirection ~= "all" and #radar.all > 0
     local dropsList = radar.drops or {}
     local risesList = radar.rises or {}
     local moversTotal = #dropsList + #risesList
     local tabCounts = {
         movers = moversTotal,
+        farm = farm and #farm,
         sell   = #radar.sellBags,
         watch  = #radar.watchlist,
         all    = #radar.all,
     }
-    local tabBase = { movers = "Movers", sell = "Bags", watch = "Watch", all = "All" }
+    local tabBase = { movers = "Movers", farm = "Farm", sell = "Bags", watch = "Watch", all = "All" }
     local function fmtTabCount(n)
         if n >= 1000 then return string.format("%.1fk", n / 1000) end
         return tostring(n)
@@ -1012,7 +1104,7 @@ function UI.Update()
             tb:SetText(text)
             local fs = tb.GetFontString and tb:GetFontString()
             local textW = fs and fs.GetStringWidth and fs:GetStringWidth() or (#text * 6)
-            widths[i] = math.max(44, math.ceil(textW) + 18)
+            widths[i] = math.max(36, math.ceil(textW) + 12)
             total = total + widths[i] + (i > 1 and 4 or 0)
         end
         return widths, total
@@ -1031,11 +1123,11 @@ function UI.Update()
         tb:ClearAllPoints()
         tb:SetPoint("TOPLEFT", tx, -70)
         tx = tx + widths[i] + 4
-        tb._count = (not countsShown) and (tabCounts[k] or 0) or nil
+        tb._count = (not countsShown) and tabCounts[k] or nil
     end
 
     local isMovers = (activeTab == "movers")
-    local list = (activeTab == "sell" and radar.sellBags)
+    local list = farm or (activeTab == "sell" and radar.sellBags)
         or (activeTab == "watch" and radar.watchlist)
         or radar.all
     local curCount = isMovers and moversTotal or #list
@@ -1076,22 +1168,36 @@ function UI.Update()
         r:SetPoint("TOPLEFT", 2, yPos)
 
         r.icon:SetTexture(a.icon or 134400)
-        local qCol = QUALITY_HEX[a.quality] or "|cffffffff"
+        local qCol = not farm and QUALITY_HEX[a.quality] or "|cffffffff"
         local star = a.watched and "|cffffd240* |r" or ""
         r.title:SetText(star .. qCol .. a.name .. "|r")
 
         local subStr = string.format("Vol %d · %dd hist", a.volNow, a.days)
         local heldStr = heldText(a)
-        if heldStr then
+        if farm then
+            subStr = string.format("%d listed", a.volNow)
+            if not a.stale then
+                if a.signal == "SPIKE" then subStr = subStr .. "  |cffffb84dSpike?|r"
+                elseif a.volNow < 5 then subStr = subStr .. "  |cffffb84dThin|r" end
+            end
+        elseif heldStr then
             subStr = heldStr .. " · Vol " .. a.volNow
         elseif a.craftMat then
             subStr = "|cff6bb0ffCraft Queue mat|r · Vol " .. a.volNow
         end
         r.sub:SetText(subStr)
-        r.price:SetText(Mk.FormatGold(a.curMin, true))
+        if farm and farmSort == "value" then
+            r.price:SetText(Mk.FormatGold(not a.stale and Mk.FarmValue(a.curMin)))
+        else
+            r.price:SetText(Mk.FormatGold(a.curMin, not farm))
+        end
 
         if a.stale then
             r.badge:SetText("|cff646c7aOld price|r")
+        elseif farm then
+            local move = Mk.MaterialMove(a)
+            local label = not move and "No trend" or move == 0 and "0%" or string.format("%+d%%", move)
+            r.badge:SetText(farmColor(move) .. label .. "|r")
         elseif a.signal == "SPIKE" then
             r.badge:SetText(string.format("|cffff9f43+%d%% SPIKE?|r", a.pctVsAvg))
         elseif a.signal == "VENDOR" then
@@ -1231,12 +1337,17 @@ function UI.Update()
         if usedRows == 0 then
             local ac = (T and T.AccentHex and T.AccentHex()) or "|cff33f29e"
             local msg
-            if root.filters then
+            if noMoves then
+                local direction = farmDirection == "up" and "rises" or "drops"
+                msg = ac .. "No " .. direction .. " found|r\n\nChoose All mats to see both directions, flat prices and materials without a recent comparison."
+            elseif filters and next(filters) then
                 msg = ac .. "No matches in this tab|r\n\nTry All, clear the search text, or open Filters and choose Reset filters."
             elseif (searchQuery or "") ~= "" then
                 msg = ac .. "No Matches|r\n\n|cff9aa4b4No items in this tab match \"" .. tostring(searchQuery) .. "\". Try clearing the search box or switching to All.|r"
             elseif activeTab == "movers" then
                 msg = ac .. "No Price Movers Yet|r\n\n|cff9aa4b4Top Price Drops & Top Price Rises unlock automatically once EZGG has 2+ days of AH scan history to compare against each item's rolling average.\n\nScan the AH again on another day to see what's dipping and what's surging to farm, or click All to browse today's prices.|r"
+            elseif activeTab == "farm" then
+                msg = ac .. "No material prices yet|r\n\nOpen the Auction House and click Scan AH to start tracking raw materials."
             elseif activeTab == "sell" then
                 msg = ac .. "No Bag Opportunities|r\n\n|cff9aa4b4Items in your bags worth >=50s on the AH (or currently rising above average) will appear here after an AH scan.|r"
             elseif activeTab == "watch" then
@@ -1260,6 +1371,9 @@ function UI.Update()
     -- Render Right Detail & Stock Chart
     local sel = selectedID and Mk.Analyze(selectedID) or nil
     bindItem(win.hdr, sel and sel.id)
+    local farmDetail = farm and not linkedID
+    local farmMove = farmDetail and Mk.MaterialMove(sel)
+    win.kpiAvg.lbl:SetText(farmDetail and "USUAL (14D)" or "7-DAY TYPICAL")
     if not sel then
         win.hdr.details:SetText("")
         win.hdr.icon:SetTexture(133784)
@@ -1274,7 +1388,14 @@ function UI.Update()
         win.kpiVol.val:SetText("|cff7c8594--|r")
         renderChart(win.canvas, nil)
         win.insight.hdr:SetText("Market overview")
-        if root.filters or searchQuery ~= "" then
+        if noMoves then
+            win.hdr.meta:SetText("No materials match this direction.")
+            win.insight.hdr:SetText("Comparing prices")
+            win.insight.body:SetText("Rises are above the usual price. Drops are below it.")
+            win.insight.sub:SetText("Scan on at least two different days within 14 days to compare prices.")
+            return
+        end
+        if (filters and next(filters)) or searchQuery ~= "" then
             win.hdr.meta:SetText("No items match this view.")
             win.insight.body:SetText("Try a different tab or adjust your search and filters.")
             win.insight.sub:SetText("Reset filters keeps your saved prices and watchlist.")
@@ -1302,7 +1423,11 @@ function UI.Update()
     win.hdr.watchBtn:SetActive(isW)
     if win.hdr.shopBtn then win.hdr.shopBtn:Show() end
 
-    if sel.signal == "BUY" then
+    if farmDetail and not sel.stale then
+        local badge = not farmMove and "NEED MORE HISTORY" or farmMove == 0 and "AT USUAL PRICE"
+            or string.format("%+d%% VS USUAL", farmMove)
+        win.hdr.signalBadge:SetText(farmColor(farmMove) .. badge .. "|r")
+    elseif sel.signal == "BUY" then
         win.hdr.signalBadge:SetText(string.format("|cff33f29ePRICE DROP (%d%% vs avg)|r", sel.pctVsAvg))
     elseif sel.signal == "SELL" then
         win.hdr.signalBadge:SetText(string.format("|cffffd240PRICE RISE (+%d%% vs avg)|r", sel.pctVsAvg))
@@ -1321,11 +1446,32 @@ function UI.Update()
     end
 
     win.kpiMin.val:SetText(Mk.FormatGold(sel.curMin))
-    win.kpiAvg.val:SetText(Mk.FormatGold(sel.med7 or sel.avg7))
+    local typical = sel.med7 or sel.avg7
+    if farmDetail then typical = farmMove and sel.baseline end
+    win.kpiAvg.val:SetText(Mk.FormatGold(typical))
     win.kpiSpan.val:SetText(Mk.FormatGold(sel.allLow, true) .. " |cff646c7a/|r " .. Mk.FormatGold(sel.allHigh, true))
     win.kpiVol.val:SetText(string.format("|cffffffff%d|r |cff8a909e(avg %d)|r", sel.volNow, sel.avgVol))
 
-    renderChart(win.canvas, sel)
+    renderChart(win.canvas, sel, farmDetail)
+
+    if farmDetail then
+        local warning = sel.signal == "SPIKE" and "Possible price spike" or sel.volNow < 5 and "Thin supply"
+        local net = sel.stale and "Old price" or ("Net for 20 after AH cut  " .. Mk.FormatGold(Mk.FarmValue(sel.curMin)))
+        if warning and not sel.stale then net = net .. "    |cffffb84d" .. warning .. "|r" end
+        win.insight.hdr:SetText(net)
+        local body = sel.stale and "Scan the AH again before planning a farm."
+            or "Scan on another day for a comparison."
+        local previous = sel.hist and sel.hist[#sel.hist-1]
+        if farmMove and previous and previous.last and previous.last > 0 and previous.d then
+            body = string.format("Previous scan day (%s)   %s each",
+                dayLabel(previous.d), Mk.FormatGold(previous.last))
+        end
+        if sourceItem ~= sel.id then sourceItem, sourceText = sel.id, Mk.FarmSource(sel.id) end
+        if sourceText then body = body .. "\n|cff8fd8ff" .. sourceText .. "|r" end
+        win.insight.body:SetText(body)
+        win.insight.sub:SetText("Usual price uses the median of earlier daily lows over 14 days. Supply shows listings only.")
+        return
+    end
 
     local trendBadge = sel.stale and "Scan needed" or sel.days < 2 and "First scan"
         or sel.pctVsAvg < 0 and "|cff33f29eBelow average|r"
@@ -1353,6 +1499,18 @@ function UI.ShowGold()
     win:Show()
     if FP.Ledger then FP.Ledger.ShowPanel(win) end
     UI.Update()
+end
+
+function UI.ShowFarm(query)
+    if not win then buildWindow() end
+    if FP.Ledger and FP.Ledger.IsPanelShown() then FP.Ledger.HidePanel() end
+    activeTab, userPickedTab, selectedID, linkedID = "farm", true, nil, nil
+    sourceItem = nil
+    searchQuery = query or ""
+    if searchQuery ~= "" then farmDirection = "all" end
+    win.search:SetText(searchQuery)
+    win.sideScroll:SetVerticalScroll(0)
+    UI.Show()
 end
 
 function UI.Toggle()

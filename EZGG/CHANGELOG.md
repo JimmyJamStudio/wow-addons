@@ -4,6 +4,17 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.52] - 2026-12-29
+
+- Fixed a Raid Prep error when adding supplies to the shopping list. Existing quantities count toward the order for your current faction.
+- Added diagnostics for an intermittent bank problem that can block bag right-clicks. The issue remains open. Use `/ezgg blocked` to review recent events and `/reload` to clear the warning.
+- **Field of Honor** groups weekly PvP quests in the tracker with live progress, catch-up weeks and turn-in directions. Right-click the header for a waypoint to Wizzik Dustfizz in Gadgetzan.
+- Known disenchant exceptions now show **Cannot disenchant** on their tooltip. Type `/ezgg de` to check an item, set your own rule or restore its default.
+- Gear tooltips show estimated **Disenchant (net)** value. Hold **Shift** while hovering to compare vendor and AH proceeds and inspect material chances and prices. Estimates use the item’s quality, type and level, then adjust with your recorded results.
+- Right-click a tracked quest to share it with your party, including Pix Xizzix’s weekly **In Demand** quest in Booty Bay. Hover over a disabled Share option to see why it’s unavailable.
+- **Market → Farm** compares crafting materials, including inexpensive cloth and scales. Filter by **Rises**, **Drops** or **All mats**, then sort by price change, unit price, supply, name or net proceeds for 20. The chart and price tiles show the same 14-day comparison. Type `/ezgg farm wool` to search directly.
+- Click **Mats** in **Crafting → Profit** or **Recipe Costs** for changes in ingredient prices and the cost of one craft. Click an ingredient to open its Market chart.
+
 ## [0.3.51] - 2026-12-29
 
 - **Home** shows your quest count, a suggested dungeon, crafting progress and profession cooldowns. Type `/ezgg home` for shortcuts or `/ezgg tour` for a five-step walkthrough. The Hub still remembers your last tab.

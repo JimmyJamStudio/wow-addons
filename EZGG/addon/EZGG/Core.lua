@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.51"
+FP.version = "0.3.52"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -361,6 +361,8 @@ local HELP = {
     "/ezgg gear plan base - Compare Hunter gear without enchants",
     "/ezgg gear sample - save a local gear test before and after a swap (keeps two per character)",
     "/ezgg travel - swap mount-speed Travel Gear on/off (/ezgg travel ui to configure slots & item locks)",
+    "/ezgg farm [material] - compare material prices and what 20 would sell for after the AH cut",
+    "/ezgg de [item link or ID] - check or change disenchant rules for one item",
     "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
     "/ezgg attune - attunement steps for your faction (Onyxia, Tier 0.5), with progress and tracking",
     "/ezgg secrets - WoW: Forever secrets, hidden pets & toys with tracker pinning",
@@ -560,6 +562,10 @@ SlashCmdList.EZGG = function(msg)
         if FP.Undermine then FP.Undermine.ToggleRewards() end
     elseif cmd == "tweaks" or cmd == "tweak" or cmd == "cvars" or cmd == "console" then
         if FP.Tweaks then FP.Tweaks.Toggle() end
+    elseif cmd == "farm" then
+        FP.MarketUI.ShowFarm(rest)
+    elseif cmd == "de" or cmd == "disenchant" then
+        FP.Market.DisenchantCommand(rest)
     elseif cmd == "market" or cmd == "ah" or cmd == "prices" or cmd == "stocks" then
         if rest == "scan" then
             if FP.Market and FP.Market.StartFullScan then FP.Market.StartFullScan() end

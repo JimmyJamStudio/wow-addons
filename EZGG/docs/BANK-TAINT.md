@@ -1,6 +1,6 @@
 # Bank taint: open investigation
 
-Status: **open**, last updated 27 December 2026. The bank bug and the bar jump now look like two separate problems.
+Status: **open**, last updated 29 December 2026. The bank bug and the bar jump now look like two separate problems.
 
 ## The problem
 
@@ -111,9 +111,15 @@ Comparing `28 Dec 12:19` against Blizzard's `Mainline/ContainerFrame.lua` (`fore
 2. Execution flipped to `EZGG`-tainted inside line 1304 (`ContainerFrameCombinedBags:Show()`)—before line 1313 (`UpdateSearchBox` → `BagItemSearchBox.anchorBag`), line 1314 (`UpdateContainerFrameAnchors` → `ContainerFrameSettingsManager.bagsShown`), line 1317 (`CheckUpdateDynamicContents` → `BackpackTokenFrame.Tokens`), and the immediately following `OpenBag(5)` (`ContainerFrame6.size` / `.Items`).
 3. On subsequent bag opens, `bagsShown` is already tainted, so `ContainerFrameCombinedBags.size / shownSlots / Items` pick up taint too. When the bank later opens, `BankFrame:OnShow` calls `OpenAllBags()` and then `SetTab()` writes `BankPanel.bankType` tainted.
 
+## 29 December 2026, desktop v0.3.51
+
+At 15:33:21 local time, visit 2 recorded interaction 67. Before opening, EZGG already affected BackpackTokenFrame.Tokens, ContainerFrame6.Items and size, and ContainerFrameSettingsManager.bagsShown. BankPanel.bankType changed between BANKFRAME_OPENED and the first after-open sample. No mouse-down event appeared between those points. Clean Up remains unconfirmed. Repeating the sequence after reloading produced no warning and no new taint.log entry.
+
+The local recorder now saves the first EZGG-affected sample for each of eight bag fields in the bank warning's bagTrace, with time, visit and recent events. Samples can narrow the interval but cannot identify the instruction that wrote a value. Consecutive identical gossip checks now share one entry.
+
 ## Next steps
 
-1. Run `/console taintLog 1`, `/reload`, open bags (`B`) and/or open the bank, then `/console taintLog 0`. `Logs\taint.log` will record the exact `Execution tainted by EZGG while reading ...` line inside `ContainerFrameCombinedBags:Show()`.
+1. On the next natural occurrence, inspect the saved bagTrace and compare the first affected fields with the bank opening. If native logging was enabled, check `Logs\taint.log` for the first relevant read.
 2. Once the exact field/hook is named in `taint.log`, fix the root write/hook in EZGG.
 
 Logs live in `WTF\Account\<account>\SavedVariables\EZGG.lua` (`EZGGAccountDB.blocked`) and `!BugGrabber.lua`. `tools/check-bugs.ps1 -WowRoot <WoW _forever_ folder>` scans the BugGrabber records.

@@ -995,7 +995,8 @@ function S.State(sec)
     local n = #sec.steps
     for i = 1, n do
         local st = sec.steps[i]
-        local done, active, inBag = false, false, false
+        local done, inBag = false, false
+        local activeQuest
         local bagHave = st.item and itemCount(st.item) or 0
         local bagNeed = st.itemCount or 1
 
@@ -1008,7 +1009,7 @@ function S.State(sec)
                     if isQuestDone(qid) then done = true; break end
                     if isQuestInLog(qid) then
                         if pickup then done = true; break end
-                        active = true
+                        activeQuest = activeQuest or qid
                     end
                 end
             end
@@ -1032,7 +1033,8 @@ function S.State(sec)
 
         stepStates[i] = {
             done    = done,
-            active  = active,
+            active  = activeQuest ~= nil,
+            activeQuest = activeQuest,
             inBag   = inBag,
             bagHave = bagHave,
             bagNeed = bagNeed,
@@ -1299,7 +1301,7 @@ function S.TrackerLines()
                 meta[r] = {
                     rail    = ss.active and "active" or "info",
                     sub     = #subParts > 0 and table.concat(subParts, " · ") or nil,
-                    questID = step.quests and step.quests[1] or nil,
+                    questID = ss.activeQuest or (step.quests and step.quests[1]),
                     click   = function()
                         if hasCoords then
                             setStepWaypoint(sRef, stRef)
@@ -1311,7 +1313,8 @@ function S.TrackerLines()
                     tip     = string.format("%s — Step %d/%d", sec.title, st.nextIdx, st.total),
                     tipBody = (step.todo or "")
                         .. (hasCoords and "\n|cff33f29eLeft-click:|r Set waypoint arrow" or "")
-                        .. "\n|cff8a909eRight-click:|r Open Secrets guide",
+                        .. (ss.active and "\n|cff8a909eRight-click:|r Share quest or open Secrets guide"
+                            or "\n|cff8a909eRight-click:|r Open Secrets guide"),
                 }
             end
         end

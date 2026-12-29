@@ -181,4 +181,12 @@ do
     fails(FP.CharacterName() == "Zug", "just the name elsewhere")
 end
 
+do
+    local received
+    FP.Market = {DisenchantCommand=function(text) received=text end}
+    SlashCmdList.EZGG("de block |Hitem:4314|h[Test Gear]|h")
+    fails(received == "block |Hitem:4314|h[Test Gear]|h", "disenchant command preserves item links")
+    SlashCmdList.EZGG("disenchant reset 4314")
+    fails(received == "reset 4314", "disenchant alias")
+end
 print("OK core")

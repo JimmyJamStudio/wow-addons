@@ -3,7 +3,7 @@ local bags,shop={},{}
 local FP={db={cats={ammo={min=600,target=1600}}},On=function() end,Print=function() end,
     Items={BagIDs=function() return {} end,CountAll=function() return bags end,
         WantedAmmo=function() return 3 end,AmmoLabel=function() return "Bullets" end},
-    Market={DB=function() return {},{shop=shop} end,
+    Market={Shop=function() return shop end,
         AddShopItem=function(name,n,id) shop[#shop+1]={name=name,qty=n,id=id} return true end}}
 function GetInventoryItemID(_,slot) return slot end
 function GetInventoryItemLink(_,slot) return "item:1:"..(slot==18 and "8720" or "")..":0" end
@@ -221,4 +221,17 @@ do
     end
     assert(m>=25, "checked "..m.." item enchants")
 end
+-- Exercise the real per-faction shopping list with no legacy root.shop.
+assert(loadfile(dir.."/Market.lua"))("EZGG",FP)
+GetRealmName=function() return "Forever" end
+UnitFactionGroup=function() return "Horde" end
+local row={id=13928,name="Grilled Squid",need=5}
+FP.Market.AddShopItem(row.name,2,row.id)
+R.Queue(row)
+R.Queue(row)
+assert(#FP.Market.Shop()==1 and FP.Market.Shop()[1].qty==5)
+UnitFactionGroup=function() return "Alliance" end
+assert(#FP.Market.Shop()==0)
+R.Queue(row)
+assert(FP.Market.Shop()[1].qty==5)
 print("Raid checks passed")

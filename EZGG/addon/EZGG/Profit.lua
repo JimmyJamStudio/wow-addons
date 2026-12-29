@@ -538,6 +538,51 @@ P.ItemName = name
 local TREND_WORD = { UP = "|cff40e080Rising|r", DOWN = "|cffff8a5cFalling|r" }
 function P.TrendWord(t) return TREND_WORD[t] end
 
+-- Compare a whole craft at the current vendor/AH minimum with that same
+-- basket at the usual AH prices. Never treat an unobserved price as zero.
+function P.MaterialPrices(e)
+    local M = FP.Market
+    local rows, usual, complete, comparisons = {}, 0, true, 0
+    for _, rg in ipairs(e.reagents) do
+        local a = M.Summary(rg.id)
+        local ah, _, old = M.Price(rg.id)
+        local vendor = P.VendorPrice(rg.id)
+        local move
+        if ah and not old then move = M.MaterialMove(a) end
+        local parts = {}
+        if ah then
+            parts[1] = "AH " .. gold(ah)
+            if move then
+                local amount = move > 0 and ("+" .. move .. "%") or (move .. "%")
+                local color = move > 0 and "|cffffb84d" or move < 0 and "|cff33f29e" or "|cff9aa4b4"
+                parts[#parts+1] = color .. amount .. "|r vs " .. gold(a.baseline)
+                if a.signal == "SPIKE" then parts[#parts+1] = "|cffffb84dPossible spike|r" end
+            else
+                parts[#parts+1] = old and "|cffffb84dOld price|r" or "No recent comparison"
+            end
+        else
+            parts[1] = "No recent AH price"
+        end
+        if vendor then parts[#parts+1] = "Vendor " .. gold(vendor) end
+        if move then
+            usual = usual + math.min(a.baseline, vendor or a.baseline) * rg.need
+            comparisons = comparisons + 1
+        elseif vendor and not ah then
+            usual = usual + vendor * rg.need
+        else
+            complete = false
+        end
+        rows[#rows+1] = {
+            id = rg.id, need = rg.need, move = move, history = a ~= nil,
+            name = a and a.name or name(rg.id), detail = table.concat(parts, "  ·  "),
+            cost = rg.unit and gold(rg.unit * rg.need) or "?",
+        }
+    end
+    local delta
+    if complete and comparisons > 0 and e.priced then delta = e.cost - math.floor(usual + 0.5) end
+    return rows, delta
+end
+
 -- The short summary on a row.
 function P.RowText(e)
     if not e.sell then

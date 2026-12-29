@@ -78,7 +78,7 @@ EZGG's data collector records quest givers and turn-ins, NPC and object spots, d
 - [ ] Rare spawns: record rare and rare-elite spots and sightings, then alert when one is up (RareScanner-style).
 - [ ] Item lookups: drop rates per mob, vendor sources and prices on item tooltips. Use each NPC's `rate` (solo kills, empty corpses included), not `kills`/`drops`: those skip empty corpses, so chances come out too high.
 - [ ] Live check: disenchant a few items and kill some mobs alone, then `/ezgg collect`. The disenchant and empty-kill counts should match what you did, with no "item wasn't clear".
-- [ ] Vendor or disenchant: compare vendor price, disenchant value and AH price (after the cut) on item tooltips. Value = chance x amount x material price, from `EZGGCollectedDB.disenchants`, using the median of recent daily lows.
+- [x] Gear tooltips compare vendor, AH and estimated disenchant values. Hold Shift for material chances, quantities and median prices. Per-item observations refine the starting estimates.
 
 ## Later candidates
 
