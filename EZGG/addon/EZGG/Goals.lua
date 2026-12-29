@@ -872,8 +872,8 @@ local function showTrackerOptions(anchor, opts)
     local logoPath = FP.Theme and FP.Theme.ICON and (FP.Theme.ICON.LOGO_SM or FP.Theme.ICON.LOGO)
     local logoIc = logoPath and ("|T" .. logoPath .. ":14:14:0:0|t ") or ""
     local entries = {
-        { text = logoIc .. "|cff33f29eOpen EZGG Hub|r  |cff707c90(Dungeons · Craft · Gear · Settings)|r",
-          tip = "Opens the main EZGG Hub window with tabs for Dungeons, Attunements, Crafting, Gear & Macros, Tweaks, and Settings.",
+        { text = logoIc .. "|cff33f29eOpen EZGG Hub|r  |cff707c90(9-Tab Companion)|r",
+          tip = "Opens the unified EZGG Hub window (Dungeons · Raids · Attunements · Secrets · Crafting · Market · Gear & Macros · Tweaks · Settings).",
           value = function()
               if FP.UI and FP.UI.ToggleHub then FP.UI.ToggleHub()
               elseif FP.UI and FP.UI.ToggleOptions then FP.UI.ToggleOptions() end
@@ -1180,7 +1180,7 @@ local function buildTracker()
     hubBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Open EZGG Hub", 0.2, 0.95, 0.62)
-        GameTooltip:AddLine("Left-click: Open main Hub (Dungeons · Attunements · Crafting · Gear · Tweaks · Settings)", 0.88, 0.91, 0.96, true)
+        GameTooltip:AddLine("Left-click: Open EZGG Hub (Dungeons · Raids · Attunements · Secrets · Crafting · Market · Gear · Tweaks · Settings)", 0.88, 0.91, 0.96, true)
         GameTooltip:AddLine(FP.Theme.FormatHint("Right-click: Quick jump menu"), 1, 1, 1, true)
         GameTooltip:Show()
     end)
@@ -2433,10 +2433,14 @@ local function areaIDForMap(map)
     return map and areaForUiMap[map] or nil
 end
 
--- Turn-in from EZGG's own collected Forever data (QuestDB). It's where the quest was actually
--- handed in on Forever, so it wins over QuestieDB, and it covers Forever-only quests too.
+-- Turn-in from EZGG's own collected Forever data (QuestDB) or verified dungeon quest data.
+-- It's where the quest was actually handed in on Forever, so it wins over QuestieDB, and it
+-- covers Forever-only & dungeon quests even without QuestieDB.
 local function ezggTurnIn(qid, curAreaID, curZoneNorm, logZoneNorm)
     local t = FP.QuestDB and FP.QuestDB.TurnIn and FP.QuestDB.TurnIn(qid)
+    if not t and FP.Dungeons and FP.Dungeons.QuestTurnIn then
+        t = FP.Dungeons.QuestTurnIn(qid)
+    end
     if not t then return nil end
     local areaID = areaIDForMap(t.map)
     local zName = t.zone or (areaID and zoneNameForArea(areaID)) or nil
@@ -2859,10 +2863,26 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
     -- in their section). Open-world Dungeon prereqs always stay here with a "[Dungeon pre]" badge.
     local dgMain, dgPre = {}, {}
     if FP.Dungeons and FP.Dungeons.TrackedQuestRoles then dgMain, dgPre = FP.Dungeons.TrackedQuestRoles() end
+    local allDgMain, allDgPre = {}, {}
+    if FP.Dungeons and FP.Dungeons.AllQuestRoles then allDgMain, allDgPre = FP.Dungeons.AllQuestRoles() end
+    local pinnedDg = (FP.db and FP.db.dungeons) or {}
+    local pinnedDgNames, dgByNorm = {}, {}
+    for _, dg in ipairs(FP.Dungeons and FP.Dungeons.LIST or {}) do
+        local dn = normZone(dg.name)
+        if dn then
+            dgByNorm[dn] = dg
+            if pinnedDg[dg.key] then pinnedDgNames[dn] = true end
+        end
+    end
+    for _, dName in pairs(dgMain) do
+        local dn = normZone(dName)
+        if dn then pinnedDgNames[dn] = true end
+    end
     local attMain = {}
     if FP.Attune and FP.Attune.TrackedQuestRoles then attMain = FP.Attune.TrackedQuestRoles() end
     local hiddenQ = FP.db and FP.db.tracker and FP.db.tracker.hiddenQuests or {}
     local alsoInZones = showTrackedInZonesEnabled()
+    local unpinnedDgEntries = {} -- [dgKey] = { name = ..., hasMain = bool, quests = { { entry, isPre, questData }, ... } }
 
     local curZone = currentZoneName()
     local curZoneNorm = normZone(curZone)
@@ -2973,14 +2993,13 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     if holidayName then
                         groupName, promoted, isCurGroup = holidayName, false, false
                     end
-                    local g = ensureGroup(groupName, isCurGroup, holidayIcon)
-                    if holidayName and holidayName ~= "Holiday Event" and not g.holidayNames[holidayName] then
-                        g.holidayNames[holidayName] = holidayIcon
-                        g.holidayNames[#g.holidayNames + 1] = holidayName
-                    end
-                    if isComplete then g.ready = g.ready + 1 end
-                    g.xpTotal = g.xpTotal + xp
-                    g.quests[#g.quests + 1] = {
+                    -- If this dungeon is already pinned as its own Dungeon section at the top of
+                    -- the tracker, don't spawn a second duplicate zone header with the same dungeon
+                    -- name below it (quests whose next step/turn-in is in an outside zone still
+                    -- appear under that outside zone tagged with [Dungeon]).
+                    local dupPinnedDg = (not holidayName) and (dgMain[qid] ~= nil)
+                        and pinnedDgNames[normZone(groupName)]
+                    local qEntry = {
                         id = qid,
                         logIdx = i,
                         title = info.title or ("Quest " .. qid),
@@ -2998,12 +3017,102 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                         nav = nav,
                         useItem = showQItems and specialItemForLogIdx(i) or nil,
                     }
+                    if not dupPinnedDg then
+                        local g = ensureGroup(groupName, isCurGroup, holidayIcon)
+                        if holidayName and holidayName ~= "Holiday Event" and not g.holidayNames[holidayName] then
+                            g.holidayNames[holidayName] = holidayIcon
+                            g.holidayNames[#g.holidayNames + 1] = holidayName
+                        end
+                        if isComplete then g.ready = g.ready + 1 end
+                        g.xpTotal = g.xpTotal + xp
+                        g.quests[#g.quests + 1] = qEntry
+                    end
+                    -- Keep copies of related quests & prerequisites under their unpinned dungeon group
+                    -- so dungeon quests never vanish from the dungeon section when ready to turn in
+                    -- (or when logged under another city/zone, like Serpentbloom in Thunder Bluff).
+                    local function collectUnpinned(roles, isPre)
+                        if not roles then return end
+                        for _, role in ipairs(roles) do
+                            if not pinnedDg[role.key] then
+                                local bucket = unpinnedDgEntries[role.key]
+                                if not bucket then
+                                    bucket = { key = role.key, name = role.name, hasMain = false, quests = {}, seen = {} }
+                                    unpinnedDgEntries[role.key] = bucket
+                                end
+                                if not isPre then bucket.hasMain = true end
+                                if not bucket.seen[qid] then
+                                    bucket.seen[qid] = true
+                                    bucket.quests[#bucket.quests + 1] = { entry = qEntry, isPre = isPre, quest = role.quest }
+                                end
+                            end
+                        end
+                    end
+                    collectUnpinned(allDgMain[qid], false)
+                    collectUnpinned(allDgPre[qid], true)
+                    -- Fallback for uncatalogued/new Forever dungeon quests logged under a dungeon header.
+                    local logDg = logZoneNorm and dgByNorm[logZoneNorm]
+                    if logDg and not pinnedDg[logDg.key] then
+                        collectUnpinned({ { key = logDg.key, name = logDg.name } }, false)
+                    end
                     end
                 end
             end
         end
     end
     flushPendingCollapsed()
+    -- Copy related quests & prerequisites into each active unpinned dungeon group so none disappear
+    -- when ready to turn in outside or when their Quest Log header is a capital city.
+    for _, bucket in pairs(unpinnedDgEntries) do
+        local dgNorm = normZone(bucket.name)
+        local inDgNow = (curZoneNorm ~= nil and dgNorm == curZoneNorm)
+        if bucket.hasMain or (dgNorm and groups[dgNorm]) or inDgNow then
+            local dgGroup = ensureGroup(bucket.name, inDgNow, nil)
+            dgGroup.isDungeon = true
+            local haveID = {}
+            for _, existing in ipairs(dgGroup.quests) do haveID[existing.id] = true end
+            for _, item in ipairs(bucket.quests) do
+                local src = item.entry
+                local qData = item.quest
+                local tiInfo
+                if not src.nav and FP.Dungeons and FP.Dungeons.QuestTurnIn then
+                    local ti = FP.Dungeons.QuestTurnIn(src.id)
+                    if ti then
+                        local areaID = areaIDForMap(ti.map)
+                        local zNorm = normZone(ti.zone)
+                        local inCur = (curZoneNorm and zNorm == curZoneNorm) or false
+                        tiInfo = {
+                            areaID = areaID, uiMap = ti.map, x = ti.x, y = ti.y,
+                            zoneName = ti.zone, subZone = hubSubZoneForPoint(areaID, ti.x, ti.y),
+                            inCurZone = inCur, label = ti.name or "Turn-in NPC", kind = "Turn in",
+                        }
+                    end
+                end
+                if not haveID[src.id] then
+                    haveID[src.id] = true
+                    local copy = {}
+                    for k, v in pairs(src) do copy[k] = v end
+                    copy.promoted = false
+                    copy.inDungeonCopy = true
+                    copy.isDungeonPre = item.isPre or nil
+                    if item.isPre and not copy.prereqOf then copy.prereqOf = bucket.name end
+                    if tiInfo and not copy.nav then copy.nav = tiInfo end
+                    if qData then copy.dgQuest = qData end
+                    dgGroup.quests[#dgGroup.quests + 1] = copy
+                    if copy.isComplete then dgGroup.ready = dgGroup.ready + 1 end
+                    dgGroup.xpTotal = dgGroup.xpTotal + (copy.xp or 0)
+                else
+                    for _, existing in ipairs(dgGroup.quests) do
+                        if existing.id == src.id then
+                            if qData then existing.dgQuest = qData end
+                            if tiInfo and not existing.nav then existing.nav = tiInfo end
+                            if item.isPre then existing.isDungeonPre = true end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
     -- If C_QuestLog already returned every quest in the log (e.g. Forever 1.60.1 / Midnight 12.0
     -- exposes quests even under collapsed Blizzard Quest Log headers), nothing is hidden!
     if numQuests and numQuests > 0 and seenQuests >= numQuests then
@@ -3073,7 +3182,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
         local hubTag = (primaryHub and (#(g.name or "") + #primaryHub) <= 32)
             and (" |cffe5a95c· " .. primaryHub .. "|r") or ""
         local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
-            and (FP.Theme.IconTag(g.holidayIcon or FP.Theme.ICON.ZONE, 12) .. " ") or ""
+            and (FP.Theme.IconTag(g.holidayIcon or (g.isDungeon and FP.Theme.ICON.DUNGEON) or FP.Theme.ICON.ZONE, 12) .. " ") or ""
         if isHoliday then hubTag = "" end
         rows[#rows + 1] = {
             text = string.format("%s%s%s|r%s  |cff9aa4b4%s|r%s", zIcon, acHex, g.name, hubTag, countStr, hereTag),
@@ -3098,7 +3207,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 and (FP.Theme.IconTag(FP.Theme.ICON.QUEST_TURN, 12) .. " ") or ""
             local titleStr = q.isFailed and ("|cffff6b6b" .. q.title .. "|r")
                 or (q.isComplete and ("|cff33f29e" .. q.title .. "|r") or ("|cffffd200" .. q.title .. "|r"))
-            local preBadge = (q.prereqOf and (" |cff9d85d6[" .. q.prereqOf .. " pre]|r"))
+            local preBadge = (g.isDungeon and q.isDungeonPre and " |cff9d85d6[Prereq]|r")
+                or (q.prereqOf and (" |cff9d85d6[" .. q.prereqOf .. " pre]|r"))
                 or (q.dungeonOf and (" |cff6bb0ff[" .. q.dungeonOf .. "]|r"))
                 or (q.attuneOf and (" |cffb18ce0[" .. q.attuneOf .. "]|r"))
                 or ""
@@ -3109,9 +3219,9 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 subParts[#subParts + 1] = "|cffff6b6bQuest failed — abandon & retake|r"
             elseif q.isComplete then
                 if q.nav and q.nav.label then
-                    local whereWord = q.nav.inCurZone and "Turn in here" or "Turn in"
+                    local whereWord = (q.nav.inCurZone and not g.isDungeon) and "Turn in here" or "Turn in"
                     local place = q.nav.subZone or q.nav.zoneName
-                    local zBit = place and (not q.nav.inCurZone or q.nav.subZone)
+                    local zBit = place and (g.isDungeon or not q.nav.inCurZone or q.nav.subZone)
                         and (" · |cffe5a95c" .. place .. "|r") or ""
                     subParts[#subParts + 1] = string.format("|cff33f29e%s:|r |cffdce3ee%s|r%s", whereWord, q.nav.label, zBit)
                 else
@@ -3126,6 +3236,14 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                     local dbQ = getQuestStaticDB(q.id)
                     if dbQ and dbQ.objectivesText and dbQ.objectivesText ~= "" then
                         subParts[#subParts + 1] = "|cffdce3ee" .. dbQ.objectivesText .. "|r"
+                    end
+                end
+                if g.isDungeon and q.dgQuest then
+                    local tiDest = q.dgQuest.turnin or q.dgQuest.where
+                    if tiDest and tiDest[4] and tiDest[2] then
+                        local zName = tiDest[1] and (tiDest[1][3] or "") or ""
+                        subParts[#subParts + 1] = "|cff7c8594Turn in:|r |cffc8d0dc" .. tiDest[4] .. "|r"
+                            .. (zName ~= "" and (" · |cffe5a95c" .. zName .. "|r") or "")
                     end
                 end
                 if q.nav and q.nav.zoneName and not q.nav.inCurZone and normZone(q.nav.zoneName) ~= normZone(g.name) then
@@ -3165,7 +3283,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests)
                 local locStr = q.nav.subZone and (q.nav.subZone .. ", " .. (q.nav.zoneName or "")) or (q.nav.zoneName or "")
                 tipBodyParts[#tipBodyParts + 1] = string.format("%s: |cffffffff%s|r (|cffe5a95c%s|r %.1f, %.1f)",
                     q.nav.kind or "Target", q.nav.label or "", locStr, q.nav.x, q.nav.y)
-                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set TomTom arrow  ·  Ctrl-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
+                tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: set map arrow  ·  Ctrl-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
             else
                 tipBodyParts[#tipBodyParts + 1] = "|cffbcc3cfLeft-click: quest details  ·  Shift-click: link  ·  Right-click: menu.|r"
             end

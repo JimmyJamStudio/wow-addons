@@ -1193,4 +1193,117 @@ do
     FP.Trade, C_Map, FP.QuestData, FP.QuestDB = hadTrade, hadMap, nil, nil
 end
 
+-- Unpinned dungeon quests stay copied under their dungeon section even when ready to turn in
+-- outside (e.g. Deviate Eradication & The Glowing Shard turning in in The Barrens) or logged
+-- under another city (e.g. Serpentbloom in Thunder Bluff), alongside active prerequisites.
+do
+    local savedEntries = questLogEntries
+    local savedAllRoles = FP.Dungeons.AllQuestRoles
+    local savedQuestTurnIn = FP.Dungeons.QuestTurnIn
+    local savedZone, savedArea = currentZone, currentAreaID
+    local savedAutoCollapse = FP.db.tracker.autoCollapseZones
+
+    FP.ZONES[17] = { 1413, "The Barrens" }
+    FP.ZONES[1638] = { 1456, "Thunder Bluff" }
+    local wcMain = {
+        [962]  = { { key = "wc", name = "Wailing Caverns", quest = { id = 962, where = { { 1638, 1456, "Thunder Bluff" }, 22.8, 20.9, "Apothecary Zamah" } } } },
+        [1487] = { { key = "wc", name = "Wailing Caverns", quest = { id = 1487, where = { { 17, 1413, "The Barrens" }, 46.0, 35.7, "Ebru" } } } },
+        [6981] = { { key = "wc", name = "Wailing Caverns", quest = { id = 6981, turnin = { { 17, 1413, "The Barrens" }, 48.2, 32.8, "Falla Sagewind" } } } },
+    }
+    local wcPre = {
+        [865]  = { { key = "wc", name = "Wailing Caverns", quest = { id = 865, where = { { 17, 1413, "The Barrens" }, 62.4, 37.6, "Mebok Mizzyrix" } } } },
+    }
+    FP.Dungeons.AllQuestRoles = function() return wcMain, wcPre end
+    FP.Dungeons.QuestTurnIn = function(qid)
+        if qid == 1487 then return { map = 1413, x = 46.0, y = 35.7, name = "Ebru", zone = "The Barrens" } end
+        if qid == 6981 then return { map = 1413, x = 48.2, y = 32.8, name = "Falla Sagewind", zone = "The Barrens" } end
+        if qid == 962 then return { map = 1456, x = 22.8, y = 20.9, name = "Apothecary Zamah", zone = "Thunder Bluff" } end
+        if qid == 865 then return { map = 1413, x = 62.4, y = 37.6, name = "Mebok Mizzyrix", zone = "The Barrens" } end
+    end
+
+    questLogEntries = {
+        { isHeader = true, title = "Wailing Caverns" },
+        { isHeader = false, questID = 1487, title = "Deviate Eradication", level = 21, suggestedGroup = 0 },
+        { isHeader = false, questID = 6981, title = "The Glowing Shard", level = 26, suggestedGroup = 0 },
+        { isHeader = true, title = "Thunder Bluff" },
+        { isHeader = false, questID = 962, title = "Serpentbloom", level = 18, suggestedGroup = 0 },
+        { isHeader = true, title = "The Barrens" },
+        { isHeader = false, questID = 865, title = "Raptor Horns", level = 18, suggestedGroup = 0 },
+    }
+    questComplete[1487] = true
+    questComplete[6981] = true
+    questComplete[962] = false
+    questComplete[865] = false
+    questObjs[962] = { { text = "Serpentbloom: 4/10", finished = false } }
+    questObjs[865] = { { text = "Intact Raptor Horn: 2/5", finished = false } }
+    currentZone, currentAreaID = "The Barrens", 17
+    FP.db.tracker.autoCollapseZones = false
+    FP:Fire("ZONE_CHANGED_NEW_AREA")
+    G.Update()
+
+    local inBarrens, inWC = {}, {}
+    local curSec
+    for _, row in ipairs(tracker._out) do
+        if row.section then
+            curSec = row.secKey
+        elseif row.questID then
+            if curSec == "zone:The Barrens" then inBarrens[row.questID] = row end
+            if curSec == "zone:Wailing Caverns" then inWC[row.questID] = row end
+        end
+    end
+    fails(inBarrens[1487] and inBarrens[6981], "Completed WC quests still appear under The Barrens for turn-in")
+    fails(inWC[1487] and inWC[1487].sub and inWC[1487].sub:find("Ebru", 1, true) and inWC[1487].sub:find("The Barrens", 1, true),
+        "Deviate Eradication stays copied in Wailing Caverns with turn-in NPC & zone")
+    fails(inWC[6981] and inWC[6981].sub and inWC[6981].sub:find("Falla Sagewind", 1, true) and inWC[6981].sub:find("The Barrens", 1, true),
+        "The Glowing Shard stays copied in Wailing Caverns with turn-in NPC & zone")
+    fails(inWC[962] and inWC[962].sub and inWC[962].sub:find("Apothecary Zamah", 1, true) and inWC[962].sub:find("Thunder Bluff", 1, true),
+        "Serpentbloom appears in Wailing Caverns with its Thunder Bluff turn-in")
+    fails(inWC[865] and inWC[865].text:find("%[Prereq%]") and inWC[865].sub and inWC[865].sub:find("Mebok Mizzyrix", 1, true),
+        "Raptor Horns prereq is copied into Wailing Caverns with [Prereq] tag and turn-in")
+
+    -- Pinned dungeon: never spawns a second duplicate "zone:Wailing Caverns" header under Zone Quests,
+    -- while outside turn-ins still appear in The Barrens tagged [Wailing Caverns].
+    local savedShowInZones = FP.db.tracker.showTrackedInZones
+    local savedTrackedRoles = FP.Dungeons.TrackedQuestRoles
+    local savedList = FP.Dungeons.LIST
+    FP.db.tracker.showTrackedInZones = true
+    FP.db.dungeons = { wc = true }
+    FP.Dungeons.LIST = { { key = "wc", name = "Wailing Caverns" } }
+    FP.Dungeons.TrackedQuestRoles = function()
+        return { [1486] = "Wailing Caverns", [1487] = "Wailing Caverns" }, {}
+    end
+    questLogEntries = {
+        { isHeader = true, title = "Wailing Caverns" },
+        { isHeader = false, questID = 1486, title = "Deviate Hides", level = 17, suggestedGroup = 0 },
+        { isHeader = false, questID = 1487, title = "Deviate Eradication", level = 21, suggestedGroup = 0 },
+    }
+    questComplete[1486] = false
+    questComplete[1487] = true
+    G.Update()
+    local sawDupWCZone, sawTaggedInBarrens = false, false
+    local pSec
+    for _, row in ipairs(tracker._out) do
+        if row.section then
+            pSec = row.secKey
+            if pSec == "zone:Wailing Caverns" then sawDupWCZone = true end
+        elseif pSec == "zone:The Barrens" and row.questID == 1487 and row.text:find("%[Wailing Caverns%]") then
+            sawTaggedInBarrens = true
+        end
+    end
+    fails(not sawDupWCZone, "Pinned Wailing Caverns does not spawn a duplicate zone:Wailing Caverns header")
+    fails(sawTaggedInBarrens, "Pinned WC quest ready to turn in in The Barrens still shows tagged under The Barrens")
+    FP.db.dungeons = nil
+    FP.db.tracker.showTrackedInZones = savedShowInZones
+    FP.Dungeons.TrackedQuestRoles = savedTrackedRoles
+    FP.Dungeons.LIST = savedList
+
+    questLogEntries = savedEntries
+    FP.Dungeons.AllQuestRoles = savedAllRoles
+    FP.Dungeons.QuestTurnIn = savedQuestTurnIn
+    currentZone, currentAreaID = savedZone, savedArea
+    FP.db.tracker.autoCollapseZones = savedAutoCollapse
+    questComplete[1487], questComplete[6981], questComplete[962], questComplete[865] = nil, nil, nil, nil
+    questObjs[962], questObjs[865] = nil, nil
+end
+
 print("OK tracker")

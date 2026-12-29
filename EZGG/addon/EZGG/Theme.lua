@@ -2469,7 +2469,7 @@ local hubSwitching = false
 
 T.HUB_W, T.HUB_H = 926, 586
 local HUB_TABS = {
-    { key = "dungeons", label = "Dungeons",      icon = T.ICON.DUNGEON,  tip = "Lv 42-60 dungeon quest checklists, prereq chains, 23 Dungeon Sets, and Raid Attunements.", open = function() if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end end },
+    { key = "dungeons", label = "Dungeons",      icon = T.ICON.DUNGEON,  tip = "All 28 Classic + Forever Lv 13-60 dungeon quest checklists, prereq chains, and 23 Dungeon Sets.", open = function() if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end end },
     { key = "raids", label = "Raids", icon = T.ICON.READY, tip = "Raid readiness, equipment and supplies for your class.", open = function() FP.Raid.Show() end },
     { key = "attune",   label = "Attunements",   icon = T.ICON.ATTUNE,   tip = "Step-by-step Onyxia's Lair, Tier 0.5, MC & BWL attunement chains.", open = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() end end },
     { key = "secrets",  label = "Secrets",       icon = T.ICON.SECRETS,  tip = "Step-by-step WoW: Forever secrets, hidden pets (Excitable Slime, Gustjumper, Ta'shkal), and toys — pinnable to your Tracker.", open = function() if FP.Secrets and FP.Secrets.Show then FP.Secrets.Show() end end },

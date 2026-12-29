@@ -15,7 +15,7 @@ WoW add-ons can't use the internet. EZGG saves its data to SavedVariables when y
 
 | Kind | Content | Who |
 | --- | --- | --- |
-| `world` | `EZGGCollectedDB` without `pins` (your own map notes) | everyone |
+| `world` | `EZGGCollectedDB` without `pins` (your own map notes): quests, NPCs, drops, vendors and what items disenchant into | everyone |
 | `market` | `EZGGMarketDB.realms`, `.vendor`, `.version` (AH and vendor prices, not shopping or watch lists) | everyone |
 | `account` | `EZGGAccountDB.talents`, `.items` (talent trees and item text) | everyone |
 | `gear` | `EZGGCharDB.gear`, one per character, under an anonymous ID | everyone |

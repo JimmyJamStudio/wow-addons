@@ -39,6 +39,7 @@ local Z = {
     REDRIDGE       = {    44, 1433, "Redridge Mountains", "|cfffb923c", "|cfffb923c" },
     RIVERGLADES    = { 16591, 2548, "Riverglades", "|cff38bdf8", "|cff38bdf8" },
     SEARING        = {    51, 1427, "Searing Gorge", "|cfffb923c", "|cfffb923c" },
+    SHENDRALAS     = { 16651, 2652, "Shen'dralas", "|cffc084fc", "|cffc084fc" },
     SILITHUS       = {  1377, 1451, "Silithus", "|cfffbbf24", "|cfffbbf24" },
     SILVERPINE     = {   130, 1421, "Silverpine Forest", "|cff94a3b8", "|cff94a3b8" },
     STONETALON     = {   406, 1442, "Stonetalon Mountains", "|cfff97316", "|cfff97316" },
@@ -117,6 +118,7 @@ local EXTRA_DUNGEONS = {
             },
             {
                 id = 5728, title = "Hidden Enemies", level = 9, qLevel = 16, faction = "Horde", pre = { 5727 },
+                where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
                 preSteps = {
                     {
                         id = 5726, title = "Hidden Enemies", level = 9,
@@ -126,10 +128,9 @@ local EXTRA_DUNGEONS = {
                     {
                         id = 5727, title = "Hidden Enemies", level = 9,
                         where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
-                        todo = "Show the insignia to Neeru Fireblade in the Cleft of Shadow, then return to Thrall.",
+                        todo = "Take the Lieutenant's Insignia to Neeru Fireblade and speak to him. Gauge if he believes you are a member of the Burning Blade and then return to Thrall in Orgrimmar.",
                     },
                 },
-                where = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall" },
                 todo = "Kill Bazzalan and Jergosh the Invoker before returning to Thrall in Orgrimmar.",
             },
             {
@@ -166,6 +167,13 @@ local EXTRA_DUNGEONS = {
                 id = 96393, title = "Old Ironforge Incursion", level = 9, qLevel = 16, faction = "Alliance", inside = true, pre = { 96391 },
                 where = { Z.DG_THANES, nil, nil, "Inside The Hall of Thanes", "Inside dungeon" },
                 turnin = { Z.IRONFORGE, 39.1, 56.2, "King Magni Bronzebeard" },
+                preSteps = {
+                    {
+                        id = 96391, title = "Underground Map", level = 9, inside = true,
+                        where = { Z.DG_THANES, nil, nil, "Drop: Dark Iron Map", "Inside dungeon" },
+                        todo = "Deliver the Dark Iron Map to Earthseer Farsen in Dun Morogh.",
+                    },
+                },
                 todo = "Enter the Hall of Thanes beneath Old Ironforge and claim the Head of Durgen Dirgehammer.",
             },
         },
@@ -180,6 +188,43 @@ local EXTRA_DUNGEONS = {
             {
                 id = 214, title = "Red Silk Bandanas", level = 14, qLevel = 17, faction = "Alliance", pre = { 155 },
                 where = { Z.WESTFALL, 56.7, 47.4, "Scout Riell" },
+                preSteps = {
+                    {
+                        id = 65, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        turnin = { Z.REDRIDGE, 21.4, 45.4, "Wiley the Black" },
+                        todo = "Gryan Stoutmantle wants you to talk to Wiley in Lakeshire.",
+                    },
+                    {
+                        id = 132, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.REDRIDGE, 21.4, 45.4, "Wiley the Black" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Take Wiley's Note to Gryan Stoutmantle in Westfall.",
+                    },
+                    {
+                        id = 135, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        turnin = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        todo = "Take Wiley's Note to Mathias Shaw in Stormwind.",
+                    },
+                    {
+                        id = 141, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Take Shaw's report to Gryan Stoutmantle in Westfall.",
+                    },
+                    {
+                        id = 142, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Track down the Defias Messenger in Westfall and bring his message to Stoutmantle.",
+                    },
+                    {
+                        id = 155, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 55.7, 47.5, "The Defias Traitor" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Escort the Defias Traitor to the secret hideout of the Defias Brotherhood. Once the Defias Traitor shows you where VanCleef and his men are hiding out, return to Gryan Stoutmantle with the information.",
+                    },
+                },
                 todo = "Scout Riell at the Sentinel Hill Tower wants you to bring her 10 Red Silk Bandanas.",
             },
             {
@@ -191,10 +236,61 @@ local EXTRA_DUNGEONS = {
                 id = 92753, title = "Destruction in Deadmines", level = 9, qLevel = 18, faction = "Alliance", pre = { 92752 },
                 where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
                 turnin = { Z.WESTFALL, 38.7, 83.7, "Alba Fairmoon" },
+                preSteps = {
+                    {
+                        id = 92742, title = "Testing the Wells", level = 9,
+                        where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        todo = "Use the Well Water Sample Kit to collect samples from the wells at the Jansen Stead and the Molsen Farm.",
+                    },
+                    {
+                        id = 92744, title = "Murloc Gills", level = 9,
+                        where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        todo = "Alba Fairmoon wants you to collect 7 Longshore Murloc Gills along the shoreline of Westfall.",
+                    },
+                    {
+                        id = 92745, title = "The State of the Mines", level = 9,
+                        where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        todo = "Slay 4 Kobold Diggers in the Jangolode Mine and 6 Riverpaw Miners in the Gold Coast Quarry.",
+                    },
+                    {
+                        id = 92747, title = "Moonbrook Espionage", level = 9,
+                        where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        todo = "Collect 8 Suspicious Industrial Supplies from Moonbrook.",
+                    },
+                    {
+                        id = 92748, title = "Explosive Consultation", level = 9,
+                        where = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        turnin = { Z.STORMWIND, 61.9, 30.6, "Sprite Jumpsprocket" },
+                        todo = "Travel to the Dwarven District in Stormwind and find an engineer who can help.",
+                    },
+                    {
+                        id = 92749, title = "A Dynamite Plan", level = 9,
+                        where = { Z.STORMWIND, 61.9, 30.6, "Sprite Jumpsprocket" },
+                        todo = "Obtain 10 Rough Dynamite from crafting, trading, or the auction house, then return to Sprite Jumpsprocket in the Dwarven District of Stormwind.",
+                    },
+                    {
+                        id = 92750, title = "Detonation at a Distance", level = 9,
+                        where = { Z.STORMWIND, 61.9, 30.6, "Sprite Jumpsprocket" },
+                        turnin = { Z.STORMWIND, 80.3, 70.1, "Jasper Fel" },
+                        todo = "Talk to someone in Stormwind Intelligence about acquiring a remote detonator.",
+                    },
+                    {
+                        id = 92751, title = "Detonation at a Distance", level = 9,
+                        where = { Z.STORMWIND, 80.3, 70.1, "Jasper Fel" },
+                        turnin = { Z.STORMWIND, 61.9, 30.6, "Sprite Jumpsprocket" },
+                        todo = "Bring the Remote Detonator Kit to Sprite Jumpsprocket in the Dwarven District of Stormwind.",
+                    },
+                    {
+                        id = 92752, title = "Explosive Consultation", level = 9,
+                        where = { Z.STORMWIND, 61.9, 30.6, "Sprite Jumpsprocket" },
+                        turnin = { Z.WESTFALL, 52.5, 53.0, "Alba Fairmoon" },
+                        todo = "Return to Alba Fairmoon in Westfall.",
+                    },
+                },
                 todo = "Find the forge hidden in the Deadmines, and plant the Extra-Destructive Explosives nearby. Then, meet up with Alba Fairmoon at the Deadmines exit.",
             },
             {
-                id = 167, title = "Oh Brother. . .", level = 15, qLevel = 20, faction = "Alliance",
+                id = 167, title = "Oh Brother...", level = 15, qLevel = 20, faction = "Alliance",
                 where = { Z.STORMWIND, 70.3, 40.8, "Wilder Thistlenettle" },
                 todo = "Bring Foreman Thistlenettle's Explorers' League Badge to Wilder Thistlenettle in Stormwind.",
             },
@@ -206,6 +302,43 @@ local EXTRA_DUNGEONS = {
             {
                 id = 166, title = "The Defias Brotherhood", level = 14, qLevel = 22, faction = "Alliance", pre = { 155 },
                 where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                preSteps = {
+                    {
+                        id = 65, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        turnin = { Z.REDRIDGE, 21.4, 45.4, "Wiley the Black" },
+                        todo = "Gryan Stoutmantle wants you to talk to Wiley in Lakeshire.",
+                    },
+                    {
+                        id = 132, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.REDRIDGE, 21.4, 45.4, "Wiley the Black" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Take Wiley's Note to Gryan Stoutmantle in Westfall.",
+                    },
+                    {
+                        id = 135, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        turnin = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        todo = "Take Wiley's Note to Mathias Shaw in Stormwind.",
+                    },
+                    {
+                        id = 141, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Take Shaw's report to Gryan Stoutmantle in Westfall.",
+                    },
+                    {
+                        id = 142, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Track down the Defias Messenger in Westfall and bring his message to Stoutmantle.",
+                    },
+                    {
+                        id = 155, title = "The Defias Brotherhood", level = 14,
+                        where = { Z.WESTFALL, 55.7, 47.5, "The Defias Traitor" },
+                        turnin = { Z.WESTFALL, 56.3, 47.5, "Gryan Stoutmantle" },
+                        todo = "Escort the Defias Traitor to the secret hideout of the Defias Brotherhood. Once the Defias Traitor shows you where VanCleef and his men are hiding out, return to Gryan Stoutmantle with the information.",
+                    },
+                },
                 todo = "Kill Edwin VanCleef and bring his head to Gryan Stoutmantle.",
             },
         },
@@ -221,7 +354,24 @@ local EXTRA_DUNGEONS = {
                 id = 1489, title = "Hamuul Runetotem", level = 12, qLevel = 16, faction = "Horde", pre = { 880 },
                 where = { Z.BARRENS, 52.3, 31.9, "Tonga Runetotem" },
                 turnin = { Z.THUNDERBLUFF, 78.6, 28.6, "Arch Druid Hamuul Runetotem" },
-                todo = "Speak with Hamuul Runetotem.",
+                preSteps = {
+                    {
+                        id = 870, title = "The Forgotten Pools", level = 10,
+                        where = { Z.BARRENS, 52.3, 31.9, "Tonga Runetotem" },
+                        todo = "Report back to Tonga Runetotem with your findings.",
+                    },
+                    {
+                        id = 877, title = "The Stagnant Oasis", level = 10,
+                        where = { Z.BARRENS, 52.3, 31.9, "Tonga Runetotem" },
+                        todo = "Return to Tonga at The Crossroads, after investigating the Stagnant Oasis.",
+                    },
+                    {
+                        id = 880, title = "Altered Beings", level = 10,
+                        where = { Z.BARRENS, 52.3, 31.9, "Tonga Runetotem" },
+                        todo = "Bring 8 Altered Snapjaw Shells to Tonga Runetotem at the Crossroads.",
+                    },
+                },
+                todo = "Speak with Hamuul Runetotem",
             },
             {
                 id = 1490, title = "Nara Wildmane", level = 12, qLevel = 16, faction = "Horde", pre = { 1489 },
@@ -247,6 +397,13 @@ local EXTRA_DUNGEONS = {
             {
                 id = 1491, title = "Smart Drinks", level = 13, qLevel = 18, faction = "Shared", pre = { 865 },
                 where = { Z.BARRENS, 62.4, 37.6, "Mebok Mizzyrix" },
+                preSteps = {
+                    {
+                        id = 865, title = "Raptor Horns", level = 13,
+                        where = { Z.BARRENS, 62.4, 37.6, "Mebok Mizzyrix" },
+                        todo = "Gather 5 Intact Raptor Horns from Sunscale Scytheclaws, and bring them to Mebok Mizzyrix in Ratchet.",
+                    },
+                },
                 todo = "Bring 6 portions of Wailing Essence to Mebok Mizzyrix in Ratchet.",
             },
             {
@@ -260,8 +417,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring the Gems of Cobrahn, Anacondra, Pythas and Serpentis to Nara Wildmane in Thunder Bluff.",
             },
             {
-                id = 6981, title = "The Glowing Shard", level = 15, qLevel = 26, faction = "Shared", inside = true,
-                where = { Z.DG_WC, nil, nil, "Inside Wailing Caverns", "Inside dungeon" },
+                id = 6981, title = "The Glowing Shard", level = 15, qLevel = 26, faction = "Shared", inside = true, dropStarter = true,
+                where = { Z.DG_WC, nil, nil, "Drop: Glowing Shard (Mutanus the Devourer)", "Inside dungeon" },
                 turnin = { Z.BARRENS, 48.2, 32.8, "Falla Sagewind" },
                 todo = "Travel to Ratchet to find someone that can tell you more about the glowing shard. Then, deliver the shard as you are directed.",
             },
@@ -281,8 +438,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Collect the Head of the Baron in the Ruins of Lordaeron and bring it back to Captain Truman.",
             },
             {
-                id = 97288, title = "Unending Torment", level = 15, qLevel = 21, faction = "Horde", inside = true,
-                where = { Z.DG_LORDAERON, nil, nil, "Inside Ruins of Lordaeron", "Inside dungeon" },
+                id = 97288, title = "Unending Torment", level = 15, qLevel = 21, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_LORDAERON, nil, nil, "Drop: Abominable Head (The Baron)", "Inside dungeon" },
                 turnin = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
                 todo = "Deliver the Abominable Head to Master Apothecary Faranell within the Undercity.",
             },
@@ -295,6 +452,14 @@ local EXTRA_DUNGEONS = {
             {
                 id = 97291, title = "Unending Torment", level = 15, qLevel = 21, faction = "Horde", pre = { 97290 },
                 where = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                preSteps = {
+                    {
+                        id = 97290, title = "Unending Torment", level = 15, pre = { 97289 },
+                        where = { Z.UNDERCITY, 45.9, 61.7, "Unfinished Abomination" },
+                        turnin = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                        todo = "Report your findings to Master Apothecary Faranell in Undercity.",
+                    },
+                },
                 todo = "Collect a Toxic Skullcap from Tawny Grisette in the Trade Quarter, Blisterweed near the Herbalism Trainer, and Essence of Agony from the poison vendor in the Rogues' Quarter for Master Apothecary Faranell in Undercity.",
             },
             {
@@ -308,8 +473,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Investigate the disappearance of Edward Heartweaver in the Ruins of Lordaeron.",
             },
             {
-                id = 92415, title = "Remember That I Love You", level = 15, qLevel = 22, faction = "Alliance", inside = true,
-                where = { Z.DG_LORDAERON, nil, nil, "Inside Ruins of Lordaeron", "Inside dungeon" },
+                id = 92415, title = "Remember That I Love You", level = 15, qLevel = 22, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_LORDAERON, nil, nil, "Drop: Blood-Stained Parchment", "Inside dungeon" },
                 turnin = { Z.STORMWIND, 56.3, 54.0, "Orphan Matron Nightingale" },
                 todo = "Bring the Blood-Stained Letter to Orphan Matron Nightingale in Stormwind City.",
             },
@@ -321,29 +486,61 @@ local EXTRA_DUNGEONS = {
             {
                 id = 92422, title = "The Wrath of Rath'mael", level = 15, qLevel = 22, faction = "Horde", pre = { 99156 },
                 where = { Z.TIRISFAL, 65.2, 60.2, "Deathguard Kristof" },
+                preSteps = {
+                    {
+                        id = 356, title = "Rear Guard Patrol", level = 6,
+                        where = { Z.TIRISFAL, 65.5, 60.2, "Deathguard Linnea" },
+                        todo = "Kill 8 Bleeding Horrors and 8 Wandering Spirits, then report back to Linnea at her camp.",
+                    },
+                    {
+                        id = 99156, title = "Rear Guard Patrol", level = 6,
+                        where = { Z.TIRISFAL, 65.5, 60.2, "Deathguard Linnea" },
+                        todo = "Bring Riptear's Heart to Deathguard Linnea.",
+                    },
+                },
                 todo = "Kill Rath'mael in the Ruins of Lordaeron for Deathguard Kristof in Brill.",
             },
             {
-                id = 95189, title = "Crest of Lordaeron", level = 15, qLevel = 22, faction = "Alliance", inside = true,
-                where = { Z.DG_LORDAERON, nil, nil, "Inside Ruins of Lordaeron", "Inside dungeon" },
+                id = 95189, title = "Crest of Lordaeron", level = 15, qLevel = 22, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_LORDAERON, nil, nil, "Find: Crest of Lordaeron", "Inside dungeon" },
                 turnin = { Z.STORMWIND, 68.0, 28.9, "Lady Dena Kennedy" },
                 todo = "Return the Crest of Lordaeron to Lady Dena Kennedy in Stormwind City.",
             },
             {
-                id = 95195, title = "Bloodied Insignia", level = 15, qLevel = 22, faction = "Alliance", inside = true,
-                where = { Z.DG_LORDAERON, nil, nil, "Inside Ruins of Lordaeron", "Inside dungeon" },
+                id = 95195, title = "Bloodied Insignia", level = 15, qLevel = 22, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_LORDAERON, nil, nil, "Drop: Bloodied Insignia", "Inside dungeon" },
                 turnin = { Z.STORMWIND, 69.2, 82.7, "General Marcus Jonathan" },
                 todo = "Collect 10 Bloodied Insignias and take them to General Marcus Jonathan in Stormwind City.",
             },
             {
-                id = 95204, title = "Crest of Lordaeron", level = 15, qLevel = 22, faction = "Horde", inside = true,
-                where = { Z.DG_LORDAERON, nil, nil, "Inside Ruins of Lordaeron", "Inside dungeon" },
+                id = 95204, title = "Crest of Lordaeron", level = 15, qLevel = 22, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_LORDAERON, nil, nil, "Find: Crest of Lordaeron", "Inside dungeon" },
                 turnin = { Z.UNDERCITY, 73.1, 32.9, "Oran Snakewrithe" },
                 todo = "Bring the Crest of Lordaeron to Oran Snakewrithe in Undercity.",
             },
             {
                 id = 95216, title = "The New Plague", level = 15, qLevel = 22, faction = "Horde", pre = { 451 },
                 where = { Z.UNDERCITY, 46.3, 71.9, "Theodore Griffs" },
+                preSteps = {
+                    {
+                        id = 447, title = "A Recipe For Death", level = 9,
+                        where = { Z.SILVERPINE, 42.8, 40.9, "Apothecary Renferrel" },
+                        turnin = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                        todo = "Collect 6 Grizzled Bear Hearts and 6 samples of Skittering Blood and deliver them to Master Apothecary Faranell in the Undercity.",
+                    },
+                    {
+                        id = 450, title = "A Recipe For Death", level = 9,
+                        where = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                        turnin = { Z.SILVERPINE, 42.8, 40.9, "Apothecary Renferrel" },
+                        todo = "Retrieve Apothecary Berard's journal from Pyrewood Village and take it to Apothecary Renferrel at the Sepulcher.",
+                    },
+                    {
+                        id = 451, title = "A Recipe For Death", level = 9,
+                        where = { Z.SILVERPINE, 42.8, 40.9, "Apothecary Renferrel" },
+                        turnin = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                        todo = "Bring 6 samples of Lake Creeper Moss, 6 samples of Lake Skulker Moss and a Hardened Tumor to Master Apothecary Faranell in the Undercity.",
+                    },
+                },
                 todo = "Collect the Highly Toxic Strain from Witherfang in Ruins of Lordaeron for Theodore Griffs in Undercity.",
             },
         },
@@ -391,7 +588,7 @@ local EXTRA_DUNGEONS = {
                 todo = "Councilman Millstipe of Darkshire wants you to bring him the hand of Dextren Ward.",
             },
             {
-                id = 387, title = "Quell The Uprising", level = 22, qLevel = 26, faction = "Alliance",
+                id = 387, title = "Quell the Uprising", level = 22, qLevel = 26, faction = "Alliance",
                 where = { Z.STORMWIND, 51.5, 69.4, "Warden Thelwater" },
                 todo = "Warden Thelwater of Stormwind wants you to kill 10 Defias Prisoners, 8 Defias Convicts, and 8 Defias Insurgents in The Stockade.",
             },
@@ -403,11 +600,32 @@ local EXTRA_DUNGEONS = {
             {
                 id = 378, title = "The Fury Runs Deep", level = 22, qLevel = 27, faction = "Alliance", pre = { 303 },
                 where = { Z.WETLANDS, 49.7, 18.2, "Motley Garmason" },
+                preSteps = {
+                    {
+                        id = 303, title = "The Dark Iron War", level = 22,
+                        where = { Z.WETLANDS, 49.7, 18.2, "Motley Garmason" },
+                        todo = "Motley Garmason at Dun Modr wants you to kill 15 Dark Iron Dwarves, 5 Dark Iron Tunnelers, 5 Dark Iron Saboteurs and 5 Dark Iron Demolitionists.",
+                    },
+                },
                 todo = "Motley Garmason wants Kam Deepfury's head brought to him at Dun Modr.",
             },
             {
                 id = 391, title = "The Stockade Riots", level = 16, qLevel = 29, faction = "Alliance", pre = { 389 },
                 where = { Z.STORMWIND, 51.5, 69.4, "Warden Thelwater" },
+                preSteps = {
+                    {
+                        id = 373, title = "The Unsent Letter", level = 16, inside = true,
+                        where = { Z.DG_DEADMINES, nil, nil, "Drop: An Unsent Letter (Edwin VanCleef)", "Inside The Deadmines" },
+                        turnin = { Z.STORMWIND, 57.7, 47.9, "Baros Alexston" },
+                        todo = "Deliver the Letter to the City Architect to Baros Alexston in Stormwind.",
+                    },
+                    {
+                        id = 389, title = "Bazil Thredd", level = 16,
+                        where = { Z.STORMWIND, 57.7, 47.9, "Baros Alexston" },
+                        turnin = { Z.STORMWIND, 51.5, 69.4, "Warden Thelwater" },
+                        todo = "Speak with Warden Thelwater in the Stockade.",
+                    },
+                },
                 todo = "Kill Bazil Thredd and bring his head back to Warden Thelwater at the Stockade.",
             },
         },
@@ -431,8 +649,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring 20 Sapphires of Aku'Mai to Je'neu Sancrea in Ashenvale.",
             },
             {
-                id = 6564, title = "Allegiance to the Old Gods", level = 17, qLevel = 22, faction = "Horde", inside = true,
-                where = { Z.DG_BFD, nil, nil, "Inside Blackfathom Deeps", "Inside dungeon" },
+                id = 6564, title = "Allegiance to the Old Gods", level = 17, qLevel = 22, faction = "Horde", dropStarter = true,
+                where = { Z.ASHENVALE, 13.6, 12.1, "Drop: Damp Note (Blackfathom Tide Priestess)" },
                 turnin = { Z.ASHENVALE, 11.6, 34.3, "Je'neu Sancrea" },
                 todo = "Bring the Damp Note to Je'neu Sancrea in Ashenvale.",
             },
@@ -480,8 +698,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring the Fathom Core to Je'neu Sancrea at Zoram'gar Outpost, Ashenvale.",
             },
             {
-                id = 6922, title = "Baron Aquanis", level = 21, qLevel = 30, faction = "Horde", inside = true,
-                where = { Z.DG_BFD, nil, nil, "Inside Blackfathom Deeps", "Inside dungeon" },
+                id = 6922, title = "Baron Aquanis", level = 21, qLevel = 30, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_BFD, nil, nil, "Drop: Strange Water Globe (Baron Aquanis)", "Inside dungeon" },
                 turnin = { Z.ASHENVALE, 11.6, 34.3, "Je'neu Sancrea" },
                 todo = "Bring the Strange Water Globe to Je'neu Sancrea at Zoram'gar Outpost, Ashenvale.",
             },
@@ -498,11 +716,35 @@ local EXTRA_DUNGEONS = {
             {
                 id = 98815, title = "Highland Hides", level = 24, qLevel = 28, faction = "Alliance", pre = { 484 },
                 where = { Z.WETLANDS, 8.6, 55.7, "James Halloran" },
+                preSteps = {
+                    {
+                        id = 484, title = "Young Crocolisk Skins", level = 18,
+                        where = { Z.WETLANDS, 8.6, 55.7, "James Halloran" },
+                        todo = "Obtain 6 Young Crocolisk Skins for James Halloran in Menethil Harbor.",
+                    },
+                },
                 todo = "Return 4 Thicket Raptor Hides to James Halloran, the tanner, in Menethil Harbor.",
             },
             {
                 id = 95646, title = "Horrors in the Highland", level = 24, qLevel = 31, faction = "Alliance", pre = { 275 },
                 where = { Z.WETLANDS, 56.4, 40.4, "Rethiel the Greenwarden" },
+                preSteps = {
+                    {
+                        id = 276, title = "Tramping Paws", level = 20,
+                        where = { Z.WETLANDS, 56.4, 40.4, "Rethiel the Greenwarden" },
+                        todo = "Kill 15 Mosshide Gnolls and 10 Mosshide Mongrels, then return to Rethiel the Greenwarden in the Wetlands.",
+                    },
+                    {
+                        id = 277, title = "Fire Taboo", level = 20,
+                        where = { Z.WETLANDS, 56.4, 40.4, "Rethiel the Greenwarden" },
+                        todo = "Bring Rethiel the Greenwarden 9 Crude Flints.",
+                    },
+                    {
+                        id = 275, title = "Blisters on the Land", level = 20,
+                        where = { Z.WETLANDS, 56.4, 40.4, "Rethiel the Greenwarden" },
+                        todo = "Kill 12 Fen Creepers, then return to Rethiel the Greenwarden in the Wetlands.",
+                    },
+                },
                 todo = "Kill a Highland Horror within Excavation Sites and bring its root core to Rethiel the Greenwarden in the Wetlands.",
             },
             {
@@ -518,8 +760,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Travel to the Wetlands and meet the Deathstalker Agent in the hills above the Dragonmaw camp.",
             },
             {
-                id = 95664, title = "Elder Knowledge", level = 24, qLevel = 31, faction = "Horde", inside = true,
-                where = { Z.DG_WETLANDS, nil, nil, "Inside Excavation Site: Wetlands", "Inside dungeon" },
+                id = 95664, title = "Elder Knowledge", level = 24, qLevel = 31, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_WETLANDS, nil, nil, "Drop: Titan Relic (Relic Guardian)", "Inside dungeon" },
                 turnin = { Z.THUNDERBLUFF, 71.1, 34.2, "Bashana Runetotem" },
                 todo = "Take the Titan Relic to the Elder Rise in Thunder Bluff and look for someone who can tell you more about it.",
             },
@@ -558,8 +800,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Return to Caitlin Grassman in Menethil Harbor.",
             },
             {
-                id = 95810, title = "Lost Relic Carry", level = 24, qLevel = 31, faction = "Alliance", inside = true,
-                where = { Z.DG_WETLANDS, nil, nil, "Inside Excavation Site: Wetlands", "Inside dungeon" },
+                id = 95810, title = "Lost Relic Carry", level = 24, qLevel = 31, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_WETLANDS, nil, nil, "Drop: Titan Relic (Relic Guardian)", "Inside dungeon" },
                 turnin = { Z.WETLANDS, 38.8, 52.4, "Prospector Whelgar" },
                 todo = "Bring the Titan Relic to Prospector Whelgar in the Wetlands excavation site.",
             },
@@ -596,8 +838,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Speak with Tinkmaster Overspark in Ironforge.",
             },
             {
-                id = 2926, title = "Gnogaine", level = 20, qLevel = 27, faction = "Alliance", inside = true,
-                where = { Z.DG_GNOMER, nil, nil, "Inside Gnomeregan", "Inside dungeon" },
+                id = 2926, title = "Gnogaine", level = 20, qLevel = 27, faction = "Alliance",
+                where = { Z.DUNMOROGH, 45.9, 49.4, "Ozzie Togglevolt", "Kharanos" },
                 todo = "Use the Empty Leaden Collection Phial on Irradiated Invaders or Irradiated Pillagers to collect radioactive fallout. Once it is full, take it back to Ozzie Togglevolt in Kharanos.",
             },
             {
@@ -639,8 +881,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring a Prismatic Punch Card to Master Mechanic Castpipe in Ironforge.",
             },
             {
-                id = 2962, title = "The Only Cure is More Green Glow", level = 20, qLevel = 30, faction = "Alliance", inside = true, pre = { 2926 },
-                where = { Z.DG_GNOMER, nil, nil, "Inside Gnomeregan", "Inside dungeon" },
+                id = 2962, title = "The Only Cure is More Green Glow", level = 20, qLevel = 30, faction = "Alliance", pre = { 2926 },
+                where = { Z.DUNMOROGH, 45.9, 49.4, "Ozzie Togglevolt", "Kharanos" },
                 todo = "Travel to Gnomeregan and bring back High Potency Radioactive Fallout. Be warned, the fallout is unstable and will collapse rather quickly. Ozzie will also require your Heavy Leaden Collection Phial when the task is co...",
             },
             {
@@ -674,8 +916,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Complete The Sparklematic 5200! in Gnomeregan.",
             },
             {
-                id = 2945, title = "Grime-Encrusted Ring", level = 28, qLevel = 34, faction = "Shared", inside = true,
-                where = { Z.DG_GNOMER, nil, nil, "Inside Gnomeregan", "Inside dungeon" },
+                id = 2945, title = "Grime-Encrusted Ring", level = 28, qLevel = 34, faction = "Shared", inside = true, dropStarter = true,
+                where = { Z.DG_GNOMER, nil, nil, "Drop: Grime-Encrusted Ring (Dark Iron Agent)", "Inside dungeon" },
                 turnin = { Z.DG_GNOMER, nil, nil, "The Sparklematic 5200", "Inside dungeon" },
                 todo = "Figure out a way to remove the grime from the Grime-Encrusted Ring.",
             },
@@ -757,6 +999,14 @@ local EXTRA_DUNGEONS = {
             {
                 id = 1101, title = "The Crone of the Kraul", level = 29, qLevel = 34, faction = "Alliance", pre = { 1100 },
                 where = { Z.FERALAS, 89.6, 46.6, "Falfindel Waywarder" },
+                preSteps = {
+                    {
+                        id = 1100, title = "Lonebrow's Journal", level = 29,
+                        where = { Z.NEEDLES, 31.3, 28.1, "Find: Henrig Lonebrow's Journal" },
+                        turnin = { Z.FERALAS, 89.6, 46.6, "Falfindel Waywarder" },
+                        todo = "Read Henrig Lonebrow's Journal.",
+                    },
+                },
                 todo = "Bring Razorflank's Medallion to Falfindel Waywarder in Thalanaar.",
             },
             {
@@ -782,11 +1032,27 @@ local EXTRA_DUNGEONS = {
             {
                 id = 92457, title = "Starving Arcane", level = 24, qLevel = 33, faction = "Alliance", pre = { 92432 },
                 where = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
+                preSteps = {
+                    {
+                        id = 92432, title = "An Alarming Request", level = 30,
+                        where = { Z.HILLSBRAD, 48.3, 60.0, "Emissary Jacques" },
+                        turnin = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
+                        todo = "Report to the Image of Archmage Modera near the City of Dalaran.",
+                    },
+                },
                 todo = "Defeat 8 Seeking Remnants, 8 Saturated Remnants, and 8 Mana Echoes inside the City of Dalaran for Archmage Modera outside of Dalaran.",
             },
             {
                 id = 92458, title = "Heart of Disruption", level = 24, qLevel = 33, faction = "Alliance", pre = { 92432 },
                 where = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
+                preSteps = {
+                    {
+                        id = 92432, title = "An Alarming Request", level = 30,
+                        where = { Z.HILLSBRAD, 48.3, 60.0, "Emissary Jacques" },
+                        turnin = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
+                        todo = "Report to the Image of Archmage Modera near the City of Dalaran.",
+                    },
+                },
                 todo = "Collect the Arcane Mote for the Image of Archmage Modera near the City of Dalaran.",
             },
             {
@@ -798,6 +1064,29 @@ local EXTRA_DUNGEONS = {
                 id = 96984, title = "Heart of Disruption", level = 24, qLevel = 33, faction = "Horde", pre = { 92434 },
                 where = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
                 turnin = { Z.HILLSBRAD, 61.6, 20.9, "Magus Wordeen Voidglare" },
+                preSteps = {
+                    {
+                        id = 544, title = "Prison Break In", level = 30,
+                        where = { Z.HILLSBRAD, 61.6, 20.9, "Magus Wordeen Voidglare" },
+                        todo = "Find the traitors and recover their artifacts, then return to me, <name>.",
+                    },
+                    {
+                        id = 93680, title = "Key to the City", level = 30,
+                        where = { Z.HILLSBRAD, 61.6, 20.9, "Magus Wordeen Voidglare" },
+                        todo = "Acquire the Dalaran Sewer Key for Magus Wordeen Voidglare in Tarren Mill.",
+                    },
+                    {
+                        id = 545, title = "Dalaran Patrols", level = 30,
+                        where = { Z.HILLSBRAD, 61.6, 20.9, "Magus Wordeen Voidglare" },
+                        todo = "Kill 6 Dalaran Summoners and 8 Elemental Slaves, then return to Magus Voidglare in Tarren Mill.",
+                    },
+                    {
+                        id = 92434, title = "Blood in the Streets", level = 30,
+                        where = { Z.HILLSBRAD, 61.6, 20.9, "Magus Wordeen Voidglare" },
+                        turnin = { Z.SILVERPINE, 68.6, 45.1, "Image of Archmage Modera" },
+                        todo = "Find a way into Dalaran along the Lordamere Lake.",
+                    },
+                },
                 todo = "Collect the Arcane Mote in the City of Dalaran for Magus Wordeen Voidglare in Tarren Mill.",
             },
             {
@@ -814,6 +1103,48 @@ local EXTRA_DUNGEONS = {
                 id = 96988, title = "Source of Power", level = 24, qLevel = 33, faction = "Horde",
                 where = { Z.UNDERCITY, 46.6, 74.1, "Doctor Martin Felben" },
                 todo = "Collect 6 Cracked Sentry Cores in the City of Dalaran for Doctor Martin Felben in Undercity.",
+            },
+            {
+                id = 96609, title = "A Taste of Home", level = 44, qLevel = 52, faction = "Alliance",
+                where = { Z.ALTERAC, 18.5, 65.7, "Arille Azuregaze" },
+                todo = "Bring 10 bottles of Silvermoon Shimmerwine to Arille Azuregaze in Dalaran city.",
+            },
+            {
+                id = 96812, title = "Thicker Than Water", level = 45, qLevel = 54, faction = "Alliance", pre = { 96799 },
+                where = { Z.BLASTED, 65.2, 15.3, "Sergeant Danneth" },
+                turnin = { Z.ALTERAC, 21.6, 73.2, "Orphan Matron Aria" },
+                preSteps = {
+                    {
+                        id = 96797, title = "The Orphan", level = 45,
+                        where = { Z.ALTERAC, 21.6, 73.2, "Orphan Matron Aria" },
+                        turnin = { Z.BLASTED, 66.1, 19.4, "Lieutenant Connar" },
+                        todo = "Travel to Nethergarde Keep in the Blasted Lands and locate Sergeant Danneth.",
+                    },
+                    {
+                        id = 96798, title = "Into the Darkness", level = 45,
+                        where = { Z.BLASTED, 66.1, 19.4, "Lieutenant Connar" },
+                        turnin = { Z.BLASTED, 66.7, 31.7, "Sergeant Danneth" },
+                        todo = "Find Sergeant Danneth somewhere in the Serpent's Coil caverns southeast of Nethergarde Keep.",
+                    },
+                    {
+                        id = 96811, title = "Escaping the Shadows", level = 45,
+                        where = { Z.BLASTED, 66.7, 31.7, "Sergeant Danneth" },
+                        turnin = { Z.BLASTED, 66.1, 19.4, "Lieutenant Connar" },
+                        todo = "Escort Sergeant Danneth out of the Serpent's Coil caves and back to Nethergarde Keep.",
+                    },
+                    {
+                        id = 96799, title = "A Heavy Responsibility", level = 45,
+                        where = { Z.BLASTED, 66.1, 19.4, "Lieutenant Connar" },
+                        turnin = { Z.BLASTED, 65.2, 15.3, "Sergeant Danneth" },
+                        todo = "Speak with Sergeant Danneth at Nethergarde Keep.",
+                    },
+                },
+                todo = "Return to Orphan Matron Aria in Dalaran and inform her of Sergeant Danneth's intentions to take in Randal.",
+            },
+            {
+                id = 96603, title = "Unstable Magic", level = 48, qLevel = 60, faction = "Alliance",
+                where = { Z.ALTERAC, 14.2, 60.0, "Archmage Celindra" },
+                todo = "Bring 10 Motes of Unstable Magic to Archmage Celindra in Dalaran.",
             },
         },
     },
@@ -833,11 +1164,57 @@ local EXTRA_DUNGEONS = {
             {
                 id = 1113, title = "Hearts of Zeal", level = 30, qLevel = 33, faction = "Horde", pre = { 1109 },
                 where = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                preSteps = {
+                    {
+                        id = 1109, title = "Going, Going, Guano!", level = 30,
+                        where = { Z.UNDERCITY, 48.8, 69.3, "Master Apothecary Faranell" },
+                        todo = "Bring 1 pile of Kraul Guano to Master Apothecary Faranell in the Undercity.",
+                    },
+                },
                 todo = "Master Apothecary Faranell in the Undercity wants 20 Hearts of Zeal.",
             },
             {
                 id = 1160, title = "Test of Lore", level = 25, qLevel = 36, faction = "Horde", pre = { 1159 },
                 where = { Z.UNDERCITY, 57.8, 65.4, "Parqual Fintallas" },
+                preSteps = {
+                    {
+                        id = 1149, title = "Test of Faith", level = 25,
+                        where = { Z.NEEDLES, 54.0, 41.5, "Dorn Plainstalker" },
+                        todo = "If you have faith, leap from the planks overlooking Thousand Needles.",
+                    },
+                    {
+                        id = 1150, title = "Test of Endurance", level = 25,
+                        where = { Z.NEEDLES, 54.0, 41.5, "Dorn Plainstalker" },
+                        todo = "Bring Grenka's Claw to Dorn Plainstalker in Thousand Needles.",
+                    },
+                    {
+                        id = 1151, title = "Test of Strength", level = 25,
+                        where = { Z.NEEDLES, 54.0, 41.5, "Dorn Plainstalker" },
+                        todo = "Bring Fragments of Rok'Alim to Dorn Plainstalker in Thousand Needles.",
+                    },
+                    {
+                        id = 1152, title = "Test of Lore", level = 25,
+                        where = { Z.NEEDLES, 54.0, 41.5, "Dorn Plainstalker" },
+                        turnin = { Z.STONETALON, 78.8, 45.7, "Braug Dimspirit" },
+                        todo = "Find Braug Dimspirit near the entrance to Talondeep Path in Stonetalon Mountains.",
+                    },
+                    {
+                        id = 1154, title = "Test of Lore", level = 25,
+                        where = { Z.STONETALON, 78.8, 45.7, "Braug Dimspirit" },
+                        todo = "Find the Legacy of the Aspects and return it to Braug Dimspirit near the entrance to Talondeep Path in Stonetalon Mountains.",
+                    },
+                    {
+                        id = 6627, title = "Test of Lore", level = 25,
+                        where = { Z.STONETALON, 78.8, 45.7, "Braug Dimspirit" },
+                        todo = "Answer Braug Dimspirit's question successfully and then speak to him again. He will remain in Stonetalon Mountains when you are ready.",
+                    },
+                    {
+                        id = 1159, title = "Test of Lore", level = 25,
+                        where = { Z.STONETALON, 78.8, 45.7, "Braug Dimspirit" },
+                        turnin = { Z.UNDERCITY, 57.8, 65.4, "Parqual Fintallas" },
+                        todo = "Find Parqual Fintallas in Undercity.",
+                    },
+                },
                 todo = "Find The Beginnings of the Undead Threat, and return it to Parqual Fintallas in Undercity.",
             },
             {
@@ -858,6 +1235,19 @@ local EXTRA_DUNGEONS = {
             {
                 id = 1053, title = "In the Name of the Light", level = 34, qLevel = 40, faction = "Alliance", pre = { 1052 },
                 where = { Z.HILLSBRAD, 51.5, 58.4, "Raleigh the Devout" },
+                preSteps = {
+                    {
+                        id = 261, title = "Down the Scarlet Path", level = 34,
+                        where = { Z.DESOLACE, 66.5, 7.9, "Brother Anton" },
+                        todo = "Destroy 30 Undead Ravagers, then return to Brother Anton at Nijel's Point.",
+                    },
+                    {
+                        id = 1052, title = "Down the Scarlet Path", level = 34,
+                        where = { Z.DESOLACE, 66.5, 7.9, "Brother Anton" },
+                        turnin = { Z.HILLSBRAD, 51.5, 58.4, "Raleigh the Devout" },
+                        todo = "Take Brother Anton's Letter of Commendation to Raleigh the Devout in Southshore.",
+                    },
+                },
                 todo = "Kill High Inquisitor Whitemane, Scarlet Commander Mograine, Herod, the Scarlet Champion and Houndmaster Loksey and then report back to Raleigh the Devout in Southshore.",
             },
             {
@@ -878,21 +1268,116 @@ local EXTRA_DUNGEONS = {
             {
                 id = 95776, title = "The Only Good Brinescale...", level = 30, qLevel = 38, faction = "Horde", pre = { 95770, 95773 },
                 where = { Z.STV, 32.2, 28.9, "Commander Aggro'gosh" },
+                preSteps = {
+                    {
+                        id = 629, title = "The Vile Reef", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Bring a Tablet Shard to Kin'weelay at the Grom'gol Base Camp.",
+                    },
+                    {
+                        id = 95748, title = "The Gurubashi Legends of Old", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Use the hide and charcoal to create a rubbing of the Third Troll Legend tablet.",
+                    },
+                    {
+                        id = 95770, title = "Locating the Lost City", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Explore the Vile Reef and find the cavern entrance.",
+                    },
+                    {
+                        id = 95773, title = "Enemies in the Water", level = 30,
+                        where = { Z.STV, 32.2, 28.9, "Commander Aggro'gosh" },
+                        todo = "Gather 10 Brinescale Tridents from Brinescale Skirmishers.",
+                    },
+                },
                 todo = "Slay Var'Taka in the Drowned City.",
             },
             {
                 id = 95775, title = "The Drowned City", level = 30, qLevel = 40, faction = "Horde", pre = { 95770 },
                 where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                preSteps = {
+                    {
+                        id = 629, title = "The Vile Reef", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Bring a Tablet Shard to Kin'weelay at the Grom'gol Base Camp.",
+                    },
+                    {
+                        id = 95748, title = "The Gurubashi Legends of Old", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Use the hide and charcoal to create a rubbing of the Third Troll Legend tablet.",
+                    },
+                    {
+                        id = 95770, title = "Locating the Lost City", level = 30,
+                        where = { Z.STV, 32.3, 27.7, "Kin'weelay" },
+                        todo = "Explore the Vile Reef and find the cavern entrance.",
+                    },
+                },
                 todo = "Use the hide and charcoal to create rubbings of the tablets found in the Drowned City.",
             },
             {
                 id = 95787, title = "Take Two With Water", level = 30, qLevel = 40, faction = "Alliance", pre = { 95786 },
                 where = { Z.HILLSBRAD, 50.6, 57.1, "Loremaster Dibbs" },
+                preSteps = {
+                    {
+                        id = 204, title = "Bad Medicine", level = 30,
+                        where = { Z.STV, 38.0, 3.3, "Sergeant Yohwa" },
+                        todo = "Bring 7 Jungle Remedies and 1 Venom Fern Extract to Sergeant Yohwa at the Rebel Camp.",
+                    },
+                    {
+                        id = 203, title = "The Second Rebellion", level = 30,
+                        where = { Z.STV, 38.0, 3.3, "Sergeant Yohwa" },
+                        todo = "Kill 15 Kurzen Jungle Fighters. Return to Sergeant Yohwa at the Rebel Camp.",
+                    },
+                    {
+                        id = 207, title = "Kurzen's Mystery", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        todo = "Find the 4 tablets and bring their legends back to Brother Nimetz.",
+                    },
+                    {
+                        id = 205, title = "Troll Witchery", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        todo = "Bring 4 Skullsplitter Fetishes to Brother Nimetz at the Rebel Camp.",
+                    },
+                    {
+                        id = 95786, title = "An Acquaintance in Southshore", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        turnin = { Z.HILLSBRAD, 50.6, 57.1, "Loremaster Dibbs" },
+                        todo = "Find Loremaster Dibbs in Southshore and bring him the Savage Coast Report Bundle.",
+                    },
+                },
                 todo = "Use the hide and charcoal to create rubbings of the tablets found in the Drowned City.",
             },
             {
                 id = 95788, title = "Magics of the Drowned City", level = 30, qLevel = 40, faction = "Alliance", pre = { 95786 },
                 where = { Z.HILLSBRAD, 50.6, 57.1, "Loremaster Dibbs" },
+                preSteps = {
+                    {
+                        id = 204, title = "Bad Medicine", level = 30,
+                        where = { Z.STV, 38.0, 3.3, "Sergeant Yohwa" },
+                        todo = "Bring 7 Jungle Remedies and 1 Venom Fern Extract to Sergeant Yohwa at the Rebel Camp.",
+                    },
+                    {
+                        id = 203, title = "The Second Rebellion", level = 30,
+                        where = { Z.STV, 38.0, 3.3, "Sergeant Yohwa" },
+                        todo = "Kill 15 Kurzen Jungle Fighters. Return to Sergeant Yohwa at the Rebel Camp.",
+                    },
+                    {
+                        id = 207, title = "Kurzen's Mystery", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        todo = "Find the 4 tablets and bring their legends back to Brother Nimetz.",
+                    },
+                    {
+                        id = 205, title = "Troll Witchery", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        todo = "Bring 4 Skullsplitter Fetishes to Brother Nimetz at the Rebel Camp.",
+                    },
+                    {
+                        id = 95786, title = "An Acquaintance in Southshore", level = 30,
+                        where = { Z.STV, 37.8, 3.6, "Brother Nimetz" },
+                        turnin = { Z.HILLSBRAD, 50.6, 57.1, "Loremaster Dibbs" },
+                        todo = "Find Loremaster Dibbs in Southshore and bring him the Savage Coast Report Bundle.",
+                    },
+                },
                 todo = "Collect 5 I'lalai Fetishes from trolls in the Drowned City.",
             },
             {
@@ -935,8 +1420,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring Ambassador Malcin's Head to Varimathras in the Undercity.",
             },
             {
-                id = 6522, title = "An Unholy Alliance", level = 28, qLevel = 36, faction = "Horde", inside = true,
-                where = { Z.DG_RFD, nil, nil, "Inside Razorfen Downs", "Inside dungeon" },
+                id = 6522, title = "An Unholy Alliance", level = 28, qLevel = 36, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_RFK, nil, nil, "Drop: Small Scroll (Charlga Razorflank)", "Inside Razorfen Kraul" },
                 turnin = { Z.UNDERCITY, 56.2, 92.2, "Varimathras" },
                 todo = "Take the Small Scroll to Varimathras in the Undercity.",
             },
@@ -972,8 +1457,59 @@ local EXTRA_DUNGEONS = {
                 todo = "Archbishop Bendictus wants you to slay Amnennar the Coldbringer in Razorfen Downs.",
             },
             {
-                id = 93604, title = "Agamaggan's Blood", level = 35, qLevel = 45, faction = "Shared", inside = true, pre = { 93601 },
-                where = { Z.DG_RFD, nil, nil, "Inside Razorfen Downs", "Inside dungeon" },
+                id = 93604, title = "Agamaggan's Blood", level = 35, qLevel = 45, faction = "Shared", pre = { 93601 },
+                where = { Z.SHENDRALAS, 72.7, 31.2, "Kog'thug the Brave" },
+                preSteps = {
+                    {
+                        id = 92914, title = "Strange Pylons", level = 35,
+                        where = { Z.SHENDRALAS, 43.7, 34.7, "Shen'dralar Pylon" },
+                        turnin = { Z.SHENDRALAS, 35.2, 46.6, "Mordent Evenshade" },
+                        todo = "Explore Shen'dralas in an effort to find other pylons like the one you found.",
+                    },
+                    {
+                        id = 96010, title = "Fragments of the Pylons", level = 35,
+                        where = { Z.SHENDRALAS, 35.2, 46.6, "Mordent Evenshade" },
+                        todo = "Recover shards and fragments of the pylons, found guarded at the Magram and Gelkis villages. Return them to Mordent Evenshade.",
+                    },
+                    {
+                        id = 96018, title = "Powering the Pylons", level = 35,
+                        where = { Z.SHENDRALAS, 35.2, 46.6, "Mordent Evenshade" },
+                        todo = "Acquire the Mana Sieve from within the temple in Shen'dralas and use it to collect Ancient Mana Crystals. Once you have acquired enough mana, empower the pylons and return to Mordent Evenshade.",
+                    },
+                    {
+                        id = 93016, title = "A Brief History Lesson", level = 35,
+                        where = { Z.SHENDRALAS, 35.2, 46.6, "Mordent Evenshade" },
+                        todo = "Speak with Mordent Evenshade in Shen'dralas for information about the crystals you repaired.",
+                    },
+                    {
+                        id = 93394, title = "Meeting the Magister", level = 35,
+                        where = { Z.SHENDRALAS, 35.2, 46.6, "Mordent Evenshade" },
+                        turnin = { Z.SHENDRALAS, 47.4, 76.5, "Magister Kirandis" },
+                        todo = "Locate Magister Kirandis inside the temple of Shen'dralas.",
+                    },
+                    {
+                        id = 93341, title = "Forlorn Gardens", level = 35,
+                        where = { Z.SHENDRALAS, 53.3, 76.0, "Mithera" },
+                        todo = "Investigate the Forlorn Gardens near Shen'dralas and then return to Mithera at the nearby temple.",
+                    },
+                    {
+                        id = 93594, title = "Word of the Woods", level = 35,
+                        where = { Z.SHENDRALAS, 53.3, 76.0, "Mithera" },
+                        turnin = { Z.SHENDRALAS, 69.7, 71.8, "Woodwyrd" },
+                        todo = "Find Woodwyrd in the Forlorn Gardens at Shen'dralas in the Desolace.",
+                    },
+                    {
+                        id = 93404, title = "Rot and Regret", level = 35,
+                        where = { Z.SHENDRALAS, 69.7, 71.8, "Woodwyrd" },
+                        todo = "Venture to Maraudon and recover a Vial of Earth Song Water and return it to Woodwyrd at the Forlorn Gardens in Desolace.",
+                    },
+                    {
+                        id = 93601, title = "Passing the Blame", level = 35,
+                        where = { Z.SHENDRALAS, 69.7, 71.8, "Woodwyrd" },
+                        turnin = { Z.SHENDRALAS, 72.7, 31.2, "Kog'thug the Brave" },
+                        todo = "Seek out a quilboar of significance at the Bristleback Retreat.",
+                    },
+                },
                 todo = "Venture to Razorfen Downs and acquire Virulent Blood of Agamaggan, then return it to Kog'thug the Brave at Bristleback Retreat in the Desolace. Kog'thug felt it worth reminding that the Blood of Agamaggan inside Razor...",
             },
         },
@@ -989,6 +1525,14 @@ local EXTRA_DUNGEONS = {
                 id = 721, title = "A Sign of Hope", level = 35, qLevel = 35, faction = "Alliance", pre = { 720 },
                 where = { Z.BADLANDS, 53.4, 43.4, "Prospector Ryedol" },
                 turnin = { Z.BADLANDS, 37.9, 10.6, "Hammertoe Grez" },
+                preSteps = {
+                    {
+                        id = 720, title = "A Sign of Hope", level = 35,
+                        where = { Z.BADLANDS, 53.0, 33.9, "Crumpled Map" },
+                        turnin = { Z.BADLANDS, 53.4, 43.4, "Prospector Ryedol" },
+                        todo = "Find Prospector Ryedol and let him know Hammertoe Grez is alive.",
+                    },
+                },
                 todo = "Find Hammertoe Grez in Uldaman.",
             },
             {
@@ -999,6 +1543,20 @@ local EXTRA_DUNGEONS = {
             {
                 id = 704, title = "Agmond's Fate", level = 30, qLevel = 38, faction = "Alliance", pre = { 739 },
                 where = { Z.LOCHMODAN, 65.9, 65.6, "Prospector Ironband" },
+                preSteps = {
+                    {
+                        id = 738, title = "Find Agmond", level = 30,
+                        where = { Z.LOCHMODAN, 65.9, 65.6, "Prospector Ironband" },
+                        turnin = { Z.BADLANDS, 50.9, 62.4, "Battered Dwarven Skeleton" },
+                        todo = "Find Agmond.",
+                    },
+                    {
+                        id = 739, title = "Murdaloc", level = 30,
+                        where = { Z.BADLANDS, 50.9, 62.4, "Battered Dwarven Skeleton" },
+                        turnin = { Z.LOCHMODAN, 65.9, 65.6, "Prospector Ironband" },
+                        todo = "Slay Agmond's killer, Murdaloc. Slay 12 Stonevault Bonesnappers. Report to Prospector Ironband in Loch Modan.",
+                    },
+                },
                 todo = "Bring 4 Carved Stone Urns to Prospector Ironband in Loch Modan.",
             },
             {
@@ -1024,8 +1582,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Find Baelog in Uldaman.",
             },
             {
-                id = 2198, title = "The Shattered Necklace", level = 37, qLevel = 41, faction = "Alliance", inside = true,
-                where = { Z.DG_ULDAMAN, nil, nil, "Inside Uldaman", "Inside dungeon" },
+                id = 2198, title = "The Shattered Necklace", level = 37, qLevel = 41, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_ULDAMAN, nil, nil, "Drop: Shattered Necklace", "Inside dungeon" },
                 turnin = { Z.IRONFORGE, 36.4, 3.6, "Talvash del Kissel" },
                 todo = "Search for the original creator of the shattered necklace to learn of its potential value.",
             },
@@ -1048,17 +1606,31 @@ local EXTRA_DUNGEONS = {
             {
                 id = 17, title = "Uldaman Reagent Run", level = 38, qLevel = 42, faction = "Alliance", pre = { 2500 },
                 where = { Z.LOCHMODAN, 37.1, 49.4, "Ghak Healtouch" },
+                preSteps = {
+                    {
+                        id = 2500, title = "Badlands Reagent Run", level = 36,
+                        where = { Z.LOCHMODAN, 37.1, 49.4, "Ghak Healtouch" },
+                        todo = "Acquire the reagents Ghak Healtouch needs from the Badlands, then return to him in Thelsamar.",
+                    },
+                },
                 todo = "Bring 12 Magenta Fungus Caps to Ghak Healtouch in Thelsamar.",
             },
             {
                 id = 2200, title = "Back to Uldaman", level = 37, qLevel = 42, faction = "Alliance", pre = { 2199 },
                 where = { Z.IRONFORGE, 36.4, 3.6, "Talvash del Kissel" },
                 turnin = { Z.DG_ULDAMAN, nil, nil, "Remains of a Paladin", "Inside dungeon" },
-                todo = "Search for clues as to the current disposition of Talvash's necklace within Uldaman. The slain paladin he mentioned was the person who had it last.",
+                todo = "Search for clues as to the current disposition of Talvash's necklace within Uldaman. The slain paladin he mentioned was the person who has it last.",
             },
             {
                 id = 2202, title = "Uldaman Reagent Run", level = 36, qLevel = 42, faction = "Horde", pre = { 2258 },
                 where = { Z.BADLANDS, 2.4, 46.1, "Jarkal Mossmeld" },
+                preSteps = {
+                    {
+                        id = 2258, title = "Badlands Reagent Run", level = 36,
+                        where = { Z.BADLANDS, 2.4, 46.1, "Jarkal Mossmeld" },
+                        todo = "Bring 5 Buzzard Gizzards, 10 Crag Coyote Fangs, and 5 Rock Elemental Shards to Jarkal Mossmeld in Kargath, Badlands.",
+                    },
+                },
                 todo = "Bring 12 Magenta Fungus Caps to Jarkal Mossmeld in Kargath.",
             },
             {
@@ -1081,7 +1653,7 @@ local EXTRA_DUNGEONS = {
                 id = 2201, title = "Find the Gems", level = 37, qLevel = 43, faction = "Alliance", inside = true, pre = { 2200 },
                 where = { Z.DG_ULDAMAN, nil, nil, "Remains of a Paladin", "Inside dungeon" },
                 turnin = { Z.DG_ULDAMAN, nil, nil, "Talvash's Scrying Bowl", "Inside dungeon" },
-                todo = "Find the ruby, sapphire, and topaz that are scattered throughout Uldaman. Once acquired, contact Talvash del Kissel remotely by using the Phial of Scrying he previously gave you. From the journal, you know... * The ru...",
+                todo = "Find the ruby, sapphire, and topaz that are scattered throughout Uldaman. Once acquired, contact Talvash del Kissel remotely by using the Phial of Scrying he previously gave you. From the journal, you know... * The r...",
             },
             {
                 id = 2342, title = "Reclaimed Treasures", level = 33, qLevel = 43, faction = "Horde",
@@ -1119,6 +1691,38 @@ local EXTRA_DUNGEONS = {
             {
                 id = 1139, title = "The Lost Tablets of Will", level = 35, qLevel = 45, faction = "Alliance", pre = { 762 },
                 where = { Z.IRONFORGE, 77.3, 9.7, "Advisor Belgrum" },
+                preSteps = {
+                    {
+                        id = 723, title = "Prospect of Faith", level = 35, pre = { 722 },
+                        where = { Z.BADLANDS, 37.9, 10.6, "Hammertoe Grez" },
+                        turnin = { Z.BADLANDS, 53.4, 43.4, "Prospector Ryedol" },
+                        todo = "Take Hammertoe's Amulet to Prospector Ryedol in the Badlands.",
+                    },
+                    {
+                        id = 724, title = "Prospect of Faith", level = 35,
+                        where = { Z.BADLANDS, 53.4, 43.4, "Prospector Ryedol" },
+                        turnin = { Z.IRONFORGE, 77.5, 11.8, "Historian Karnik" },
+                        todo = "Take Hammertoe's Amulet to Historian Karnik in Ironforge.",
+                    },
+                    {
+                        id = 725, title = "Passing Word of a Threat", level = 35,
+                        where = { Z.IRONFORGE, 77.5, 11.8, "Historian Karnik" },
+                        turnin = { Z.IRONFORGE, 77.3, 9.7, "Advisor Belgrum" },
+                        todo = "Find Advisor Belgrum and give him his note.",
+                    },
+                    {
+                        id = 726, title = "Passing Word of a Threat", level = 35,
+                        where = { Z.IRONFORGE, 77.3, 9.7, "Advisor Belgrum" },
+                        turnin = { Z.IRONFORGE, 77.5, 11.8, "Historian Karnik" },
+                        todo = "Speak to Historian Karnik.",
+                    },
+                    {
+                        id = 762, title = "An Ambassador of Evil", level = 35,
+                        where = { Z.IRONFORGE, 77.5, 11.8, "Historian Karnik" },
+                        turnin = { Z.IRONFORGE, 77.3, 9.7, "Advisor Belgrum" },
+                        todo = "Kill Ambassador Infernus in Angor Fortress and bring proof of his death to Advisor Belgrum in Ironforge.",
+                    },
+                },
                 todo = "Find the Tablet of Will, and return them to Advisor Belgrum in Ironforge.",
             },
             {
@@ -1149,8 +1753,8 @@ local EXTRA_DUNGEONS = {
         where = { Z.RIVERGLADES, 37.5, 37.3, "Krol'dok Stronghold entrance (Riverglades)", "Riverglades" },
         quests = {
             {
-                id = 94973, title = "Krol'dok Moulding", level = 38, qLevel = 41, faction = "Horde", inside = true,
-                where = { Z.DG_KROLDOK, nil, nil, "Inside Krol'dok Stronghold", "Inside dungeon" },
+                id = 94973, title = "Krol'dok Moulding", level = 38, qLevel = 41, faction = "Horde", inside = true, dropStarter = true,
+                where = { Z.DG_KROLDOK, nil, nil, "Drop: Krol'dok Moulding (Tunk)", "Inside dungeon" },
                 turnin = { Z.RIVERGLADES, 59.9, 46.0, "Kreza Darkthorn" },
                 todo = "Find someone in Rog'mar who may know about the mould.",
             },
@@ -1160,8 +1764,8 @@ local EXTRA_DUNGEONS = {
                 todo = "Bring 4 Thick Leather and 12 Iron Bar to Kreza Darkthorn.",
             },
             {
-                id = 94980, title = "Krol'dok Moulding", level = 38, qLevel = 41, faction = "Alliance", inside = true,
-                where = { Z.DG_KROLDOK, nil, nil, "Inside Krol'dok Stronghold", "Inside dungeon" },
+                id = 94980, title = "Krol'dok Moulding", level = 38, qLevel = 41, faction = "Alliance", inside = true, dropStarter = true,
+                where = { Z.DG_KROLDOK, nil, nil, "Drop: Krol'dok Moulding (Tunk)", "Inside dungeon" },
                 turnin = { Z.RIVERGLADES, 64.5, 82.0, "Alphonse Dumas" },
                 todo = "Find someone in Farholde Keep who may know about the mould.",
             },
@@ -1178,11 +1782,143 @@ local EXTRA_DUNGEONS = {
             {
                 id = 94975, title = "A Token of Vengeance", level = 38, qLevel = 42, faction = "Horde", pre = { 94768 },
                 where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                preSteps = {
+                    {
+                        id = 93786, title = "A Message in Blood", level = 35,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 12 Meadowsbrook Farmhands, then return to Krom'rosh with news of your success.",
+                    },
+                    {
+                        id = 93787, title = "Food for the Taking", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Steal 6 Feed Satchels from the Alliance farm in Meadowsbrook then return to Krom'rosh.",
+                    },
+                    {
+                        id = 94483, title = "Show Them How It's Done", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 8 Farholde Priests and 12 Farholde Scouts south of the river.",
+                    },
+                    {
+                        id = 94672, title = "Encroaching Twilight", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Defeat 8 Twilight Raiders and 8 Twilight Neophytes within Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94680, title = "Twilight Missives", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Retrieve 3 Twilight Missives from Twilight Shadowmancers in Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94727, title = "Digging for Answers", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Convince a Twilight's Hammer miner in Sunnyglade to divulge their secrets.",
+                    },
+                    {
+                        id = 95417, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        todo = "Find missing ogres in the caves beneath Sunnyglade for Clubtoe.",
+                    },
+                    {
+                        id = 95601, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill 5 Empowered Brutes and 10 Twilight Ritualists then return to Clubtoe in Sunnyglade.",
+                    },
+                    {
+                        id = 95602, title = "Sickening Lights", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Destroy 5 Twilight Ritual Circles found throughout the caves underneath Sunnyglade.",
+                    },
+                    {
+                        id = 95427, title = "Twilight No More!", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill Chogg'Zac in the Sunnyglade cave and collect their heads for Clubtoe.",
+                    },
+                    {
+                        id = 95418, title = "Spread the Word", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Deliver the head of Chogg to Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 95420, title = "Land of Giants", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Deliver Chogg's head to the ogre city to the north.",
+                    },
+                    {
+                        id = 95424, title = "Might Makes Right", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Kill 7 Twilight Maulers and 7 Twilight Firecallers for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95425, title = "Unworthy Champion", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Collect Skullthumper from Klunk for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95428, title = "Clugfist's Decree", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        turnin = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Report to Krom'rosh in Rog'mar.",
+                    },
+                    {
+                        id = 94744, title = "The Wayward Warrior", level = 38,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        turnin = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Find Da'grosh in the hills west of Rog'mar.",
+                    },
+                    {
+                        id = 94745, title = "Carving a Path", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat 8 Twilight Fanatics, 8 Twilight Corrupters, and 8 Twilight Champions within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94748, title = "Break Their Chains", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Rescue 5 Rog'mar Scouts within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94768, title = "Bring Me His Head", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat Overlord Kilgar within the Twilight's Shroud and bring his head to Da'grosh.",
+                    },
+                },
                 todo = "Collect 15 Cultist Ears from the Twilight's Hammer in Krol'dok Stronghold.",
             },
             {
                 id = 94983, title = "Twilight Mementos", level = 38, qLevel = 42, faction = "Alliance", pre = { 94890 },
                 where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                preSteps = {
+                    {
+                        id = 94879, title = "Scraps of Knowledge", level = 36,
+                        where = { Z.RIVERGLADES, 66.8, 81.1, "Ashe Amberhall" },
+                        todo = "Collect 5 Twilight Pages from within Sunnyglade for Ashe Amberall in Farholde Keep.",
+                    },
+                    {
+                        id = 94886, title = "The Western Front", level = 38,
+                        where = { Z.RIVERGLADES, 66.7, 81.0, "Demar Brant" },
+                        turnin = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Find Sergeant Riftan near the Twilight's Shroud to the west.",
+                    },
+                    {
+                        id = 94888, title = "No Soldier Left Behind", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Rescue 5 Farholde Scouts within the Twilight's Shroud for Sergeant Riftan.",
+                    },
+                    {
+                        id = 94889, title = "Carving a Path", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Defeat 8 Twilight Fanatics, 8 Twilight Corrupters, and 8 Twilight Champions within the Twilight's Shroud for Sergeant Riftan.",
+                    },
+                    {
+                        id = 94890, title = "Bring Me His Head", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Defeat Overlord Kilgar within the Twilight's Shroud and bring his head to Sergeant Riftan.",
+                    },
+                },
                 todo = "Collect 8 Cultist Bangles from the Twilight's Hammer in Krol'dok Stronghold.",
             },
             {
@@ -1205,21 +1941,281 @@ local EXTRA_DUNGEONS = {
             {
                 id = 94972, title = "Tome of Twilight", level = 39, qLevel = 44, faction = "Horde", pre = { 95278 },
                 where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                preSteps = {
+                    {
+                        id = 93786, title = "A Message in Blood", level = 35,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 12 Meadowsbrook Farmhands, then return to Krom'rosh with news of your success.",
+                    },
+                    {
+                        id = 93787, title = "Food for the Taking", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Steal 6 Feed Satchels from the Alliance farm in Meadowsbrook then return to Krom'rosh.",
+                    },
+                    {
+                        id = 94483, title = "Show Them How It's Done", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 8 Farholde Priests and 12 Farholde Scouts south of the river.",
+                    },
+                    {
+                        id = 94672, title = "Encroaching Twilight", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Defeat 8 Twilight Raiders and 8 Twilight Neophytes within Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94680, title = "Twilight Missives", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Retrieve 3 Twilight Missives from Twilight Shadowmancers in Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94727, title = "Digging for Answers", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Convince a Twilight's Hammer miner in Sunnyglade to divulge their secrets.",
+                    },
+                    {
+                        id = 95417, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        todo = "Find missing ogres in the caves beneath Sunnyglade for Clubtoe.",
+                    },
+                    {
+                        id = 95601, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill 5 Empowered Brutes and 10 Twilight Ritualists then return to Clubtoe in Sunnyglade.",
+                    },
+                    {
+                        id = 95602, title = "Sickening Lights", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Destroy 5 Twilight Ritual Circles found throughout the caves underneath Sunnyglade.",
+                    },
+                    {
+                        id = 95427, title = "Twilight No More!", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill Chogg'Zac in the Sunnyglade cave and collect their heads for Clubtoe.",
+                    },
+                    {
+                        id = 95418, title = "Spread the Word", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Deliver the head of Chogg to Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 95420, title = "Land of Giants", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Deliver Chogg's head to the ogre city to the north.",
+                    },
+                    {
+                        id = 95424, title = "Might Makes Right", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Kill 7 Twilight Maulers and 7 Twilight Firecallers for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95425, title = "Unworthy Champion", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Collect Skullthumper from Klunk for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95428, title = "Clugfist's Decree", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        turnin = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Report to Krom'rosh in Rog'mar.",
+                    },
+                    {
+                        id = 94744, title = "The Wayward Warrior", level = 38,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        turnin = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Find Da'grosh in the hills west of Rog'mar.",
+                    },
+                    {
+                        id = 94745, title = "Carving a Path", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat 8 Twilight Fanatics, 8 Twilight Corrupters, and 8 Twilight Champions within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94748, title = "Break Their Chains", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Rescue 5 Rog'mar Scouts within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94768, title = "Bring Me His Head", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat Overlord Kilgar within the Twilight's Shroud and bring his head to Da'grosh.",
+                    },
+                    {
+                        id = 95278, title = "It Is Time, Brother...", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        turnin = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Deliver the missive to Krom'rosh at Rog'mar.",
+                    },
+                },
                 todo = "Recover the Tome of Twilight from Krol'dok Stronghold.",
             },
             {
                 id = 94984, title = "Tome of Twilight", level = 39, qLevel = 44, faction = "Alliance", pre = { 94907 },
                 where = { Z.RIVERGLADES, 66.8, 81.1, "Ashe Amberhall" },
+                preSteps = {
+                    {
+                        id = 94881, title = "Curious Trinkets", level = 36,
+                        where = { Z.RIVERGLADES, 66.8, 81.1, "Ashe Amberhall" },
+                        todo = "Retrieve 25 Twilight Charms from Twilight Shadowmancers and Twilight Neophytes in Sunnyglade for Ashe Amberhall in Farholde Keep.",
+                    },
+                    {
+                        id = 94907, title = "A Small Favor", level = 36,
+                        where = { Z.RIVERGLADES, 66.8, 81.1, "Ashe Amberhall" },
+                        todo = "Summon a Twilight's Thrall from a conduit within the Twilight Shroud and capture it with Amberhall's Soulstone.",
+                    },
+                },
                 todo = "Kill Nar'gurk within Krol'dok Stronghold and recover any valuable information.",
             },
             {
                 id = 94968, title = "Eye of Mugg", level = 40, qLevel = 45, faction = "Horde", pre = { 95278 },
                 where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                preSteps = {
+                    {
+                        id = 93786, title = "A Message in Blood", level = 35,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 12 Meadowsbrook Farmhands, then return to Krom'rosh with news of your success.",
+                    },
+                    {
+                        id = 93787, title = "Food for the Taking", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Steal 6 Feed Satchels from the Alliance farm in Meadowsbrook then return to Krom'rosh.",
+                    },
+                    {
+                        id = 94483, title = "Show Them How It's Done", level = 36,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Slay 8 Farholde Priests and 12 Farholde Scouts south of the river.",
+                    },
+                    {
+                        id = 94672, title = "Encroaching Twilight", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Defeat 8 Twilight Raiders and 8 Twilight Neophytes within Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94680, title = "Twilight Missives", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Retrieve 3 Twilight Missives from Twilight Shadowmancers in Sunnyglade for Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 94727, title = "Digging for Answers", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Convince a Twilight's Hammer miner in Sunnyglade to divulge their secrets.",
+                    },
+                    {
+                        id = 95417, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        todo = "Find missing ogres in the caves beneath Sunnyglade for Clubtoe.",
+                    },
+                    {
+                        id = 95601, title = "The Purple Ones", level = 36,
+                        where = { Z.RIVERGLADES, 48.0, 48.0, "Twilight Brute" },
+                        turnin = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill 5 Empowered Brutes and 10 Twilight Ritualists then return to Clubtoe in Sunnyglade.",
+                    },
+                    {
+                        id = 95602, title = "Sickening Lights", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Destroy 5 Twilight Ritual Circles found throughout the caves underneath Sunnyglade.",
+                    },
+                    {
+                        id = 95427, title = "Twilight No More!", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        todo = "Kill Chogg'Zac in the Sunnyglade cave and collect their heads for Clubtoe.",
+                    },
+                    {
+                        id = 95418, title = "Spread the Word", level = 36,
+                        where = { Z.RIVERGLADES, 50.0, 47.0, "Clubtoe" },
+                        turnin = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        todo = "Deliver the head of Chogg to Tran'gul in Rog'mar.",
+                    },
+                    {
+                        id = 95420, title = "Land of Giants", level = 36,
+                        where = { Z.RIVERGLADES, 59.5, 44.0, "Tran'gul" },
+                        turnin = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Deliver Chogg's head to the ogre city to the north.",
+                    },
+                    {
+                        id = 95424, title = "Might Makes Right", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Kill 7 Twilight Maulers and 7 Twilight Firecallers for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95425, title = "Unworthy Champion", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        todo = "Collect Skullthumper from Klunk for Clugfist in Bolder'ok.",
+                    },
+                    {
+                        id = 95428, title = "Clugfist's Decree", level = 36,
+                        where = { Z.RIVERGLADES, 64.5, 14.7, "Clugfist" },
+                        turnin = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Report to Krom'rosh in Rog'mar.",
+                    },
+                    {
+                        id = 94744, title = "The Wayward Warrior", level = 38,
+                        where = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        turnin = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Find Da'grosh in the hills west of Rog'mar.",
+                    },
+                    {
+                        id = 94745, title = "Carving a Path", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat 8 Twilight Fanatics, 8 Twilight Corrupters, and 8 Twilight Champions within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94748, title = "Break Their Chains", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Rescue 5 Rog'mar Scouts within the Twilight's Shroud for Da'grosh.",
+                    },
+                    {
+                        id = 94768, title = "Bring Me His Head", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        todo = "Defeat Overlord Kilgar within the Twilight's Shroud and bring his head to Da'grosh.",
+                    },
+                    {
+                        id = 95278, title = "It Is Time, Brother...", level = 38,
+                        where = { Z.RIVERGLADES, 33.5, 37.9, "Da'grosh" },
+                        turnin = { Z.RIVERGLADES, 59.4, 45.6, "Krom'rosh" },
+                        todo = "Deliver the missive to Krom'rosh at Rog'mar.",
+                    },
+                },
                 todo = "Infiltrate Krol'dok Stronghold and return to Krom'rosh with proof of their leader's demise.",
             },
             {
                 id = 94982, title = "Eye of Mugg", level = 40, qLevel = 45, faction = "Alliance", pre = { 94890 },
                 where = { Z.RIVERGLADES, 66.7, 81.0, "Demar Brant" },
+                preSteps = {
+                    {
+                        id = 94879, title = "Scraps of Knowledge", level = 36,
+                        where = { Z.RIVERGLADES, 66.8, 81.1, "Ashe Amberhall" },
+                        todo = "Collect 5 Twilight Pages from within Sunnyglade for Ashe Amberall in Farholde Keep.",
+                    },
+                    {
+                        id = 94886, title = "The Western Front", level = 38,
+                        where = { Z.RIVERGLADES, 66.7, 81.0, "Demar Brant" },
+                        turnin = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Find Sergeant Riftan near the Twilight's Shroud to the west.",
+                    },
+                    {
+                        id = 94888, title = "No Soldier Left Behind", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Rescue 5 Farholde Scouts within the Twilight's Shroud for Sergeant Riftan.",
+                    },
+                    {
+                        id = 94889, title = "Carving a Path", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Defeat 8 Twilight Fanatics, 8 Twilight Corrupters, and 8 Twilight Champions within the Twilight's Shroud for Sergeant Riftan.",
+                    },
+                    {
+                        id = 94890, title = "Bring Me His Head", level = 38,
+                        where = { Z.RIVERGLADES, 30.7, 49.1, "Sergeant Riftan" },
+                        todo = "Defeat Overlord Kilgar within the Twilight's Shroud and bring his head to Sergeant Riftan.",
+                    },
+                },
                 todo = "Infiltrate Krol'dok Stronghold and return to Commander Brant with proof of their leader's demise.",
             },
             {
@@ -1250,6 +2246,25 @@ local EXTRA_DUNGEONS = {
             {
                 id = 2936, title = "The Spider God", level = 40, qLevel = 45, faction = "Horde", pre = { 2935 },
                 where = { Z.DUROTAR, 56.0, 74.7, "Master Gadrin" },
+                preSteps = {
+                    {
+                        id = 2933, title = "Venom Bottles", level = 40,
+                        where = { Z.HINTERLANDS, 23.5, 58.8, "Venom Bottle" },
+                        turnin = { Z.HILLSBRAD, 61.4, 19.1, "Apothecary Lydon" },
+                        todo = "Bring a Venom Bottle to an apothecary in Tarren Mill.",
+                    },
+                    {
+                        id = 2934, title = "Undamaged Venom Sac", level = 40,
+                        where = { Z.HILLSBRAD, 61.4, 19.1, "Apothecary Lydon" },
+                        todo = "Bring an Undamaged Venom Sac to Apothecary Lydon in Tarren Mill.",
+                    },
+                    {
+                        id = 2935, title = "Consult Master Gadrin", level = 40,
+                        where = { Z.HILLSBRAD, 61.4, 19.1, "Apothecary Lydon" },
+                        turnin = { Z.DUROTAR, 56.0, 74.7, "Master Gadrin" },
+                        todo = "Speak with Master Gadrin in Sen'jin Village.",
+                    },
+                },
                 todo = "Read from the Tablet of Theka to learn the name of the Witherbark spider god, then return to Master Gadrin.",
             },
             {
@@ -1286,11 +2301,36 @@ local EXTRA_DUNGEONS = {
             {
                 id = 2991, title = "Nekrum's Medallion", level = 40, qLevel = 47, faction = "Alliance", pre = { 2990 },
                 where = { Z.BLASTED, 66.9, 19.5, "Thadius Grimshade" },
+                preSteps = {
+                    {
+                        id = 2988, title = "Witherbark Cages", level = 40,
+                        where = { Z.HINTERLANDS, 9.8, 44.5, "Gryphon Master Talonaxe" },
+                        todo = "Check the cages at the two Witherbark villages, then return to Gryphon Master Talonaxe.",
+                    },
+                    {
+                        id = 2989, title = "The Altar of Zul", level = 40,
+                        where = { Z.HINTERLANDS, 9.8, 44.5, "Gryphon Master Talonaxe" },
+                        todo = "Check the top of the Altar of Zul, then return to Gryphon Master Talonaxe.",
+                    },
+                    {
+                        id = 2990, title = "Thadius Grimshade", level = 40,
+                        where = { Z.HINTERLANDS, 9.8, 44.5, "Gryphon Master Talonaxe" },
+                        turnin = { Z.BLASTED, 66.9, 19.5, "Thadius Grimshade" },
+                        todo = "Bring Sharpbeak's Feather to Thadius Grimshade in the Blasted Lands.",
+                    },
+                },
                 todo = "Bring Nekrum's Medallion to Thadius Grimshade in the Blasted Lands.",
             },
             {
                 id = 3527, title = "The Prophecy of Mosh'aru", level = 40, qLevel = 47, faction = "Shared", pre = { 3520 },
                 where = { Z.TANARIS, 67.0, 22.4, "Yeh'kinya" },
+                preSteps = {
+                    {
+                        id = 3520, title = "Screecher Spirits", level = 40,
+                        where = { Z.TANARIS, 67.0, 22.4, "Yeh'kinya" },
+                        todo = "Capture the spirits of 3 screechers in Feralas, then return to Yeh'kinya in Steamwheedle Port.",
+                    },
+                },
                 todo = "Bring the First and Second Mosh'aru Tablets to Yeh'kinya in Tanaris.",
             },
             {
@@ -1312,6 +2352,25 @@ local EXTRA_DUNGEONS = {
                 id = 95262, title = "The Secret Prison", level = 48, qLevel = 53, faction = "Alliance", pre = { 95198 },
                 where = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
                 turnin = { Z.DG_ALCAZ, nil, nil, "Perfumed Note", "Inside dungeon" },
+                preSteps = {
+                    {
+                        id = 95194, title = "Our Man in Theramore", level = 48,
+                        where = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        turnin = { Z.DUSTWALLOW, 66.2, 45.1, "Sully McCleary" },
+                        todo = "Seek out the SI:7 agent stationed on Theramore Isle.",
+                    },
+                    {
+                        id = 95196, title = "Watch Yer Back", level = 48,
+                        where = { Z.DUSTWALLOW, 66.2, 45.1, "Sully McCleary" },
+                        turnin = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
+                        todo = "Meet Sully McCleary in Dustwallow Marsh and learn more about your mission.",
+                    },
+                    {
+                        id = 95198, title = "The Return of the King?", level = 48,
+                        where = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
+                        todo = "Use the SI:7 Disguise Kit to eavesdrop on Jaina and her inner circle at the Theramore Mage Tower.",
+                    },
+                },
                 todo = "Enter Alcaz Prison and learn what became of the King of Stormwind.",
             },
             {
@@ -1324,6 +2383,19 @@ local EXTRA_DUNGEONS = {
                 id = 95309, title = "No Orc Left Behind", level = 48, qLevel = 53, faction = "Horde", pre = { 95285 },
                 where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
                 turnin = { Z.DG_ALCAZ, nil, nil, "Commander Folkar", "Inside dungeon" },
+                preSteps = {
+                    {
+                        id = 95284, title = "The Elite of the Elite", level = 48,
+                        where = { Z.DUSTWALLOW, 35.2, 30.7, "Nazeer Bloodpike" },
+                        turnin = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Find the missing Kor'kron Elites.",
+                    },
+                    {
+                        id = 95285, title = "Right Place, Wrong Time", level = 48,
+                        where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Speak with Sergeant Ulka to learn more about the situation on Alcaz Isle.",
+                    },
+                },
                 todo = "Enter the Alcaz Prison and find Commander Folkar.",
             },
             {
@@ -1341,12 +2413,38 @@ local EXTRA_DUNGEONS = {
             {
                 id = 96332, title = "A Little Payback", level = 48, qLevel = 53, faction = "Horde", pre = { 95285 },
                 where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                preSteps = {
+                    {
+                        id = 95284, title = "The Elite of the Elite", level = 48,
+                        where = { Z.DUSTWALLOW, 35.2, 30.7, "Nazeer Bloodpike" },
+                        turnin = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Find the missing Kor'kron Elites.",
+                    },
+                    {
+                        id = 95285, title = "Right Place, Wrong Time", level = 48,
+                        where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Speak with Sergeant Ulka to learn more about the situation on Alcaz Isle.",
+                    },
+                },
                 todo = "Enter the Alcaz Prison and slay 15 Strashasz Soldiers, 8 Strashaz Enchantresses, and bring the head of Tidemistress Ca'zass to Sergeant Ulka.",
             },
             {
                 id = 96334, title = "Blood Red Bandanas", level = 48, qLevel = 53, faction = "Horde", pre = { 95285 },
                 where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
                 turnin = { Z.ORGRIMMAR, 34.3, 39.4, "Eitrigg" },
+                preSteps = {
+                    {
+                        id = 95284, title = "The Elite of the Elite", level = 48,
+                        where = { Z.DUSTWALLOW, 35.2, 30.7, "Nazeer Bloodpike" },
+                        turnin = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Find the missing Kor'kron Elites.",
+                    },
+                    {
+                        id = 95285, title = "Right Place, Wrong Time", level = 48,
+                        where = { Z.DUSTWALLOW, 70.3, 18.9, "Sergeant Ulka" },
+                        todo = "Speak with Sergeant Ulka to learn more about the situation on Alcaz Isle.",
+                    },
+                },
                 todo = "Enter Alcaz Prison and collect 8 Blood Red Bandanas from the human guards there.",
             },
             {
@@ -1384,6 +2482,25 @@ local EXTRA_DUNGEONS = {
             {
                 id = 96381, title = "A Bit of Wet Work", level = 48, qLevel = 53, faction = "Alliance", pre = { 95198 },
                 where = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
+                preSteps = {
+                    {
+                        id = 95194, title = "Our Man in Theramore", level = 48,
+                        where = { Z.STORMWIND, 78.3, 70.7, "Master Mathias Shaw" },
+                        turnin = { Z.DUSTWALLOW, 66.2, 45.1, "Sully McCleary" },
+                        todo = "Seek out the SI:7 agent stationed on Theramore Isle.",
+                    },
+                    {
+                        id = 95196, title = "Watch Yer Back", level = 48,
+                        where = { Z.DUSTWALLOW, 66.2, 45.1, "Sully McCleary" },
+                        turnin = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
+                        todo = "Meet Sully McCleary in Dustwallow Marsh and learn more about your mission.",
+                    },
+                    {
+                        id = 95198, title = "The Return of the King?", level = 48,
+                        where = { Z.DUSTWALLOW, 63.5, 42.3, "Sully McCleary" },
+                        todo = "Use the SI:7 Disguise Kit to eavesdrop on Jaina and her inner circle at the Theramore Mage Tower.",
+                    },
+                },
                 todo = "Enter the Alcaz Prison and slay 15 Strashasz Soldiers, 8 Strashaz Enchantresses, and bring the head of Tidemistress Ca'zass to Sully McCleary.",
             },
             {
@@ -1408,12 +2525,12 @@ local EXTRA_DUNGEONS = {
             },
             {
                 id = 92067, title = "Feeding Time!", level = 45, qLevel = 55, faction = "Shared", inside = true,
-                where = { Z.DG_BLACKMAW, nil, nil, "Inside Blackmaw Hold", "Inside dungeon" },
+                where = { Z.DG_BLACKMAW, nil, nil, "Flesh-Eating Lasher", "Inside dungeon" },
                 todo = "Complete Feeding Time! in Blackmaw Hold.",
             },
             {
-                id = 92070, title = "A Lost Memento", level = 47, qLevel = 55, faction = "Shared", inside = true,
-                where = { Z.DG_BLACKMAW, nil, nil, "Inside Blackmaw Hold", "Inside dungeon" },
+                id = 92070, title = "A Lost Memento", level = 47, qLevel = 55, faction = "Shared", inside = true, dropStarter = true,
+                where = { Z.DG_BLACKMAW, nil, nil, "Drop: Feathered Charm Necklace", "Inside dungeon" },
                 turnin = { Z.AZSHARA, 43.2, 18.1, "Unele" },
                 todo = "Find the owner of the Feathered Charm Necklace.",
             },
@@ -1445,6 +2562,58 @@ local EXTRA_DUNGEONS = {
             {
                 id = 92065, title = "Blackmaw Reclamation", level = 47, qLevel = 60, faction = "Shared", pre = { 86814 },
                 where = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                preSteps = {
+                    {
+                        id = 86746, title = "The Legashi Threat", level = 47,
+                        where = { Z.AZSHARA, 42.0, 38.9, "Ekkal" },
+                        todo = "Kill 5 Legashi Satyr, 5 Legashi Rogues, and 5 Legashi Hellcallers for Ekkal at the Ruins of Eldarth.",
+                    },
+                    {
+                        id = 86752, title = "Report to Rageroar", level = 47,
+                        where = { Z.AZSHARA, 42.0, 38.9, "Ekkal" },
+                        turnin = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                        todo = "Speak with Gatekeeper Rageroar at Ursolan.",
+                    },
+                    {
+                        id = 86791, title = "Missing Blackmaw Scouts", level = 47,
+                        where = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                        turnin = { Z.AZSHARA, 63.0, 21.4, "Korsa" },
+                        todo = "Find the Blackmaw scouting party near the Legashi camps east of Ursolan.",
+                    },
+                    {
+                        id = 86777, title = "Master Feardred", level = 47,
+                        where = { Z.AZSHARA, 63.0, 21.4, "Korsa" },
+                        todo = "Kill Master Feardred, and bring his amulet to Korsa.",
+                    },
+                    {
+                        id = 86792, title = "Thinning Their Forces", level = 47,
+                        where = { Z.AZSHARA, 63.0, 21.4, "Korsa" },
+                        todo = "Kill 6 Legashi Hellraisers, 4 Legashi Soulstealers, and 2 Legashi Blackguards for Korsa outside Legashi Stronghold.",
+                    },
+                    {
+                        id = 86797, title = "Return to Rageroar", level = 47,
+                        where = { Z.AZSHARA, 63.0, 21.4, "Korsa" },
+                        turnin = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                        todo = "Return to Gatekeeper Rageroar at Ursolan.",
+                    },
+                    {
+                        id = 86798, title = "Timbermaw Reinforcements", level = 47,
+                        where = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                        turnin = { Z.FELWOOD, 65.2, 2.7, "Gorn One Eye" },
+                        todo = "Speak to Gorn One Eye in Timbermaw Hold and ask him to provide reinforcements.",
+                    },
+                    {
+                        id = 87346, title = "Chieftain Bloodmaw", level = 47,
+                        where = { Z.FELWOOD, 65.2, 2.7, "Gorn One Eye" },
+                        todo = "Kill Chieftain Bloodmaw and bring his mace to Gorn One Eye in Timbermaw Hold.",
+                    },
+                    {
+                        id = 86814, title = "Blackmaw Counter-Offensive", level = 47,
+                        where = { Z.FELWOOD, 65.2, 2.7, "Gorn One Eye" },
+                        turnin = { Z.AZSHARA, 42.3, 20.1, "Gatekeeper Rageroar" },
+                        todo = "Plant the Timbermaw War Banner at the Legashi Stronghold in Azshara. Kill Prince Halanox, report your victory to Gatekeeper Rageroar at Ursolan.",
+                    },
+                },
                 todo = "Bring Varrox Bleakhoof's Head to Gatekeeper Rageroar at Ursolan.",
             },
             {

@@ -1,6 +1,7 @@
 -- EZGG: passive local Forever 1.60.1 world data collector & pin-drift analyzer.
 -- Records verified creature, world object, vendor, quest giver/turn-in, and loot
--- drop coordinates into the account-wide SavedVariable `EZGGCollectedDB`.
+-- drop coordinates into the account-wide SavedVariable `EZGGCollectedDB`, plus what
+-- items disenchant into.
 --
 -- Design goals:
 --   * 100% local & anonymous (never transmits data anywhere, never records
@@ -46,6 +47,16 @@ local pendingGather = nil -- { target = name, kind = "herb"|"mine"|"open", at = 
 local PICK_POCKET_SPELL = 921 -- Rogue: Pick Pocket
 local PICK_POCKET_WINDOW = 3  -- seconds from the cast to its loot window
 local pickPocket = nil -- { guid = target GUID or nil, at = GetTime() } of the last Pick Pocket cast
+local SKIN_SPELLS = { [8613] = true, [8617] = true, [8618] = true, [10768] = true } -- Skinning, ranks 1-4
+local SKIN_WINDOW = 3         -- seconds from the finished cast to its loot window
+local skinnedAt = nil         -- GetTime() of the last Skinning cast, until its loot window closes
+local DISENCHANT_SPELL = 13262
+local DISENCHANT_WINDOW = 10  -- seconds from the start of the cast to its loot window
+local disenchant = nil        -- the Disenchant cast in progress (noteDisenchant)
+local disenchantOpen = false  -- its loot window is still open
+local openKills = {}          -- [guid] = { id = npcID, at = GetTime() } solo kills whose loot isn't known yet
+local CORPSE_CHECK = 1.5      -- seconds between looks at a fresh corpse: loot appears a moment after death
+local CORPSE_KEEP = 600       -- forget a corpse you left unlooted after this long
 
 ---------------------------------------------------------------------------
 -- Midnight 12.0 secret-safe helpers
@@ -138,6 +149,7 @@ local function initStore(db)
     db.npcs      = db.npcs or {}
     db.objects   = db.objects or {}
     db.quests    = db.quests or {}
+    db.disenchants = db.disenchants or {} -- [itemID] = { n = times, q = quality, l = item level, c = class, m = materials }
     db.phantom   = db.phantom or {} -- QuestieDB quests an NPC did NOT actually offer (unreleased/gated/missing prereq)
     db.pins      = db.pins or {}
 
@@ -182,6 +194,9 @@ function C.Reset()
     seenMapMeta = {}
     pendingGather = nil
     pickPocket = nil
+    skinnedAt = nil
+    disenchant, disenchantOpen = nil, false
+    openKills = {}
 end
 
 ---------------------------------------------------------------------------
@@ -866,6 +881,200 @@ local function recordVendor()
     if changed then touchUpdated(db) end
 end
 
+-- Everything a loot slot came from: { { guid, count }, ... }, or nil when the game doesn't say.
+local function lootSources(slot)
+    if not GetLootSourceInfo then return nil end
+    local got = { pcall(GetLootSourceInfo, slot) }
+    if not (got[1] and got[2]) then return nil end
+    local out = {}
+    for i = 2, #got, 2 do out[#out + 1] = { got[i], got[i + 1] } end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Disenchanting: what each item turns into
+---------------------------------------------------------------------------
+-- Green or better weapons and armor in your bags, as they were when the cast began: by the time
+-- the loot window opens, the item may already be gone.
+local function disenchantableItems()
+    local out = {}
+    local CC = C_Container
+    if not (CC and CC.GetContainerNumSlots and CC.GetContainerItemInfo and C_Item) then return out end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, CC.GetContainerNumSlots(bag) or 0 do
+            local info = CC.GetContainerItemInfo(bag, slot)
+            local id, quality = info and safeNumber(info.itemID), info and safeNumber(info.quality)
+            if id and quality and quality >= 2 then
+                local class = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(id))
+                if class == 2 or class == 4 then
+                    local link = safeString(info.hyperlink)
+                    local item = { id = id, q = quality, c = class, bag = bag, slot = slot,
+                        name = link and link:match("%[(.-)%]") }
+                    if link and C_Item.GetDetailedItemLevelInfo then
+                        local okL, lvl = pcall(C_Item.GetDetailedItemLevelInfo, link)
+                        item.l = okL and safeNumber(lvl) or nil
+                    end
+                    if C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+                        local okG, guid = pcall(function()
+                            return C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot))
+                        end)
+                        item.guid = okG and safeString(guid) or nil
+                    end
+                    out[#out + 1] = item
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function noteDisenchant(target, castGUID)
+    local ok, items = pcall(disenchantableItems)
+    disenchant = { at = (GetTime and GetTime()) or 0, name = safeString(target), cast = safeString(castGUID),
+        items = ok and items or {} }
+end
+
+-- All matches must be the same item: with two different candidates it isn't clear which one went.
+local function onlyItem(items, test)
+    local found
+    for _, item in ipairs(items) do
+        if test(item) then
+            if found and found.id ~= item.id then return nil end
+            found = item
+        end
+    end
+    return found
+end
+
+-- Which item was disenchanted: the loot's own source if the game gives it, else the name the
+-- cast was aimed at, else the one item that is now locked or gone.
+local function disenchantedItem(d, numSlots)
+    for slot = 1, numSlots do
+        for _, src in ipairs(lootSources(slot) or {}) do
+            local guid = safeString(src[1])
+            local item = guid and onlyItem(d.items, function(it) return it.guid == guid end)
+            if item then return item end
+        end
+    end
+    local item = d.name and onlyItem(d.items, function(it) return it.name == d.name end)
+    if item then return item end
+    return onlyItem(d.items, function(it)
+        local ok, info = pcall(C_Container.GetContainerItemInfo, it.bag, it.slot)
+        return ok and (not info or info.itemID ~= it.id or info.isLocked == true)
+    end)
+end
+
+-- Records the open loot window as a disenchant result. Returns true when the window is one,
+-- so it isn't also taken for a creature's loot.
+local function recordDisenchant(numSlots)
+    local d = disenchant
+    if not (d or disenchantOpen) then return false end
+    for slot = 1, numSlots do
+        for _, src in ipairs(lootSources(slot) or {}) do
+            local kind = parseGUID(src[1])
+            if kind == "Creature" or kind == "Vehicle" or kind == "GameObject" then return false end
+        end
+    end
+    if not d then return true end -- the same window, announced a second time
+    if ((GetTime and GetTime()) or 0) - d.at > DISENCHANT_WINDOW then
+        disenchant = nil
+        return false
+    end
+    disenchant, disenchantOpen = nil, true
+
+    local db = C.DB()
+    local item = disenchantedItem(d, numSlots)
+    if not item then
+        db.meta.disenchantsUnknown = (db.meta.disenchantsUnknown or 0) + 1
+        return true
+    end
+    local rec = db.disenchants[item.id] or { n = 0, m = {} }
+    rec.t, rec.q, rec.l, rec.c = item.name or rec.t, item.q, item.l or rec.l, item.c
+    rec.n = rec.n + 1
+    for slot = 1, numSlots do
+        local okL, link = pcall(GetLootSlotLink, slot)
+        local mat = okL and itemIDFromLink(link) or nil
+        if mat then
+            local okI, _, _, qty = pcall(GetLootSlotInfo, slot)
+            local m = rec.m[mat] or { 0, 0 } -- { times it came up, total received }
+            m[1], m[2] = m[1] + 1, m[2] + (okI and safeNumber(qty) or 1)
+            rec.m[mat] = m
+        end
+    end
+    db.disenchants[item.id] = rec
+    touchUpdated(db)
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Drop chances: solo kills where the outcome is known, including empty corpses
+---------------------------------------------------------------------------
+-- `kills` and `drops` only cover corpses that had something, so chances worked out from them
+-- come out too high. `rate` counts your own kills instead: n = kills, none = of those with
+-- nothing on them, drops = [itemID] = kills that had it. Only solo, because in a group you
+-- don't see what the others got.
+local function rateOf(npcID)
+    local rec, db = ensureNPC(npcID)
+    rec.rate = rec.rate or { n = 0, none = 0, drops = {} }
+    return rec.rate, db
+end
+
+local KILL_UNITS = { "target", "softenemy", "mouseover", "focus", "pettarget" }
+local function unitForGUID(guid)
+    if not UnitGUID then return nil end
+    local function is(unit)
+        local ok, g = pcall(UnitGUID, unit)
+        return ok and safeString(g) == guid
+    end
+    for _, unit in ipairs(KILL_UNITS) do if is(unit) then return unit end end
+    for i = 1, 40 do if is("nameplate" .. i) then return "nameplate" .. i end end
+    return nil
+end
+
+local function checkCorpses()
+    local t = (GetTime and GetTime()) or 0
+    local again = false
+    for guid, k in pairs(openKills) do
+        if t - k.at > CORPSE_KEEP then
+            openKills[guid] = nil
+        elseif not k.hasLoot then
+            local ok, hasLoot = pcall(CanLootUnit, guid)
+            if not ok or type(hasLoot) ~= "boolean" or (issecretvalue and issecretvalue(hasLoot)) then
+                openKills[guid] = nil -- the game won't say
+            elseif hasLoot then
+                k.hasLoot = true      -- counted once you loot it
+            elseif t - k.at < CORPSE_CHECK * 2 then
+                again = true          -- look twice before calling it empty
+            else
+                local rate, db = rateOf(k.id)
+                rate.n, rate.none = rate.n + 1, rate.none + 1
+                openKills[guid] = nil
+                lootedGUID[guid] = true -- skinning it later isn't loot
+                touchUpdated(db)
+            end
+        end
+    end
+    if again and FP.Schedule then FP:Schedule("collector_corpses", CORPSE_CHECK, checkCorpses) end
+end
+
+local function onPartyKill(_, _, targetGUID)
+    if not (C.IsEnabled() and CanLootUnit and FP.Schedule) then return end
+    if IsInGroup and safeBool(IsInGroup()) then return end
+    local guid = safeString(targetGUID)
+    local kind, id = parseGUID(guid)
+    if not (id and (kind == "Creature" or kind == "Vehicle")) then return end
+    if openKills[guid] or lootedGUID[guid] then return end
+    -- Someone else's mob looks empty to you, so it has to be one whose tap can be read.
+    local unit = unitForGUID(guid)
+    if not unit then return end
+    if UnitIsTapDenied then
+        local ok, denied = pcall(UnitIsTapDenied, unit)
+        if not ok or denied == nil or (issecretvalue and issecretvalue(denied)) or denied then return end
+    end
+    openKills[guid] = { id = id, at = (GetTime and GetTime()) or 0 }
+    FP:Schedule("collector_corpses", CORPSE_CHECK, checkCorpses)
+end
+
 local function recordLoot()
     if not C.IsEnabled() then return end
     if not (GetNumLootItems and GetLootSlotLink) then return end
@@ -873,12 +1082,16 @@ local function recordLoot()
     local okN, numSlots = pcall(GetNumLootItems)
     numSlots = okN and safeNumber(numSlots) or 0
     if numSlots <= 0 then return end
+    if recordDisenchant(numSlots) then return end
+    -- A corpse can only be skinned once its loot is gone, so this window holds no drops.
+    if skinnedAt and ((GetTime and GetTime()) or 0) - skinnedAt <= SKIN_WINDOW then return end
 
     local act, instID = currentActivity()
     local mapID, x, y = playerPosition()
     local db = C.DB()
     local touched = false
     local countedThisOpen = {}
+    local rateSeen = {} -- [guid .. itemID]: two stacks of one item on a corpse are one drop
 
     -- Pick-pocketing a living mob opens a loot window with that mob's GUID: it's not a kill
     -- and its items aren't drops, and the corpse must still count when it's looted later.
@@ -923,13 +1136,7 @@ local function recordLoot()
         local okL, link = pcall(GetLootSlotLink, slot)
         local itemID = okL and itemIDFromLink(link) or nil
 
-        local sources
-        if GetLootSourceInfo then
-            local okS, s1, c1, s2, c2, s3, c3 = pcall(GetLootSourceInfo, slot)
-            if okS and s1 then
-                sources = { { s1, c1 }, s2 and { s2, c2 } or nil, s3 and { s3, c3 } or nil }
-            end
-        end
+        local sources = lootSources(slot)
         if not sources and fallbackGUID then
             sources = { { fallbackGUID, 1 } }
         end
@@ -956,6 +1163,10 @@ local function recordLoot()
                         if not countedThisOpen[guid] then
                             rec.kills = (rec.kills or 0) + 1
                             countedThisOpen[guid] = true
+                            if openKills[guid] then
+                                local rate = rateOf(id)
+                                rate.n = rate.n + 1
+                            end
                             if act ~= "world" and instID then
                                 rec.inst = rec.inst or {}
                                 rec.inst[instID] = true
@@ -971,6 +1182,12 @@ local function recordLoot()
                         if itemID then
                             rec.drops = rec.drops or {}
                             rec.drops[itemID] = (rec.drops[itemID] or 0) + 1
+                            local once = guid .. ":" .. itemID
+                            if openKills[guid] and not rateSeen[once] then
+                                rateSeen[once] = true
+                                local rate = rateOf(id)
+                                rate.drops[itemID] = (rate.drops[itemID] or 0) + 1
+                            end
                         end
                         touched = true
                     elseif kind == "GameObject" then
@@ -999,7 +1216,10 @@ local function recordLoot()
     end
 
     for guid, how in pairs(countedThisOpen) do
-        if how ~= "pick" then lootedGUID[guid] = true end
+        if how ~= "pick" then
+            lootedGUID[guid] = true
+            openKills[guid] = nil
+        end
     end
     if touched then touchUpdated(db) end
 end
@@ -1014,11 +1234,12 @@ local function notePickPocket(spellID)
     pickPocket = { guid = guid, at = (GetTime and GetTime()) or 0 }
 end
 
-local function onSpellSent(_, unit, target, _, spellID)
+local function onSpellSent(_, unit, target, castGUID, spellID)
     if not C.IsEnabled() then return end
     if unit ~= "player" then return end
     spellID = safeNumber(spellID)
     notePickPocket(spellID)
+    if spellID == DISENCHANT_SPELL then noteDisenchant(target, castGUID) end
     local kind = spellID and GATHER_SPELLS[spellID]
     if not kind then return end
     target = safeString(target)
@@ -1032,6 +1253,7 @@ local function onSpellSucceeded(_, unit, _, spellID)
     if unit ~= "player" then return end
     spellID = safeNumber(spellID)
     notePickPocket(spellID)
+    if spellID and SKIN_SPELLS[spellID] then skinnedAt = (GetTime and GetTime()) or 0 end
     local kind = spellID and GATHER_SPELLS[spellID]
     if not kind then return end
     local nowT = (GetTime and GetTime()) or 0
@@ -1044,6 +1266,17 @@ local function onSpellSucceeded(_, unit, _, spellID)
     if addSpawn(rec, mapID, x, y, 1) then
         touchUpdated(db)
     end
+end
+
+-- A cancelled Disenchant leaves no loot. Pressing it again during the cast also "fails", with
+-- a different cast ID, and must not drop the one that is still going.
+local function onSpellStopped(_, unit, castGUID, spellID)
+    if unit ~= "player" or not disenchant or safeNumber(spellID) ~= DISENCHANT_SPELL then return end
+    if not disenchant.cast or safeString(castGUID) == disenchant.cast then disenchant = nil end
+end
+
+local function onLootClosed()
+    skinnedAt, disenchantOpen = nil, false
 end
 
 ---------------------------------------------------------------------------
@@ -1104,6 +1337,7 @@ function C.Stats()
     local db = C.DB()
     local npcCount, spawnCount, exactCount, nearCount, corpseCount = 0, 0, 0, 0, 0
     local vendorCount, questGiverCount, dropCount = 0, 0, 0
+    local soloKills, emptyKills = 0, 0
     local byMap = {}
 
     for _, rec in pairs(db.npcs) do
@@ -1112,6 +1346,9 @@ function C.Stats()
         if rec.q then questGiverCount = questGiverCount + 1 end
         if rec.drops then
             for _ in pairs(rec.drops) do dropCount = dropCount + 1 end
+        end
+        if rec.rate then
+            soloKills, emptyKills = soloKills + (rec.rate.n or 0), emptyKills + (rec.rate.none or 0)
         end
         if rec.s then
             for mapID, list in pairs(rec.s) do
@@ -1139,6 +1376,8 @@ function C.Stats()
     for _ in pairs(db.quests) do questCount = questCount + 1 end
     local phantomCount = 0
     for _ in pairs(db.phantom or {}) do phantomCount = phantomCount + 1 end
+    local disenchantCount = 0
+    for _, rec in pairs(db.disenchants) do disenchantCount = disenchantCount + (rec.n or 0) end
 
     return {
         npcs         = npcCount,
@@ -1149,6 +1388,10 @@ function C.Stats()
         vendors      = vendorCount,
         questGivers  = questGiverCount,
         drops        = dropCount,
+        soloKills    = soloKills,
+        emptyKills   = emptyKills,
+        disenchants  = disenchantCount,
+        disenchantsUnknown = db.meta.disenchantsUnknown or 0,
         objects      = objCount,
         objSpawns    = objSpawns,
         quests       = questCount,
@@ -1165,6 +1408,9 @@ function C.PrintStats()
     FP:Print(string.format(
         "Data Collector [%s]: |cffffffff%d|r NPCs (%d exact, %d near, %d loot) · |cffffffff%d|r objects · |cffffffff%d|r quests (%d gated/phantom) · |cffffffff%d|r vendors · |cffffffff%d|r drops · |cffffffff%d|r pins.",
         state, s.npcs, s.exactSpawns, s.nearSpawns, s.corpseSpawns, s.objects, s.quests, s.phantom, s.vendors, s.drops, s.pins))
+    FP:Print(string.format("  For drop chances: |cffffffff%d|r solo kills, %d of them empty. |cffffffff%d|r disenchants%s.",
+        s.soloKills, s.emptyKills, s.disenchants,
+        s.disenchantsUnknown > 0 and string.format(" (and %d where the item wasn't clear)", s.disenchantsUnknown) or ""))
 
     local zones = {}
     for mapID, cnt in pairs(s.byMap) do
@@ -1379,6 +1625,8 @@ function C.FormatReadable(maxPerSection)
         C.IsEnabled() and "ON (collecting locally)" or "OFF (paused)"))
     add(string.format("Totals:  %d NPCs (%d exact, %d near, %d loot) | %d objects | %d quests | %d vendors | %d drops | %d pins",
         s.npcs, s.exactSpawns, s.nearSpawns, s.corpseSpawns, s.objects, s.quests, s.vendors, s.drops, s.pins))
+    add(string.format("Loot:    %d solo kills for drop chances (%d empty) | %d disenchants",
+        s.soloKills, s.emptyKills, s.disenchants))
 
     -- Zones summary
     local zones = {}
@@ -1640,6 +1888,7 @@ function C.FormatExport()
         objects   = db.objects or {},
         quests    = db.quests or {},
         phantom   = db.phantom or {},
+        disenchants = db.disenchants or {},
         pins      = db.pins or {},
     }
     return encodeJson(payload, 0)
@@ -1738,3 +1987,7 @@ end
 
 FP:On("UNIT_SPELLCAST_SENT",      onSpellSent, "player")
 FP:On("UNIT_SPELLCAST_SUCCEEDED", onSpellSucceeded, "player")
+FP:On("UNIT_SPELLCAST_INTERRUPTED", onSpellStopped, "player")
+FP:On("UNIT_SPELLCAST_FAILED",    onSpellStopped, "player")
+FP:On("LOOT_CLOSED",              onLootClosed)
+FP:On("PARTY_KILL",               onPartyKill)

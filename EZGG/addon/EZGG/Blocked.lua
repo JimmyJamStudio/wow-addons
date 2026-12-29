@@ -59,10 +59,67 @@ local function bankCheck(stage)
     if #bankChecks > 12 then table.remove(bankChecks, 1) end
 end
 
+-- What Blizzard's code reads on its way to setting BankPanel.bankType (traced in its source,
+-- docs/BANK-TAINT.md). If one of these already carries EZGG's taint when the bank opens, that's
+-- the value that spreads it. The names are asked for one by one because a value EZGG's code
+-- set to nil can stay tainted, and pairs() skips it. Only looks.
+local BANK_READS = {
+    { "ContainerFrameSettingsManager", names = { "bagSetupDirty", "bagsShown", "checkReopenBags", "isUsingCombinedBags",
+        "TokenTracker", "TokenTrackerOwner", "MoneyFrameOwner" } },
+    { "ContainerFrameCombinedBags", names = { "size", "shownSlots", "Items", "refresh", "helpTipSystem" } },
+    { "EventRegistry", "executingEvents", names = { "ContainerFrame.OpenBag", "ContainerFrame.OpenAllBags",
+        "ContainerFrame.OnShowTokenWatcher", "ItemButton.UpdateItemContextMatching", "TokenFrame.OnTokenWatchChanged",
+        "UIParentPanelManager.ForcePanelHide", "UIParentPanelManager.ShowUIPanel", "UIParentPanelManager.HideUIPanel",
+        "EditModeManager.UpdateBottomActionBarPositions" } },
+    { "EventRegistry", "deferredCallbacks", names = { "ContainerFrame.OpenBag", "ContainerFrame.OpenAllBags",
+        "ContainerFrame.OnShowTokenWatcher", "ItemButton.UpdateItemContextMatching", "TokenFrame.OnTokenWatchChanged",
+        "UIParentPanelManager.ForcePanelHide" } },
+    { "MultiBarLeft", names = { "systemInfo" } }, { "MultiBarLeft", "systemInfo", names = { "isInDefaultPosition" } },
+    { "MultiBarRight", names = { "systemInfo" } }, { "MultiBarRight", "systemInfo", names = { "isInDefaultPosition" } },
+    { "EditModeManagerFrame", names = { "layoutInfo" } },
+    { "BankFrame", names = { "uiPanelContextKey", "editModeManuallyShown", "executingEvents" } }, { "BankPanel" },
+    { "BackpackTokenFrame" }, { "HelpTip" }, { "GossipFrame" }, { "BagItemSearchBox", names = { "anchorBag" } },
+    { "ItemEventListener", names = { "callbacks", "api" } },
+}
+for i = 1, 7 do BANK_READS[#BANK_READS + 1] = { "ContainerFrame" .. i, names = { "size", "Items", "refresh" } } end
+local BANK_GLOBALS = { "NUM_BAG_FRAMES", "NUM_TOTAL_BAG_FRAMES", "NUM_CONTAINER_FRAMES", "STARTING_BAG_INDEX", "ENDING_BAG_INDEX",
+    "KEYRING_CONTAINER", "CONTAINER_OFFSET_X", "CONTAINER_OFFSET_Y", "BankFrame_Open", "ShowUIPanel", "OpenAllBags", "OpenBackpack",
+    "OpenBag", "CloseAllBags", "UpdateContainerFrameAnchors", "ContainerFrame_GenerateFrame", "ManageFramePositions" }
+local MAX_READS = 25
+local bankReads
+
+function B.BankReads()
+    if not issecurevariable then return "?" end
+    local out, seen = {}, {}
+    local function note(label, ...)
+        local ok, secure, by = pcall(issecurevariable, ...)
+        if ok and not secure and by == ADDON and not seen[label] then
+            seen[label] = true
+            out[#out + 1] = label
+        end
+    end
+    for _, g in ipairs(BANK_GLOBALS) do note(g, g) end
+    for _, r in ipairs(BANK_READS) do
+        local t, label = _G[r[1]], r[1]
+        if r[2] and type(t) == "table" then t, label = t[r[2]], label .. "." .. r[2] end
+        if type(t) == "table" then
+            for _, k in ipairs(r.names or {}) do note(label .. "." .. k, t, k) end
+            for k in pairs(t) do
+                if type(k) == "string" then note(label .. "." .. k, t, k) end
+            end
+        end
+    end
+    if #out == 0 then return "none" end
+    table.sort(out)
+    return table.concat(out, ",", 1, math.min(#out, MAX_READS)) .. (#out > MAX_READS and (" +" .. (#out - MAX_READS)) or "")
+end
+
 function B.NoteEvent(event, arg1)
     if event == "BANKFRAME_OPENED" then
         bankVisit = bankVisit + 1
         pendingBank = "after-open"
+        local ok, reads = pcall(B.BankReads) -- before Blizzard's own bank code runs
+        bankReads = "#" .. bankVisit .. " " .. (ok and reads or "?")
     elseif event == "BANKFRAME_CLOSED" then
         pendingBank = "after-close"
     end
@@ -82,7 +139,7 @@ local function log(event, fn, bars)
     EZGGAccountDB.blocked = list
     local version = FP.VERSION or FP.version or (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
     list[#list + 1] = { t = time and time() or 0, e = event, fn = tostring(fn or "?"), v = version,
-        before = table.concat(recent, " "), bars = bars,
+        before = table.concat(recent, " "), bars = bars, reads = event == "TAINTED" and bankReads or nil,
         bank = (#bankChecks > 0 and (event == "TAINTED" or fn == "UseContainerItem()" or fn == "PurchaseBankTab()"))
             and table.concat(bankChecks, " ") or nil }
     while #list > KEEP do table.remove(list, 1) end
@@ -257,6 +314,7 @@ function B.PrintLog()
     for i = #list, math.max(1, #list - 4), -1 do
         local e = list[i]
         FP:Print(string.format("%s %s %s (v%s). Before: %s", date and date("%b %d %H:%M", e.t) or e.t,
-            e.e, e.fn, tostring(e.v), (e.before or "?") .. (e.bank and (" " .. e.bank) or "") .. (e.bars and (" Bars: " .. e.bars) or "")))
+            e.e, e.fn, tostring(e.v), (e.before or "?") .. (e.bank and (" " .. e.bank) or "")
+            .. (e.reads and (" Tainted before the bank opened: " .. e.reads) or "") .. (e.bars and (" Bars: " .. e.bars) or "")))
     end
 end

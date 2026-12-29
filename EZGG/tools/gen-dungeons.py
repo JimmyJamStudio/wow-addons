@@ -101,6 +101,7 @@ ZONE_META = {
     1657:  ("DARNASSUS",    1457, "Darnassus",            "|cffc084fc"),
     16591: ("RIVERGLADES",  2548, "Riverglades",          "|cff38bdf8"),
     16593: ("ZEPHRAS",      2521, "Zephras Isle",         "|cff38bdf8"),
+    16651: ("SHENDRALAS",   2652, "Shen'dralas",          "|cffc084fc"),
 }
 
 CLASS_BITS = {
@@ -149,6 +150,10 @@ def decode_cbor(buf, pos=0):
         if a == 26: return struct.unpack(">f", buf[pos-4:pos])[0], pos
         if a == 27: return struct.unpack(">d", buf[pos-8:pos])[0], pos
     return None, pos
+
+
+def text(v):
+    return v.decode("utf-8", "replace") if isinstance(v, bytes) else v
 
 
 def lua_str(s):
@@ -226,8 +231,20 @@ def main():
             return None, None, None, True
         return None, None, None, False
 
+    def inside_lua(spawns, dg_zone_ids, dg_key, label):
+        """Where-tuple for something inside a dungeon, which may be a different one (VanCleef's letter)."""
+        areas = set(spawns) if isinstance(spawns, dict) else set()
+        if areas and not (areas & dg_zone_ids):
+            for other in DUNGEONS:
+                if areas & other[6]:
+                    return f"{{ Z.DG_{other[0].upper()}, nil, nil, {lua_str(label)}, {lua_str('Inside ' + other[1])} }}"
+        return f"{{ Z.DG_{dg_key.upper()}, nil, nil, {lua_str(label)}, \"Inside dungeon\" }}"
+
     def resolve_endpoint(ep, dg_zone_ids, dg_key):
         """Return (where_tuple_lua, inside_bool, npc_faction, is_item_drop)."""
+        # A quest started only by an object or item is stored as a map ({3: [items]}), not a list.
+        if isinstance(ep, dict):
+            ep = [ep.get(1), ep.get(2), ep.get(3)]
         if not isinstance(ep, list):
             return None, False, None, False
         # ep[0] = npc list, ep[1] = object list, ep[2] = item list
@@ -248,7 +265,7 @@ def main():
                     zk = ZONE_META[z][0]
                     return f"{{ Z.{zk}, {x}, {y}, {lua_str(nname)} }}", False, nfac, False
                 if inside:
-                    return f"{{ Z.DG_{dg_key.upper()}, nil, nil, {lua_str(nname)}, \"Inside dungeon\" }}", True, nfac, False
+                    return inside_lua(sp, dg_zone_ids, dg_key, nname), True, nfac, False
 
         for oid in objs:
             os_d = rd(f"X-Object-{oid}-S")
@@ -261,16 +278,61 @@ def main():
                     zk = ZONE_META[z][0]
                     return f"{{ Z.{zk}, {x}, {y}, {lua_str(oname)} }}", False, None, False
                 if inside:
-                    return f"{{ Z.DG_{dg_key.upper()}, nil, nil, {lua_str(oname)}, \"Inside dungeon\" }}", True, None, False
+                    return inside_lua(sp, dg_zone_ids, dg_key, oname), True, None, False
 
         for iid in items:
             is_d = rd(f"X-Item-{iid}-S")
             if isinstance(is_d, dict):
                 iname = is_d.get(1, b"")
                 if isinstance(iname, bytes): iname = iname.decode("utf-8", "replace")
-                return f"{{ Z.DG_{dg_key.upper()}, nil, nil, {lua_str('Drop: ' + iname)}, \"Drops inside dungeon\" }}", True, None, True
+                # Name the one creature or object it comes from, and where that is.
+                label, word, spawns = iname, "Drop", None
+                for kind, field, spawn_field in (("Npc", 2, 7), ("Object", 3, 4)):
+                    src = rd(f"X-Item-{iid}-{field}")
+                    if not (isinstance(src, list) and src):
+                        continue
+                    if kind == "Object":
+                        word = "Find"
+                    if len(src) == 1:
+                        sname = text((rd(f"X-{kind}-{src[0]}-S") or {}).get(1))
+                        if sname and sname != iname:
+                            label = f"{iname} ({sname})"
+                        spawns = rd(f"X-{kind}-{src[0]}-{spawn_field}")
+                        z, x, y, _ = first_spawn(spawns, dg_zone_ids)
+                        if z:
+                            return f"{{ Z.{ZONE_META[z][0]}, {x}, {y}, {lua_str(word + ': ' + label)} }}", False, None, True
+                    break
+                return inside_lua(spawns, dg_zone_ids, dg_key, word + ": " + label), True, None, True
 
         return None, False, None, False
+
+    def prereqs_of(qid):
+        """Quests that must all be done first (field 12 = preQuestGroup, 13 = preQuestSingle)."""
+        out = []
+        for p in (rd(f"X-Quest-{qid}-12") or []):
+            if isinstance(p, int) and p > 0 and p not in out:
+                out.append(p)
+        single = rd(f"X-Quest-{qid}-13")
+        if not out and isinstance(single, list) and len(single) == 1 and isinstance(single[0], int):
+            out.append(single[0])
+        return out
+
+    def objective_text(qid):
+        raw = rd(f"X-Quest-{qid}-8")
+        parts = raw if isinstance(raw, list) else [raw]
+        todo = " ".join(t.strip() for t in map(text, parts) if isinstance(t, str) and t.strip())
+        return todo[:217].rstrip() + "..." if len(todo) > 220 else todo
+
+    def chain_steps(qid, listed, seen=None):
+        """Prerequisites of qid that the dungeon doesn't list itself, earliest first."""
+        seen = seen if seen is not None else set()
+        steps = []
+        for p in prereqs_of(qid):
+            if p in listed or p in seen or not isinstance(rd(f"X-Quest-{p}-S"), dict):
+                continue
+            seen.add(p)
+            steps += chain_steps(p, listed, seen) + [p]
+        return steps
 
     # Index all quests by zoneOrSort
     by_zone = {}
@@ -390,32 +452,9 @@ def main():
                 where_lua = f'{{ Z.DG_{dk.upper()}, nil, nil, "Inside {dname}", "Inside dungeon" }}'
                 inside = True
 
-            # Prerequisites (field 12 = preQuestGroup, field 13 = preQuestSingle)
-            pre_group = rd(f"X-Quest-{qid}-12")
-            pre_single = rd(f"X-Quest-{qid}-13")
-            prereqs = []
-            for p in (pre_group or []):
-                if isinstance(p, int) and p > 0 and p not in prereqs:
-                    prereqs.append(p)
-            if not prereqs and isinstance(pre_single, list) and len(pre_single) == 1 and isinstance(pre_single[0], int):
-                prereqs.append(pre_single[0])
-
-            # Objective summary (field 8)
-            obj_raw = rd(f"X-Quest-{qid}-8")
-            todo = ""
-            if isinstance(obj_raw, list):
-                parts = []
-                for item in obj_raw:
-                    if isinstance(item, bytes): item = item.decode("utf-8", "replace")
-                    if isinstance(item, str) and item.strip():
-                        parts.append(item.strip())
-                todo = " ".join(parts)
-            elif isinstance(obj_raw, (str, bytes)):
-                todo = obj_raw.decode("utf-8", "replace") if isinstance(obj_raw, bytes) else obj_raw
-            if len(todo) > 220:
-                todo = todo[:217].rstrip() + "..."
-            if not todo:
-                todo = f"Complete {title} in {dname}."
+            prereqs = prereqs_of(qid)
+            steps = chain_steps(qid, seen_qids)
+            todo = objective_text(qid) or f"Complete {title} in {dname}."
 
             fields = [
                 f"id = {qid}",
@@ -438,6 +477,28 @@ def main():
             out.append(f"                where = {where_lua},")
             if turnin_lua and turnin_lua != where_lua:
                 out.append(f"                turnin = {turnin_lua},")
+            if steps:
+                out.append("                preSteps = {")
+                for sid in steps:
+                    st = rd(f"X-Quest-{sid}-S")
+                    s_where, s_inside, _, _ = resolve_endpoint(rd(f"X-Quest-{sid}-2"), zids, dk)
+                    s_turnin, _, _, _ = resolve_endpoint(rd(f"X-Quest-{sid}-3"), zids, dk)
+                    head = [f"id = {sid}", f"title = {lua_str(text(st.get(1)))}", f"level = {int(st.get(4) or st.get(5) or 1)}"]
+                    # Only what this list can't show by order: a step that waits on a quest the dungeon lists.
+                    waits = [str(p) for p in prereqs_of(sid) if p in seen_qids]
+                    if s_inside:
+                        head.append("inside = true")
+                    if waits:
+                        head.append("pre = { " + ", ".join(waits) + " }")
+                    out.append("                    {")
+                    out.append("                        " + ", ".join(head) + ",")
+                    if s_where:
+                        out.append(f"                        where = {s_where},")
+                    if s_turnin and s_turnin != s_where:
+                        out.append(f"                        turnin = {s_turnin},")
+                    out.append(f"                        todo = {lua_str(objective_text(sid) or text(st.get(1)))},")
+                    out.append("                    },")
+                out.append("                },")
             out.append(f"                todo = {lua_str(todo)},")
             out.append("            },")
             q_count += 1

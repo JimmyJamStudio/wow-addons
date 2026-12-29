@@ -797,12 +797,12 @@ D.LIST = {
                         todo = "Find Commander Gor'shak in the Detention Block inside Blackrock Depths (requires 3906 Disharmony of Flame first).",
                     },
                     {
-                        id = 3982, title = "What Is Going On? (1)", level = 48,
+                        id = 3982, title = "What Is Going On? (1)", level = 48, inside = true,
                         where = { Z.BRD, nil, nil, "Commander Gor'shak", "Prison block (inside BRD)" },
                         todo = "Defend Commander Gor'shak in his cell against waves of Anvilrage guards.",
                     },
                     {
-                        id = 4001, title = "What Is Going On? (2)", level = 48,
+                        id = 4001, title = "What Is Going On? (2)", level = 48, inside = true,
                         where = { Z.BRD, nil, nil, "Commander Gor'shak", "Prison block (inside BRD)" },
                         turnin = { Z.ORGRIMMAR, 31.7, 37.8, "Thrall", "Valley of Wisdom" },
                         todo = "Speak with Kharan Mighthammer in the nearby prison cell, then report to Thrall in Orgrimmar.",
@@ -880,12 +880,12 @@ D.LIST = {
                         todo = "Find Kharan Mighthammer in the Detention Block inside BRD.",
                     },
                     {
-                        id = 4342, title = "Kharan's Tale", level = 50,
+                        id = 4342, title = "Kharan's Tale", level = 50, inside = true,
                         where = { Z.BRD, nil, nil, "Kharan Mighthammer", "Prison block (inside BRD)" },
                         todo = "Listen to Kharan Mighthammer's story in his cell.",
                     },
                     {
-                        id = 4361, title = "The Bearer of Bad News", level = 50,
+                        id = 4361, title = "The Bearer of Bad News", level = 50, inside = true,
                         where = { Z.BRD, nil, nil, "Kharan Mighthammer", "Prison block (inside BRD)" },
                         turnin = { Z.IRONFORGE, 39.1, 56.2, "King Magni Bronzebeard", "The High Seat" },
                         objShort = "Report back to King Magni Bronzebeard in Ironforge",
@@ -909,7 +909,7 @@ D.LIST = {
             },
             {
                 id = 4322, title = "Jail Break!", level = 50, faction = "Alliance",
-                pre = { 4282 },
+                inside = true, pre = { 4282 },
                 preSteps = {
                     {
                         id = 4241, title = "Marshal Windsor", level = 48,
@@ -919,21 +919,21 @@ D.LIST = {
                         todo = "Find Marshal Windsor in the Detention Block inside BRD (part of Onyxia attunement; see /ezgg attune).",
                     },
                     {
-                        id = 4242, title = "Abandoned Hope", level = 48,
+                        id = 4242, title = "Abandoned Hope", level = 48, inside = true,
                         where = { Z.BRD, nil, nil, "Marshal Windsor", "Prison block (inside BRD)" },
                         turnin = { Z.BURNING, 84.7, 69.0, "Marshal Maxwell", "Morgan's Vigil" },
                         objShort = "Report back to Marshal Maxwell at Morgan's Vigil",
                         todo = "Return to Marshal Maxwell at Morgan's Vigil.",
                     },
                     {
-                        id = 4264, title = "A Crumpled Up Note", level = 50,
+                        id = 4264, title = "A Crumpled Up Note", level = 50, inside = true,
                         where = { Z.BRD, nil, nil, "Dark Iron mobs (random drop)", "Inside BRD" },
                         turnin = { Z.BRD, nil, nil, "Marshal Windsor", "Prison block (inside BRD)" },
                         objShort = "Loot A Crumpled Up Note in BRD and bring it to Marshal Windsor",
                         todo = "Loot A Crumpled Up Note from Dark Iron mobs inside BRD and bring it to Marshal Windsor.",
                     },
                     {
-                        id = 4282, title = "A Shred of Hope", level = 50,
+                        id = 4282, title = "A Shred of Hope", level = 50, inside = true,
                         where = { Z.BRD, nil, nil, "Marshal Windsor", "Prison block (inside BRD)" },
                         todo = "Kill General Angerforge and Golem Lord Argelmach for Marshal Windsor's Lost Information, then return to Windsor.",
                     },
@@ -1549,6 +1549,16 @@ local function isReadyToTurnIn(id, allObjDone)
     return allObjDone and true or false
 end
 
+local function formatPickup(q, includeCoords)
+    if not q.where then return nil end
+    local npc = q.where[4]
+    local ztxt = formatZone(q.where, includeCoords)
+    if npc and npc ~= "" then
+        return "|cff7c8594Start:|r |cffc8d0dc" .. npc .. "|r · " .. ztxt
+    end
+    return "|cff7c8594Start:|r " .. ztxt
+end
+
 local function formatTurnIn(q, includeCoords)
     local dest = q.turnin or q.where
     if not dest then return nil end
@@ -1558,6 +1568,18 @@ local function formatTurnIn(q, includeCoords)
         return "|cff7c8594Turn in:|r " .. (npc and ("|cffc8d0dc" .. npc .. "|r · ") or "") .. ztxt
     end
     return "|cff7c8594Return to|r " .. (npc and ("|cffc8d0dc" .. npc .. "|r · ") or "quest giver · ") .. ztxt
+end
+
+-- The first quest in q.pre (or q.preAny, when none is done) that still has to be finished.
+local function missingPrereq(q)
+    for _, id in ipairs(q.pre or {}) do
+        if not isCompleted(id) then return id end
+    end
+    if q.preAny then
+        for _, id in ipairs(q.preAny) do if isCompleted(id) then return nil end end
+        return q.preAny[1]
+    end
+    return nil
 end
 
 local function prereqsMet(q)
@@ -1612,8 +1634,12 @@ local function buildPrereqRows(parent, level)
             elseif level < (ps.level or 1) then
                 e.state = "level"
                 blocked = true
-            elseif blocked then
+            elseif blocked or missingPrereq(ps) then
                 e.state = "later"
+                blocked = true
+            elseif ps.inside then
+                e.state = "inside"
+                blocked = true
             else
                 e.state = "ready"
                 blocked = true
@@ -1624,6 +1650,86 @@ local function buildPrereqRows(parent, level)
     return #steps > 0 and steps or nil
 end
 
+-- Part numbers ("2/5") for chains whose quests all share one title, such as Unending Torment.
+-- Worked out once per dungeon: the data doesn't change while you play.
+local function chainParts(dungeon)
+    if dungeon.chainParts then return dungeon.chainParts end
+    local node = {}
+    for _, q in ipairs(dungeon.quests or {}) do node[q.id] = q end
+    for _, q in ipairs(dungeon.quests or {}) do
+        local prev
+        for _, st in ipairs(q.preSteps or {}) do
+            node[st.id] = node[st.id] or { title = st.title, pre = st.pre or (prev and { prev }) or nil }
+            prev = st.id
+        end
+    end
+    local place, longest = {}, {}
+    for id, q in pairs(node) do
+        local n, root, seen = 1, id, { [id] = true }
+        while true do
+            local before
+            for _, pid in ipairs(node[root].pre or {}) do
+                if node[pid] and node[pid].title == q.title and not seen[pid] then before = pid; break end
+            end
+            if not before then break end
+            n, root, seen[before] = n + 1, before, true
+        end
+        place[id] = { n = n, root = root }
+        longest[root] = math.max(longest[root] or 1, n)
+    end
+    local parts = {}
+    for id, p in pairs(place) do
+        if longest[p.root] > 1 then parts[id] = p.n .. "/" .. longest[p.root] end
+    end
+    dungeon.chainParts = parts
+    return parts
+end
+
+local function titleWithPart(e)
+    return e.part and string.format("%s (%s)", e.title, e.part) or e.title
+end
+
+-- What to do first for a locked quest: the earliest unfinished quest in front of it.
+-- Second result: that quest's ID when EZGG knows nothing else about it.
+local function firstBlocker(e, byID)
+    local seen, cur = {}, e
+    while cur and not seen[cur] do
+        seen[cur] = true
+        local step = cur.prereqRows and cur.prereqRows[1]
+        if step and step.state ~= "later" then return step end
+        local id = missingPrereq(step or cur)
+        if not id then return nil end
+        if not byID[id] then return nil, id end
+        if byID[id].state ~= "prereq" then return byID[id] end
+        cur = byID[id]
+    end
+    return nil
+end
+
+-- Puts each locked quest right after the quest it waits on, so a chain reads top to bottom.
+local function inChainOrder(list, byID)
+    local kids, roots, out = {}, {}, {}
+    for _, e in ipairs(list) do
+        local before
+        if e.state == "prereq" then
+            local step = e.prereqRows and e.prereqRows[1]
+            before = byID[missingPrereq(step or e) or 0]
+        end
+        if before and before ~= e then
+            kids[before] = kids[before] or {}
+            table.insert(kids[before], e)
+        else
+            roots[#roots + 1] = e
+        end
+    end
+    local function add(e)
+        out[#out + 1] = e
+        for _, k in ipairs(kids[e] or {}) do add(k) end
+    end
+    for _, e in ipairs(roots) do add(e) end
+    return #out == #list and out or list -- quests that wait on each other: keep the plain order
+end
+
 -- Returns enriched quest entries for a dungeon, filtered to the player's faction
 -- and class unless includeOtherFaction is true. Uncompleted prerequisite steps
 -- are attached directly beneath their parent quest (auto-hiding each step once completed).
@@ -1632,7 +1738,8 @@ function D.Quests(dungeon, includeOtherFaction, hideDone)
     local _, playerClass = nil, nil
     if UnitClass then _, playerClass = UnitClass("player") end
     local level = (UnitLevel and UnitLevel("player")) or 60
-    local parents = {}
+    local parents, byID = {}, {}
+    local parts = chainParts(dungeon)
     for _, q in ipairs(dungeon.quests or {}) do
         local forFaction = (q.faction == "Shared" or q.faction == faction)
         local forClass = (not q.class) or (not playerClass) or (q.class == playerClass)
@@ -1640,6 +1747,7 @@ function D.Quests(dungeon, includeOtherFaction, hideDone)
         if forMe or includeOtherFaction then
             local e = setmetatable({}, { __index = q })
             e.forMe = forMe
+            e.part = parts[q.id]
             if not forMe then
                 e.state = "other"
             elseif isCompleted(q.id) then
@@ -1660,7 +1768,9 @@ function D.Quests(dungeon, includeOtherFaction, hideDone)
             end
             if not (hideDone and e.state == "done") then
                 e.prereqRows = buildPrereqRows(e, level)
+                for _, step in ipairs(e.prereqRows or {}) do step.part = parts[step.id] end
                 parents[#parents + 1] = e
+                byID[e.id] = e
             end
         end
     end
@@ -1671,9 +1781,43 @@ function D.Quests(dungeon, includeOtherFaction, hideDone)
         local zb = b.where and zonePlainName(b.where[1]) or ""
         if za ~= zb then return za < zb end
         if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
-        return (a.title or "") < (b.title or "")
+        if (a.title or "") ~= (b.title or "") then return (a.title or "") < (b.title or "") end
+        return a.id < b.id
     end)
-    return parents
+    for _, e in ipairs(parents) do
+        if e.state == "prereq" then e.blocker, e.blockerID = firstBlocker(e, byID) end
+    end
+    return inChainOrder(parents, byID)
+end
+
+-- Why a quest is locked: what to finish first, and where that one starts.
+local function lockedText(e)
+    local b = e.blocker
+    if not b then
+        local id = e.blockerID
+        local title = id and C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+        return id and ("Locked until you finish " .. (title or ("quest #" .. id))) or "Locked: another quest comes first"
+    end
+    local text = "Locked until you finish " .. titleWithPart(b)
+    local who, area = b.where and b.where[4], b.where and b.where[5]
+    if b.state == "active" then
+        return text .. " · in your log"
+    elseif b.state == "level" then
+        return text .. string.format(" · needs level %d", b.level or 1)
+    elseif b.state == "inside" then
+        local other = area and area ~= "Inside dungeon" and area:match("^Inside (.+)$")
+        return text .. " · inside " .. (other or "the dungeon") .. (who and (" · " .. who) or "")
+    elseif b.state == "ready" and who then
+        return text .. " · get it from " .. who
+    end
+    return text
+end
+
+-- A long chain shows only its next few steps, so it doesn't bury the other quests.
+local LONG_CHAIN, LONG_CHAIN_SHOWN = 8, 3
+local function shownSteps(e)
+    local n = e.prereqRows and #e.prereqRows or 0
+    return n > LONG_CHAIN and LONG_CHAIN_SHOWN or n, n
 end
 
 -- Flattened display list: each parent quest followed immediately by any remaining prereq steps.
@@ -1681,11 +1825,7 @@ function D.DisplayRows(dungeon, includeOtherFaction, hideDone)
     local out = {}
     for _, p in ipairs(D.Quests(dungeon, includeOtherFaction, hideDone)) do
         out[#out + 1] = p
-        if p.prereqRows then
-            for _, sub in ipairs(p.prereqRows) do
-                out[#out + 1] = sub
-            end
-        end
+        for i = 1, (shownSteps(p)) do out[#out + 1] = p.prereqRows[i] end
     end
     return out
 end
@@ -1919,15 +2059,11 @@ local function dungeonQuestBadge(q, isDungeon)
 end
 
 -- Some dungeon records only name the prerequisite by ID.
-local function unlockHint(e, list)
-    for _, id in ipairs(e.pre or {}) do
-        if not isCompleted(id) then
-            for _, q in ipairs(list) do
-                if q.id == id then return "After " .. q.title end
-            end
-            local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-            return "After " .. (title or ("quest #" .. id))
-        end
+local function unlockHint(e)
+    if e.blocker then return "After " .. titleWithPart(e.blocker) end
+    if e.blockerID then
+        local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(e.blockerID)
+        return "After " .. (title or ("quest #" .. e.blockerID))
     end
     return "Complete a prerequisite first"
 end
@@ -1995,7 +2131,7 @@ function D.TrackerLines()
                     local badge = dungeonQuestBadge(e, true)
                     if e.state == "ready" then
                         lineText = pipGet .. badge .. "|cffff9f43Get:|r " .. e.title
-                        subText = e.where and formatZone(e.where, false) or nil
+                        subText = formatPickup(e, false)
                         rail = "ready"
                         qref = e
                     elseif e.state == "active" then
@@ -2015,7 +2151,12 @@ function D.TrackerLines()
                             rail = "done"
                         else
                             lineText = pipLog .. badge .. "|cffffd200" .. e.title .. "|r"
-                            subText = e.progress or (e.objShort and ("|cffdce3ee" .. e.objShort .. "|r")) or ti
+                            local obj = e.progress or (e.objShort and ("|cffdce3ee" .. e.objShort .. "|r")) or nil
+                            if obj and ti then
+                                subText = obj .. "\n" .. ti
+                            else
+                                subText = obj or ti
+                            end
                             rail = "active"
                         end
                         qref = e
@@ -2023,20 +2164,31 @@ function D.TrackerLines()
                         lineText = badge .. "|cff6bb0ffInside:|r " .. e.title
                         local npc = e.where and e.where[4]
                         local area = e.where and e.where[5]
+                        local ti = e.turnin and formatTurnIn(e, false) or nil
                         subText = "|cff8a909e" .. (npc or "Inside dungeon") .. (area and (" · " .. area) or "") .. "|r"
+                        if ti then subText = subText .. "\n" .. ti end
                         rail = "inside"
                         qref = e
                     elseif e.state == "prereq" then
                         local step = e.prereqRows and e.prereqRows[1]
-                        if step and not shownMainID[step.id] then
+                        if step and step.state ~= "later" and not shownMainID[step.id] then
                             shownMainID[step.id] = true
-                            local action, detail, icon = "Get", step.where and formatZone(step.where, false), pipGet
+                            local action, detail, icon = "Get", formatPickup(step, false), pipGet
                             if step.state == "active" then
                                 action = step.complete and "Turn in" or "In log"
-                                detail = (not step.complete and step.progress) or formatTurnIn(step, false)
+                                local stepTi = formatTurnIn(step, false)
+                                if step.complete then
+                                    detail = stepTi
+                                elseif step.progress and stepTi then
+                                    detail = step.progress .. "\n" .. stepTi
+                                else
+                                    detail = step.progress or stepTi
+                                end
                                 icon = step.complete and pipTurn or pipLog
                             elseif step.state == "level" then
                                 action, icon = "Level " .. step.level, ""
+                            elseif step.state == "inside" then
+                                action, icon = "Inside:", ""
                             end
                             lineText = badge .. "|cffb894ffLocked:|r " .. e.title
                             subText = string.format("%s|cffb894ffChain %d/%d|r · %s %s", icon, step.stepNum, step.stepTotal, action, step.title)
@@ -2045,7 +2197,7 @@ function D.TrackerLines()
                             qref = step
                         else
                             lineText = badge .. "|cffb894ffLocked:|r " .. e.title
-                            local hint = step and ("After " .. step.title) or unlockHint(e, s.list)
+                            local hint = unlockHint(e)
                             subText = (e.inside and "|cff6bb0ffInside|r · " or "") .. "|cffc4c9d2" .. hint .. "|r"
                             rail = "prereq"
                             qref = e
@@ -2117,6 +2269,57 @@ function D.TrackedQuestRoles()
         end
     end
     return main, prereq
+end
+
+-- Full lookup across all dungeons (even unpinned ones), so the quest tracker can keep
+-- copies of related dungeon quests & prerequisites under their dungeon section and resolve
+-- their start/turn-in locations without external addons.
+local allRolesCache, allRolesListCount
+local function getAllRolesCache()
+    local n = #(D.LIST or {})
+    if allRolesCache and allRolesListCount == n then return allRolesCache end
+    local main, prereq, byID = {}, {}, {}
+    local function addRole(tbl, qid, entry)
+        local list = tbl[qid]
+        if not list then list = {}; tbl[qid] = list end
+        for _, cur in ipairs(list) do if cur.key == entry.key then return end end
+        list[#list + 1] = entry
+    end
+    for _, dg in ipairs(D.LIST or {}) do
+        for _, q in ipairs(dg.quests or {}) do
+            if q.id then
+                addRole(main, q.id, { key = dg.key, name = dg.name, quest = q })
+                if not byID[q.id] then byID[q.id] = q end
+            end
+            local pre = q.preSteps or q.prereqs
+            if pre then
+                for _, step in ipairs(pre) do
+                    if step.id then
+                        addRole(prereq, step.id, { key = dg.key, name = dg.name, quest = step })
+                        if not byID[step.id] then byID[step.id] = step end
+                    end
+                end
+            end
+        end
+    end
+    allRolesCache = { main = main, prereq = prereq, byID = byID }
+    allRolesListCount = n
+    return allRolesCache
+end
+
+function D.AllQuestRoles()
+    local c = getAllRolesCache()
+    return c.main, c.prereq
+end
+
+function D.QuestTurnIn(qid)
+    local q = qid and getAllRolesCache().byID[qid]
+    if not q then return nil end
+    local dest = q.turnin or q.where
+    if not (dest and dest[1] and dest[2] and dest[3]) then return nil end
+    local map = uiMapFor(dest[1])
+    if not map then return nil end
+    return { map = map, x = dest[2], y = dest[3], name = dest[4], zone = zonePlainName(dest[1]) }
 end
 
 ---------------------------------------------------------------------------
@@ -2260,6 +2463,10 @@ local function questTooltip(row)
     local ti = formatTurnIn(e, true)
     if ti then
         GameTooltip:AddLine(ti, 0.72, 0.78, 0.86, true)
+    end
+    if e.state == "prereq" then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(lockedText(e), 0.78, 0.65, 1.0, true)
     end
     if e.preNote then
         GameTooltip:AddLine(" ")
@@ -2605,7 +2812,7 @@ local function build()
     end)
     arrowsBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Set TomTom arrows for every outside quest and active prerequisite step you still need to pick up for this dungeon.", 1, 1, 1, true)
+        GameTooltip:AddLine("Set map arrows for every outside quest and active prerequisite step you still need to pick up for this dungeon.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     arrowsBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2624,6 +2831,10 @@ local function build()
     local attuneTab = T.Tab(win, 100, 22, "Attunements")
     attuneTab:SetPoint("LEFT", setsTab, "RIGHT", 4, 0)
     attuneTab:SetScript("OnClick", function()
+        if FP.Attune and T and T.OpenHub then
+            T.OpenHub("attune")
+            return
+        end
         selectedKey = "attune"
         D.Update()
         scroll:SetVerticalScroll(0)
@@ -2813,13 +3024,13 @@ function D.Update()
         r.title:SetWidth(isSub and 280 or 300)
         r.where:SetWidth(258)
         if isSub then
-            r.title:SetText(string.format("|cffb894ffStep %d/%d:|r %s", e.stepNum, e.stepTotal, e.title))
+            r.title:SetText(string.format("|cffb894ffStep %d/%d:|r %s", e.stepNum, e.stepTotal, titleWithPart(e)))
         else
             local ftag = FACTION_TAG[e.faction] or ""
             local ctag = e.class and (" " .. (CLASS_TAG[e.class] or ("[" .. e.class .. "]"))) or ""
             local evTag = e.forever and " |cffffd240[Forever]|r" or ""
             local attTag = e.attuneTag and (" |cffc95bff[" .. e.attuneTag .. "]|r") or ""
-            r.title:SetText(string.format("%s %s%s%s%s", e.title, ftag, ctag, evTag, attTag))
+            r.title:SetText(string.format("%s %s%s%s%s", titleWithPart(e), ftag, ctag, evTag, attTag))
         end
 
         local whereText = ""
@@ -2841,9 +3052,13 @@ function D.Update()
             subLine = "|cff33f29e" .. e.progress .. "|r"
         elseif isSub then
             subLine = e.todo or ""
-        elseif e.state == "prereq" and e.prereqRows then
-            subLine = string.format("|cffb894ff%d prerequisite %s left below — completed steps auto-hide:|r",
-                #e.prereqRows, #e.prereqRows == 1 and "step" or "steps")
+        elseif e.state == "prereq" and e.prereqRows and e.prereqRows[1].state ~= "later" then
+            local shown, left = shownSteps(e)
+            subLine = shown < left
+                and string.format("|cffb894ff%d quests to do first. The next %d:|r", left, shown)
+                or string.format("|cffb894ff%d %s to do first:|r", left, left == 1 and "quest" or "quests")
+        elseif e.state == "prereq" then
+            subLine = "|cffb894ff" .. lockedText(e) .. "|r" .. ((e.todo and e.todo ~= "") and ("\n" .. e.todo) or "")
         elseif e.prep then
             subLine = "|cffffd240Prep:|r " .. e.prep
         elseif e.reward then
@@ -3647,7 +3862,7 @@ renderSets = function()
                 local dc = DG_COLOR[e.dungeon] or "|cff6bb0ff"
                 r.where:SetText("|cffe2e7f0" .. (e.boss or "") .. "|r\n" .. dc .. (e.dungeon or "") .. "|r")
                 r.sub:SetText(e.boe and "|cff4de6c8BoE trash drop — also tradable / available on the Auction House.|r"
-                    or "|cff8a909eClick row to set a TomTom arrow to the dungeon entrance.|r")
+                    or "|cff8a909eClick row to set a map arrow to the dungeon entrance.|r")
             end
 
             r.sub:SetWidth(WIDTH - 146)
@@ -3718,9 +3933,10 @@ renderAttunements = function()
 
     local faction = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
     local xpStr = totalXP > 0 and ("  ·  |cffb48eff" .. formatNum(totalXP) .. " XP|r left") or ""
-    local showUp = FP.db and FP.db.attuneShowUpcoming
-    summaryText:SetText(string.format("|cffffffffRaid Attunements|r |cff8a909e(%s · %s)|r  —  |cff33f29e%d|r/%d steps%s%s",
-        faction, showUp and "Onyxia, MC, BWL" or "Onyxia's Lair", totalDone, totalSteps, xpStr,
+    local attNames = {}
+    for _, att in ipairs(attList) do attNames[#attNames + 1] = att.name end
+    summaryText:SetText(string.format("|cffffffffAttunements|r |cff8a909e(%s · %s)|r  —  |cff33f29e%d|r/%d steps%s%s",
+        faction, #attNames > 0 and table.concat(attNames, ", ") or "None", totalDone, totalSteps, xpStr,
         pinnedCount > 0 and string.format("  ·  |cff33f29e%d on tracker|r", pinnedCount) or ""))
     skillBar:SetProgress(totalDone, math.max(totalSteps, 1))
 

@@ -323,20 +323,23 @@ function UI.ShowMenu(anchor, opts)
     local logoIc = logoPath and ("|T" .. logoPath .. ":14:14:0:0|t ") or ""
     local entries = {
         { text = logoIc .. "|cff33f29eOpen EZGG Hub|r",
-          tip = "Opens the unified EZGG Hub window (Dungeons · Raids · Attunements · Crafting · Gear & Macros · Tweaks · Settings).",
+          tip = "Opens the unified EZGG Hub window (Dungeons · Raids · Attunements · Secrets · Crafting · Market · Gear & Macros · Tweaks · Settings).",
           value = function() UI.ToggleHub() end },
         { divider = true },
         { header = "Planner" },
-        { text = ic(T.ICON.DUNGEON) .. "Dungeon quests",      value = function() if FP.Dungeons then FP.Dungeons.Toggle() end end },
-        { text = ic(T.ICON.SETS)    .. "Dungeon sets",        value = function() if FP.Dungeons then FP.Dungeons.Show("sets") end end },
-        { text = ic(T.ICON.SETS)    .. "Raid readiness",      value = function() FP.Raid.Toggle() end },
-        { text = ic(T.ICON.ATTUNE)  .. "Attunements",         value = function() FP.Attune.Toggle() end },
+        { text = ic(T.ICON.DUNGEON) .. "Dungeon quests",        value = function() if FP.Dungeons then FP.Dungeons.Toggle() end end },
+        { text = ic(T.ICON.SETS)    .. "Dungeon sets",          value = function() if FP.Dungeons then FP.Dungeons.Show("sets") end end },
+        { text = ic(T.ICON.READY)   .. "Raid readiness",        value = function() FP.Raid.Toggle() end },
+        { text = ic(T.ICON.ATTUNE)  .. "Attunements",           value = function() FP.Attune.Toggle() end },
         { text = ic(T.ICON.SECRETS) .. "Secrets & Hidden Pets", value = function() if FP.Secrets then FP.Secrets.Toggle() end end },
-        { text = ic(T.ICON.CRAFT)   .. "Crafting planner",    value = function() FP.CraftUI.Toggle() end },
-        { text = ic(T.ICON.CRAFT)   .. "Craft queue",         value = function() FP.CraftUI.ShowGoals() end },
-        { text = ic(T.ICON.MACROS)  .. "Craftsman's Writs",   value = function() FP.CraftUI.ShowWrits() end },
-        { text = ic(T.ICON.BAG)     .. "Merchant's Favor",    value = function() FP.CraftUI.ShowFavor() end },
-        { text = ic("Interface\\Icons\\INV_Misc_Coin_02") .. "Undermine Reals",     value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end },
+        { text = ic(T.ICON.CRAFT)   .. "Crafting planner",      value = function() FP.CraftUI.Toggle() end },
+        { text = ic(T.ICON.CRAFT)   .. "Recipe costs",          value = function() if FP.CraftUI and FP.CraftUI.ShowLookup then FP.CraftUI.ShowLookup() end end },
+        { text = ic(T.ICON.CRAFT)   .. "Craft queue",           value = function() FP.CraftUI.ShowGoals() end },
+        { text = ic(T.ICON.QUEST_LOG) .. "Craftsman's Writs",   value = function() FP.CraftUI.ShowWrits() end },
+        { text = ic(T.ICON.BAG)     .. "Merchant's Favor",      value = function() FP.CraftUI.ShowFavor() end },
+        { text = ic(T.ICON.MARKET)  .. "Market analytics",      value = function() if FP.MarketUI then FP.MarketUI.Toggle() end end },
+        { text = ic("Interface\\Icons\\INV_Misc_Coin_01") .. "Gold ledger", value = function() if FP.MarketUI and FP.MarketUI.ShowGold then FP.MarketUI.ShowGold() end end },
+        { text = ic("Interface\\Icons\\INV_Misc_Coin_02") .. "Undermine Reals", value = function() if FP.Undermine then FP.Undermine.ShowRewards() end end },
         { divider = true },
         { header = "HUD & Widgets" },
         { text = "|cff33f29e+ Floating button|r", value = function() FP.Buttons.Add() end,
@@ -3612,11 +3615,14 @@ local function numberBox(parent, width, onSet)
     return box
 end
 
+local OPT_BODY_W = 740
+local OPT_W = 716
+
 local function catRow(i)
     local r = catRows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, options.body)
-    r:SetSize(616, 24)
+    r:SetSize(OPT_W, 24)
     r:SetPoint("TOPLEFT", 16, -26 - (i - 1) * 26)
     if i % 2 == 0 then
         local bg = r:CreateTexture(nil, "BACKGROUND")
@@ -3642,7 +3648,7 @@ local function catRow(i)
     r.have:SetPoint("LEFT", 356, 0)
     r.have:SetWidth(72)
     r.have:SetJustifyH("LEFT")
-    r.buy = T.Button(r, 178, 20, "", { small = true, align = "LEFT" })
+    r.buy = T.Button(r, 276, 20, "", { small = true, align = "LEFT" })
     r.buy:SetPoint("LEFT", 432, 0)
     r.buy:SetScript("OnClick", function(self)
         UI.PickList(self, UI.BuyEntries(UI.SeenChoices(r.key), r.key), function(value)
@@ -3674,7 +3680,7 @@ end
 
 local function makeSectionHeader(parent, text)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(616, 20)
+    f:SetSize(OPT_W, 20)
     local div = T.Divider(f)
     div:SetPoint("TOPLEFT"); div:SetPoint("TOPRIGHT")
     local pip = f:CreateTexture(nil, "ARTWORK")
@@ -3925,7 +3931,7 @@ local function buildOptions()
     scroll:SetPoint("BOTTOMRIGHT", -26, 10)
     if T.StyleScrollBar then T.StyleScrollBar(scroll) end
     local body = CreateFrame("Frame", nil, scroll)
-    body:SetSize(634, 400)
+    body:SetSize(OPT_BODY_W, 400)
     scroll:SetScrollChild(body)
     options.scroll = scroll
     options.body = body
@@ -3991,11 +3997,15 @@ local function buildOptions()
     -- One-click HUD Theme Presets
     options.secPresets = makeSectionHeader(body, "QUICK HUD PRESETS (1-CLICK)")
     local presetRow = CreateFrame("Frame", nil, body)
-    presetRow:SetSize(616, 44)
+    presetRow:SetSize(OPT_W, 44)
     presetRow.btns = {}
-    for idx, p in ipairs(T.HUD_PRESETS or {}) do
-        local pb = T.Button(presetRow, 148, 36, p.label, { small = true })
-        pb:SetPoint("TOPLEFT", (idx - 1) * 155, -2)
+    local presets = T.HUD_PRESETS or {}
+    local nPre = math.max(#presets, 1)
+    local preGap = 7
+    local preW = math.floor((OPT_W - preGap * (nPre - 1)) / nPre)
+    for idx, p in ipairs(presets) do
+        local pb = T.Button(presetRow, preW, 36, p.label, { small = true })
+        pb:SetPoint("TOPLEFT", (idx - 1) * (preW + preGap), -2)
         pb._preset = p
         local pk = p.key
         pb:SetScript("OnClick", function()
@@ -4015,12 +4025,12 @@ local function buildOptions()
     -- Window Skin Selector (Emerald Forged / Warcraft Classic / Atmospheric Glass / Clean Slate)
     options.secSkin = makeSectionHeader(body, "WINDOW SKIN (HUB, BUTTONS & HUD)")
     local skinRow = CreateFrame("Frame", nil, body)
-    skinRow:SetSize(616, 36)
+    skinRow:SetSize(OPT_W, 36)
     skinRow.btns = {}
     local skins = T.WINDOW_SKINS or {}
     local nSkins = math.max(#skins, 1)
     local skGap = 7
-    local skW = math.floor((616 - skGap * (nSkins - 1)) / nSkins)
+    local skW = math.floor((OPT_W - skGap * (nSkins - 1)) / nSkins)
     for idx, sk in ipairs(skins) do
         local sb = T.Button(skinRow, skW, 28, sk.label, { small = true })
         sb:SetPoint("TOPLEFT", (idx - 1) * (skW + skGap), -2)
@@ -4127,7 +4137,7 @@ local function buildOptions()
 
     options.secHUD = makeSectionHeader(body, "HUD, TRACKER & STYLE")
     local hudRow = CreateFrame("Frame", nil, body)
-    hudRow:SetSize(616, 188)
+    hudRow:SetSize(OPT_W, 188)
     local function trDB()
         db.tracker = db.tracker or {}
         return db.tracker
@@ -4334,7 +4344,7 @@ local function buildOptions()
 
     options.secMount = makeSectionHeader(body, "MOUNT / DISMOUNT BUTTON")
     local mountRow = CreateFrame("Frame", nil, body)
-    mountRow:SetSize(616, 46)
+    mountRow:SetSize(OPT_W, 46)
     mountRow.show = T.Checkbox(mountRow, "Show Mount / Dismount button",
         function() return mountDB().shown ~= false end,
         function(v) mountDB().shown = v; UI.UpdateMountButton() end, { small = true })
@@ -4370,7 +4380,7 @@ local function buildOptions()
     end)
     mountRow.btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- Click mode of the mount, fishing, Argent Dawn and floating buttons.
-    mountRow:SetSize(616, 70)
+    mountRow:SetSize(OPT_W, 70)
     mountRow.clickLbl = mountRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mountRow.clickLbl:SetPoint("TOPLEFT", 4, -52)
     mountRow.clickLbl:SetText("Mount, fishing, Dawn & floating buttons use:")
@@ -4390,7 +4400,7 @@ local function buildOptions()
 
     options.secPot = makeSectionHeader(body, "QUICK POTION / CONSUMABLE BAR")
     local potRow = CreateFrame("Frame", nil, body)
-    potRow:SetSize(616, 52)
+    potRow:SetSize(OPT_W, 52)
     potRow.show = T.Checkbox(potRow, "Show Quick Potion Bar (works in combat)",
         function() return potDB().shown ~= false end,
         function(v) potDB().shown = v; UI.UpdatePotionBar() end, { small = true })
@@ -4460,7 +4470,7 @@ local function buildOptions()
         potRow.clickBtns[ck] = cb
         prevClk = cb
     end
-    potRow:SetSize(616, 78)
+    potRow:SetSize(OPT_W, 78)
     options.potRow = potRow
 
     options.secKeep = makeSectionHeader(body, "DON'T-SELL GUARD")
@@ -4495,7 +4505,7 @@ local function buildOptions()
 
     -- "Top up at vendors below [80]% of Restock to"
     local topUp = CreateFrame("Frame", nil, body)
-    topUp:SetSize(616, 22)
+    topUp:SetSize(OPT_W, 22)
     topUp.before = topUp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     topUp.before:SetPoint("LEFT", 2, 0)
     topUp.before:SetText("At vendors, offer a top-up below")
@@ -4509,7 +4519,7 @@ local function buildOptions()
 
     -- "Quest icon: [Cycle]  [x] Max range  Ding CD: [15]s"
     local qIcon = CreateFrame("Frame", nil, body)
-    qIcon:SetSize(616, 24)
+    qIcon:SetSize(OPT_W, 24)
     qIcon.label = qIcon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     qIcon.label:SetPoint("LEFT", 2, 0)
     qIcon.label:SetText("Quest icon:")
@@ -4557,7 +4567,7 @@ local function buildOptions()
 
     options.hint = body:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     options.hint:SetJustifyH("LEFT")
-    options.hint:SetWidth(616)
+    options.hint:SetWidth(OPT_W)
     options.hint:SetText("Track any other item: /ezgg track [shift-click item] 10 20   ·   Untrack: /ezgg untrack [item]")
 
     options.secAddons = makeSectionHeader(body, "RECOMMENDED COMPANION ADD-ONS (OPTIONAL)")
@@ -4565,7 +4575,7 @@ local function buildOptions()
     for _, o in ipairs(FP.OPTIONAL or {}) do
         if o.url then
             local row = CreateFrame("Frame", nil, body)
-            row:SetSize(616, 22)
+            row:SetSize(OPT_W, 22)
             row.opt = o
             row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             row.status:SetPoint("LEFT", 2, 0)
@@ -4573,7 +4583,7 @@ local function buildOptions()
             row.status:SetJustifyH("LEFT")
             row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             row.desc:SetPoint("LEFT", 140, 0)
-            row.desc:SetWidth(404)
+            row.desc:SetWidth(504)
             row.desc:SetJustifyH("LEFT")
             row.desc:SetWordWrap(false)
             row.desc:SetText(o.short or o.with or "")
@@ -4595,7 +4605,7 @@ local function buildOptions()
     -- Local Forever World Data Collector (100% local & anonymous; saves to EZGGCollectedDB)
     options.secCollector = makeSectionHeader(body, "FOREVER WORLD DATA COLLECTOR  (100% LOCAL · NO PERSONAL INFO)")
     local colBox = CreateFrame("Frame", nil, body)
-    colBox:SetSize(616, 108)
+    colBox:SetSize(OPT_W, 108)
     colBox.cb = T.Checkbox(colBox, "Collect local Forever world coords (NPCs, gather nodes, quests, vendors & drops)",
         function() return not FP.Collector or FP.Collector.IsEnabled() end,
         function(v)
@@ -4615,13 +4625,13 @@ local function buildOptions()
 
     colBox.privacy = colBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colBox.privacy:SetPoint("TOPLEFT", 24, -24)
-    colBox.privacy:SetWidth(586)
+    colBox.privacy:SetWidth(686)
     colBox.privacy:SetJustifyH("LEFT")
     colBox.privacy:SetWordWrap(true)
 
     colBox.stats = colBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colBox.stats:SetPoint("TOPLEFT", 24, -56)
-    colBox.stats:SetWidth(586)
+    colBox.stats:SetWidth(686)
     colBox.stats:SetJustifyH("LEFT")
 
     colBox.viewBtn = T.Button(colBox, 104, 22, "View / Export", { small = true, primary = true })
@@ -4705,7 +4715,7 @@ local function buildOptions()
     options.secCredits = makeSectionHeader(body, "CREDITS & COMMUNITY INSPIRATIONS")
     options.creditsText = body:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     options.creditsText:SetJustifyH("LEFT")
-    options.creditsText:SetWidth(616)
+    options.creditsText:SetWidth(OPT_W)
     options.creditsText:SetWordWrap(true)
     options.creditsText:SetText(
         "|cffc8d2deLibraries:|r LibProfessionDB-1.0 (Pimptasty, MIT) & LibStub (Public Domain).\n" ..
@@ -4717,7 +4727,7 @@ end
 
 local function placeGrid(cbs, y, cols, colW)
     cols = cols or 2
-    colW = colW or 310
+    colW = colW or 358
     for i, cb in ipairs(cbs) do
         local col, line = (i - 1) % cols, math.floor((i - 1) / cols)
         cb:ClearAllPoints()
@@ -4870,11 +4880,11 @@ local function updateOptions()
         options.secAutoBuy:SetPoint("TOPLEFT", 16, y)
         options.secAutoBuy:Show()
         y = y - 24
-        y = placeGrid(options.gAutoBuy, y, 2, 310) - 2
+        y = placeGrid(options.gAutoBuy, y, 2, 358) - 2
         if options.gAutoBuyCats[1] and options.gAutoBuyCats[1]._autoKey == "ammo" and options.gAutoBuyCats[1].label then
             options.gAutoBuyCats[1].label:SetText(FP.Items.AmmoLabel())
         end
-        y = placeGrid(options.gAutoBuyCats, y, 5, 122) - 8
+        y = placeGrid(options.gAutoBuyCats, y, 5, 142) - 8
 
     elseif optionsTab == "marks" then
         options.secMarks:ClearAllPoints()

@@ -79,6 +79,7 @@ local ALLOWED_GGET = setOf({
     "UnitName", "UnitClass", "UnitRace", "UnitFactionGroup", "UnitLevel", "UnitSex",
     "UnitGUID", "UnitExists", "UnitIsDead", "UnitIsDeadOrGhost", "UnitIsGhost",
     "UnitIsEnemy", "UnitIsFriend", "UnitCanAttack", "UnitIsPlayer", "UnitIsUnit",
+    "ItemLocation", "GetLootSlotInfo",
     "UnitIsTapDenied", "UnitAffectingCombat", "UnitClassification", "UnitCreatureType", "UnitReaction", "CanLootUnit", "UnitOnTaxi",
     "UnitCreatureFamily", "UnitPlayerControlled", "UnitInParty", "UnitInRaid",
     "UnitThreatSituation", "UnitDistanceSquared", "IsItemInRange", "CheckInteractDistance",

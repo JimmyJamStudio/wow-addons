@@ -1548,7 +1548,7 @@ local function build()
 
     -- Writs tab buttons
     arrowsBtn = smallButton("Arrows", 62, function() FP.Trade.WaypointAll() end,
-        "TomTom arrows to the customers of every writ in your bags (not delivered today).")
+        "Map arrows to the customers of every writ in your bags (not delivered today).")
     arrowsBtn:SetPoint("RIGHT", search, "LEFT", -8, 0)
     nearBtn = smallButton("Nearest", 68, function()
         FP.db.writSort = FP.db.writSort == "near" and "zone" or "near"
@@ -1560,7 +1560,7 @@ local function build()
         local ids = {}
         for _, o in ipairs(shownOrders) do ids[#ids + 1] = o.id end
         FP.Trade.SearchAH(ids)
-    end, "Search the auction house for the first 10 orders listed (the nearest, when sorted by distance) that you don't hold and haven't delivered today. Uses Auctionator.", { primary = true })
+    end, "Search the Auction House for the first 10 orders listed (the nearest, when sorted by distance) that you don't hold and haven't delivered today.", { primary = true })
     writAHBtn:SetPoint("RIGHT", nearBtn, "LEFT", -6, 0)
 
     local tabDiv = T.Divider(win)
@@ -1757,6 +1757,13 @@ end
 -- The Profit list for the last profession you looked at (or your first one).
 function UI.ShowProfit()
     if not win then build() end
+    local profs = C.Professions()
+    if not profs or #profs == 0 then
+        FP:Print("No learned crafting professions found — showing Recipe Costs across all professions instead.")
+        UI.ShowTab(LOOKUP_TAB)
+        scroll:SetVerticalScroll(0)
+        return
+    end
     FP.db.craftView = "profit"
     local sel = UI.selected or FP.db.craftTab
     if type(sel) ~= "number" then sel = nil end

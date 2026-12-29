@@ -346,6 +346,60 @@ do
     fails(rows[1].sub:find("4 to get") and not rows[1].sub:find("locked"), "Hidden Enemies unlocks")
     done, FP.db.dungeons = {}, saved
 end
+-- Unending Torment: a five-part chain that starts from a boss drop inside the dungeon. The giver of
+-- parts 2-5 has nothing for you until then, so the list has to say what comes first.
+do
+    level, done, inlog = 20, { [356] = true, [99156] = true }, { [92421] = true }
+    local function rowsOf()
+        local rows, at = D.DisplayRows(byKey.lordaeron, false, false), {}
+        for i, e in ipairs(rows) do at[e.id] = i end
+        return rows, at
+    end
+    local rows, at = rowsOf()
+    local first = rows[at[97288]]
+    fails(first.state == "inside" and first.where[4] == "Drop: Abominable Head (The Baron)" and first.part == "1/5",
+        "part 1 names the item and who drops it: " .. tostring(first.where[4]) .. " " .. tostring(first.part))
+    fails(at[97288] < at[97289] and at[97289] < at[97291] and at[97291] < at[97292], "chain is listed in the order you do it")
+    for _, id in ipairs({ 97289, 97291, 97292 }) do
+        fails(rows[at[id]].state == "prereq" and rows[at[id]].blocker.id == 97288, "part " .. id .. " points back to the drop")
+    end
+    fails(rows[at[97290]].state == "later", "part 3 isn't offered before part 2 is done")
+    fails(rows[at[95216]].blocker.id == 447 and rows[at[447]].state == "ready", "The New Plague shows the chain that unlocks it")
+
+    local saved = FP.db.dungeons
+    FP.db.dungeons = { lordaeron = true }
+    local lines, _, meta = D.TrackerLines()
+    local hints = 0
+    for i = 2, #lines do
+        if meta[i].sub and meta[i].sub:find("After Unending Torment (1/5)", 1, true) then hints = hints + 1 end
+    end
+    fails(hints == 3, "tracker says the later parts wait on part 1, got " .. hints)
+    FP.db.dungeons = saved
+
+    done[97288], done[97289] = true, true
+    rows, at = rowsOf()
+    fails(rows[at[97290]].state == "ready" and rows[at[97292]].blocker.id == 97290, "after part 2, part 3 is the one to get")
+end
+-- Very long chains show only their next steps.
+do
+    level, done, inlog = 45, {}, {}
+    local steps = 0
+    for _, e in ipairs(D.DisplayRows(byKey.kroldok, false, false)) do
+        if e.isPrereqStep and e.parentTitle == "Eye of Mugg" then steps = steps + 1 end
+    end
+    fails(steps == 3, "a 20-quest chain shows its next 3 steps, got " .. steps)
+    level, done, inlog = 16, {}, {}
+end
+-- Every locked quest in every dungeon can say what comes first, whatever your level or faction.
+for _, f in ipairs({ "Horde", "Alliance" }) do
+    faction, level = f, 60
+    for _, dg in ipairs(D.LIST) do
+        for _, e in ipairs(D.Quests(dg, false)) do
+            fails(e.state ~= "prereq" or e.blocker or e.blockerID, dg.name .. ": locked quest without a reason: " .. e.title)
+        end
+    end
+end
+faction, level = "Horde", 16
 fails(D.Summary(byKey.stockade).total == 0, "Horde sees 0 Alliance-only Stockade quests")
 fails(D.Summary(byKey.thanes).total == 0, "Horde sees 0 Alliance-only Hall of Thanes quests")
 fails(D.DefaultDungeonKey() == "rfc", "Lv 16 Horde defaults to Ragefire Chasm, got " .. tostring(D.DefaultDungeonKey()))
@@ -500,9 +554,63 @@ _G.UISpecialFrames = {}
 _G.CreateFrame = function(kind, name) return makeMockObj(kind, name) end
 assert(loadfile(dir .. "/Theme.lua"))("EZGG", FP)
 D.Show("rfc")
+do
+    faction, level, done, inlog = "Horde", 20, {}, {}
+    local texts = {}
+    local origMock = makeMockObj
+    makeMockObj = function(kind, name)
+        local o = origMock(kind, name)
+        if kind == "FontString" then texts[#texts + 1] = o end
+        return o
+    end
+    D.Show("lordaeron")
+    makeMockObj = origMock
+    local all = {}
+    for _, o in ipairs(texts) do all[#all + 1] = o._text end
+    all = table.concat(all, "\n")
+    fails(all:find("Locked until you finish Unending Torment (1/5) · inside the dungeon · Drop: Abominable Head (The Baron)", 1, true),
+        "window says what unlocks the next part")
+    fails(all:find("Unending Torment (2/5)", 1, true), "window numbers the parts")
+end
 D.Show("kroldok")
 D.Show("sets")
 D.Show("attune")
 fails(_G.EZGGDungeons and _G.EZGGDungeons:IsShown(), "Dungeons window with 28-dungeon sidebar builds & renders cleanly")
+
+-- Wailing Caverns: start/turn-in locations on tracker lines & AllQuestRoles / QuestTurnIn helpers
+do
+    faction, level, pClass = "Horde", 20, "HUNTER"
+    done, inlog, objs = {}, { [1487] = true, [6981] = true }, {
+        [1487] = { { text = "7/7 Deviate Ravagers slain", finished = true } },
+        [6981] = { { text = "Speak with Sputtervalve", finished = true } },
+    }
+    D.SetTracked("wc", true)
+    local wlines, _, wmeta = D.TrackerLines()
+    local sawSerpentStart, sawEradTurn, sawShardTurn, sawPreStart = false, false, false, false
+    for i, line in ipairs(wlines) do
+        local m = wmeta[i]
+        if line:find("Serpentbloom", 1, true) and m and m.sub and m.sub:find("Start:", 1, true) and m.sub:find("Apothecary Zamah", 1, true) then
+            sawSerpentStart = true
+        end
+        if line:find("Deviate Eradication", 1, true) and m and m.rail == "done" and m.sub and m.sub:find("Ebru", 1, true) and m.sub:find("The Barrens", 1, true) then
+            sawEradTurn = true
+        end
+        if line:find("The Glowing Shard", 1, true) and m and m.rail == "done" and m.sub and m.sub:find("Falla Sagewind", 1, true) and m.sub:find("The Barrens", 1, true) then
+            sawShardTurn = true
+        end
+        if m and m.questID == 865 and m.sub and m.sub:find("Start:", 1, true) and m.sub:find("Mebok Mizzyrix", 1, true) then
+            sawPreStart = true
+        end
+    end
+    fails(sawSerpentStart, "WC tracker shows Serpentbloom start NPC & zone")
+    fails(sawEradTurn, "WC tracker keeps completed Deviate Eradication with Ebru turn-in")
+    fails(sawShardTurn, "WC tracker keeps completed The Glowing Shard with Falla Sagewind turn-in")
+    fails(sawPreStart, "WC tracker shows Raptor Horns prereq start NPC & zone")
+    local allMain, allPre = D.AllQuestRoles()
+    fails(allMain[962] and allMain[1487] and allMain[6981] and allPre[865], "AllQuestRoles indexes WC main & prereq quests")
+    local shardTi = D.QuestTurnIn(6981)
+    fails(shardTi and shardTi.name == "Falla Sagewind" and shardTi.zone == "The Barrens", "QuestTurnIn resolves The Glowing Shard turn-in")
+    D.SetTracked("wc", false)
+end
 
 print("OK dungeons")

@@ -428,6 +428,129 @@ assert(exported:find('"Quest Giver Bob"', 1, true), "JSON export must contain re
 assert(not exported:find("Zugzug", 1, true) and not exported:find("Frosty", 1, true) and not exported:find("Cannons", 1, true),
     "JSON export must NEVER leak character or realm names")
 
+-- 14b. Disenchanting: which item, how often, and what came out
+do
+    local timers = {}
+    function FP:Schedule(key, _, fn) timers[key] = fn end
+    local function runTimers() local t = timers; timers = {}; for _, fn in pairs(t) do fn() end end
+
+    -- bags[slot] = item in bag 0
+    local bags = {}
+    local function gear(id, name, q, class, guid)
+        return { itemID = id, quality = q, hyperlink = "|cff1eff00|Hitem:" .. id .. "::::|h[" .. name .. "]|h|r", class = class, guid = guid }
+    end
+    _G.C_Container = {
+        GetContainerNumSlots = function(bag) return bag == 0 and 8 or 0 end,
+        GetContainerItemInfo = function(bag, slot) return bag == 0 and bags[slot] or nil end,
+    }
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    _G.C_Item = {
+        GetItemInfoInstant = function(id)
+            for _, it in pairs(bags) do if it.itemID == id then return id, "", "", "", 0, it.class, 0 end end
+        end,
+        GetDetailedItemLevelInfo = function() return 45 end,
+        GetItemGUID = function(loc) return bags[loc.slot] and bags[loc.slot].guid end,
+    }
+    _G.GetLootSlotInfo = function(i) return "icon", "name", curLoot[i] and curLoot[i].qty or 1 end
+    local function mat(id, qty, src) return { link = "|cffffffff|Hitem:" .. id .. "::::|h[Mat]|h|r", qty = qty, src = src } end
+    local function cast(target, castID) fire("UNIT_SPELLCAST_SENT", "player", target, castID or "Cast-1", 13262) end
+    curUnits, curLoot = {}, {}
+    local d = C.DB()
+
+    -- The loot names its own source item.
+    bags = { gear(9001, "Green Robe", 2, 4, "Item-1-0-AA"), gear(9002, "Blue Axe", 3, 2, "Item-1-0-BB"), gear(8000, "Grey Cloth", 0, 7, "Item-1-0-CC") }
+    cast("")
+    curLoot = { mat(11176, 3, "Item-1-0-AA"), mat(14343, 1, "Item-1-0-AA") }
+    fire("LOOT_READY"); fire("LOOT_READY") -- the same window twice is one disenchant
+    fire("LOOT_CLOSED")
+    local r = d.disenchants[9001]
+    assert(r and r.n == 1 and r.q == 2 and r.l == 45 and r.c == 4 and r.t == "Green Robe", "disenchanted item is recorded with its quality, level and class")
+    assert(r.m[11176][1] == 1 and r.m[11176][2] == 3 and r.m[14343][2] == 1, "materials are recorded with their amounts")
+
+    -- No source from the game: the cast's target name settles it.
+    cast("Green Robe")
+    curLoot = { mat(11176, 2) }
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(r.n == 2 and r.m[11176][1] == 2 and r.m[11176][2] == 5, "second disenchant of the same item adds up")
+
+    -- Neither: the one item that is now gone or locked.
+    cast(nil)
+    bags[2] = nil
+    curLoot = { mat(14344, 1) }
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(d.disenchants[9002] and d.disenchants[9002].n == 1, "item that left the bags is the one disenchanted")
+
+    -- Nothing to tell them apart: counted as unclear, not guessed.
+    bags = { gear(9003, "A", 2, 4, "Item-1-0-DD"), gear(9004, "B", 2, 4, "Item-1-0-EE") }
+    cast(nil)
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(not d.disenchants[9003] and not d.disenchants[9004] and d.meta.disenchantsUnknown == 1, "an unclear disenchant isn't pinned on an item")
+
+    -- Pressing it again mid-cast "fails" with another cast ID and must not lose the real one; a real cancel does.
+    cast("A", "Cast-7")
+    fire("UNIT_SPELLCAST_FAILED", "player", "Cast-8", 13262)
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(d.disenchants[9003] and d.disenchants[9003].n == 1, "a repeated key press doesn't cancel the disenchant")
+    cast("B", "Cast-9")
+    fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-9", 13262)
+    curLoot = { { link = "|cffffffff|Hitem:14047::::|h[Runecloth]|h|r", src = "Creature-0-1-1-1-7400-000001" } }
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(not d.disenchants[9004] and d.npcs[7400].kills == 1, "a cancelled disenchant leaves the next corpse alone")
+
+    -- A creature looted while a disenchant is pending is still a creature.
+    cast("B", "Cast-10")
+    curLoot[1].src = "Creature-0-1-1-1-7400-000002"
+    fire("LOOT_READY"); fire("LOOT_CLOSED")
+    assert(d.npcs[7400].kills == 2 and not d.disenchants[9004], "creature loot is never taken for a disenchant")
+    fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-10", 13262)
+
+    -- 14c. Drop chances: solo kills only, empty corpses included
+    local lootable, grouped, tapped = {}, false, false
+    _G.CanLootUnit = function(guid) return lootable[guid] == true, lootable[guid] == true end
+    _G.IsInGroup = function() return grouped end
+    _G.UnitIsTapDenied = function() return tapped end
+    local function kill(n, hasLoot, unseen)
+        local guid = "Creature-0-1-1-1-7500-" .. string.format("%06d", n)
+        curUnits.target = not unseen and { guid = guid, name = "Satyr", level = 50, dead = true } or nil
+        lootable[guid] = hasLoot
+        fire("PARTY_KILL", "Player-1-1", guid)
+        fakeGetTime = fakeGetTime + 1.6; runTimers()
+        fakeGetTime = fakeGetTime + 1.6; runTimers()
+        return guid
+    end
+    local function loot(guid, ...)
+        curLoot = {}
+        for i, id in ipairs({ ... }) do curLoot[i] = { link = "|cffffffff|Hitem:" .. id .. "::::|h[x]|h|r", src = guid } end
+        fire("LOOT_READY"); fire("LOOT_CLOSED")
+    end
+    local g1 = kill(1, true)
+    assert(not (d.npcs[7500] and d.npcs[7500].rate), "a corpse with loot isn't counted until you loot it")
+    loot(g1, 14047, 14047, 8952)
+    local rate = d.npcs[7500].rate
+    assert(rate.n == 1 and rate.none == 0 and rate.drops[14047] == 1 and rate.drops[8952] == 1, "two stacks on one corpse are one drop")
+    local g2 = kill(2, false)
+    assert(rate.n == 2 and rate.none == 1 and d.npcs[7500].kills == 1, "an empty corpse counts for chances, not as a looted corpse")
+
+    -- Skinning that empty corpse: leather isn't a drop. Nor on a corpse EZGG hadn't seen die.
+    loot(g2, 8170)
+    assert(rate.n == 2 and not rate.drops[8170] and not d.npcs[7500].drops[8170], "leather from an empty corpse isn't a drop")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", nil, 10768)
+    loot("Creature-0-1-1-1-7500-000099", 8170)
+    assert(d.npcs[7500].kills == 1 and not d.npcs[7500].drops[8170], "a skinning window is never loot")
+    loot("Creature-0-1-1-1-7500-000098", 8952)
+    assert(d.npcs[7500].kills == 2 and rate.n == 2, "the next corpse counts again, but only solo kills EZGG saw go into the chances")
+
+    -- Kills that can't be judged fairly stay out.
+    grouped = true;  kill(3, false); grouped = false
+    tapped = true;   kill(4, false); tapped = false
+    kill(5, false, true)
+    assert(rate.n == 2 and rate.none == 1, "group kills, other players' mobs and unseen kills are left out")
+
+    local st = C.Stats()
+    assert(st.soloKills == 2 and st.emptyKills == 1 and st.disenchants == 4 and st.disenchantsUnknown == 1, "stats count solo kills and disenchants")
+    assert(C.FormatExport():find('"disenchants":{', 1, true) and C.FormatReadable(5):find("4 disenchants", 1, true), "export and preview include disenchants")
+end
+
 -- 15. Disabled collector ignores events
 C.SetEnabled(false)
 curUnits.npc = { guid = "Creature-0-1-1-361-3001-000001", name = "Ignored NPC", level = 55 }

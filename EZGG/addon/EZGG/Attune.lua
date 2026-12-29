@@ -1067,14 +1067,8 @@ local function build()
     win = T.Window("EZGGAttune", WIDTH, 560, "Attunements & Tier 0.5")
     if T.AttachHub then T.AttachHub(win, "attune") end
 
-    local dgBtn = T.Button(win.header, 112, 22, "Dungeon quests", { small = true })
-    dgBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
-    dgBtn:SetScript("OnClick", function()
-        if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end
-    end)
-
-    local setsBtn = T.Button(win.header, 102, 22, "Dungeon Sets", { small = true })
-    setsBtn:SetPoint("RIGHT", dgBtn, "LEFT", -6, 0)
+    local setsBtn = T.Button(win.header, 108, 22, "Dungeon Sets", { small = true })
+    setsBtn:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
     setsBtn:SetScript("OnClick", function()
         if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show("sets") end
     end)

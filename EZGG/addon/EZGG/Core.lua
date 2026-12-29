@@ -342,13 +342,14 @@ FP.OPTIONAL = {
 }
 
 local HELP = {
-    "/ezgg - open the restock options",
+    "/ezgg - open the unified EZGG Hub",
     "/ezgg status - list every category and what you carry",
     "/ezgg craft - crafting planner: skill-ups ready now, missing mats, recipes to learn",
     "/ezgg profit - what each recipe you know earns at current Auction House prices",
     "/ezgg cost [name] - material cost of any recipe or enchant, any profession (/ezgg cost crusader)",
+    "/ezgg market - AH market analytics, 45-day price charts, Movers & watchlist (/ezgg market scan)",
     "/ezgg gold - gold ledger: money in and out by source (AH sales, vendors, loot, repairs...)",
-    "/ezgg goals - craft goals: shopping list, vendor and auction house buying",
+    "/ezgg goals - craft queue: shopping list, vendor and auction house buying (/ezgg craftqueue)",
     "/ezgg tracker - show or hide the on-screen goal tracker",
     "/ezgg writs - your Craftsman's Writs (where to deliver) and every order",
     "/ezgg favor - Merchant's Favor recipes: price, skill, Honored; your standing",
@@ -359,9 +360,11 @@ local HELP = {
     "/ezgg gear plan - Hunter gear swaps for 8% hit with current talents (/ezgg gear ranks compares Surefooted ranks)",
     "/ezgg gear plan base - Compare Hunter gear without enchants",
     "/ezgg gear sample - save a local gear test before and after a swap (keeps two per character)",
+    "/ezgg travel - swap mount-speed Travel Gear on/off (/ezgg travel ui to configure slots & item locks)",
     "/ezgg session - gold per hour this session (starts by itself when you farm); stop, start, history, auto",
-    "/ezgg attune - attunement steps for your faction (Onyxia), with progress and tracking",
-    "/ezgg dungeons - dungeon quest prep by faction & class (Maraudon, Sunken Temple) (/ezgg mara, /ezgg st)",
+    "/ezgg attune - attunement steps for your faction (Onyxia, Tier 0.5), with progress and tracking",
+    "/ezgg secrets - WoW: Forever secrets, hidden pets & toys with tracker pinning",
+    "/ezgg dungeons - all 28 Classic + Forever dungeon quests (Lv 13-60) by faction & class (/ezgg wc, /ezgg mara, /ezgg brd)",
     "/ezgg sets - Lv 52-60 Dungeon Sets (Tier 0, Tier 0.5 upgrade quests, BRD/Scholo) with tracker pinning",
     "/ezgg keep - items in your bags you shouldn't sell (quest turn-ins, writ orders, goal materials)",
     "/ezgg pins - quest pins on the world map and minimap: ! to pick up, ? to turn in (/ezgg pins all also pins quests Questie has, /ezgg pins low shows grey quests)",
@@ -454,7 +457,7 @@ SlashCmdList.EZGG = function(msg)
         else
             FP.Gather.Status()
         end
-    elseif cmd == "goals" or cmd == "goal" or cmd == "queue" or cmd == "shop" then
+    elseif cmd == "goals" or cmd == "goal" or cmd == "craftqueue" or cmd == "shop" then
         FP.CraftUI.ShowGoals()
     elseif cmd == "tracker" then
         local sub, q = (rest or ""):match("^(%S+)%s*(.-)$")
@@ -577,8 +580,8 @@ SlashCmdList.EZGG = function(msg)
         FP.Macros.Toggle("macros")
     elseif cmd == "ranks" or cmd == "rank" or cmd == "spells" or cmd == "spellranks" then
         if FP.Macros and FP.Macros.Show then FP.Macros.Show("ranks") end
-    elseif cmd == "travel" or cmd == "gear" then
-        if rest == "ui" or rest == "open" or cmd == "gear" then
+    elseif cmd == "travel" then
+        if rest == "ui" or rest == "open" then
             if FP.Macros and FP.Macros.Show then FP.Macros.Show("travel") end
         elseif rest == "scan" or rest == "detect" then
             if FP.Travel and FP.Travel.AutoDetect then FP.Travel.AutoDetect(true) end

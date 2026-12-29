@@ -1019,7 +1019,12 @@ local function updateTargetBadge()
         targetBadge:SetSize(22, 22)
         targetBadge:SetFrameStrata("HIGH")
         targetBadge:SetFrameLevel(15)
-        targetBadge:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -6)
+        -- Top-left keeps the icon completely clear of Rogue/Druid combo points around the TargetFrame portrait.
+        if parent == _G.TargetFrame then
+            targetBadge:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, -2)
+        else
+            targetBadge:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 2, 2)
+        end
         targetBadge.tex = targetBadge:CreateTexture(nil, "OVERLAY")
         targetBadge.tex:SetAllPoints(targetBadge)
         if targetBadge.EnableMouse then targetBadge:EnableMouse(true) end

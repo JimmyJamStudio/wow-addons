@@ -73,7 +73,16 @@ B.NoteEvent("BANKFRAME_CLOSED")
 B.CheckTaint()
 B.NoteEvent("GOSSIP_SHOW")
 taintedBy[1] = "EZGG"
+-- The game's own values on the way to the bank: one EZGG tainted, one it tainted and cleared
+-- (nil, so pairs() can't see it), one another add-on tainted.
+_G.ContainerFrameSettingsManager = { isUsingCombinedBags = true }
+_G.EventRegistry = { executingEvents = {}, deferredCallbacks = {} }
+_G.HelpTip = { framePool = {} }
+taintedBy.isUsingCombinedBags = "EZGG"
+taintedBy["ContainerFrame.OpenBag"] = "EZGG"
+taintedBy.framePool = "SomeOtherAddon"
 B.NoteEvent("BANKFRAME_OPENED")
+taintedBy.size = "EZGG" -- after the bank opened: not a cause
 for i = 1, 20 do B.NoteEvent("UPDATE_MOUSEOVER_UNIT") end
 B.NoteEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 8)
 B.NoteEvent("CHAT_MSG_WHISPER", "someone's message")
@@ -88,6 +97,12 @@ fails(#printed == n0 + 1 and printed[#printed]:find("bank", 1, true) and printed
 fails(B.notice.shown and B.notice.body.text:find("bank window", 1, true), "the notice explains the bank")
 local w = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
 fails(w.e == "TAINTED" and w.fn == "BankPanel.bankType", "logged as tainted")
+fails(w.reads == "#2 ContainerFrameSettingsManager.isUsingCombinedBags,EventRegistry.deferredCallbacks.ContainerFrame.OpenBag,"
+    .. "EventRegistry.executingEvents.ContainerFrame.OpenBag", "names what EZGG had tainted before the bank opened: " .. tostring(w.reads))
+taintedBy.isUsingCombinedBags, taintedBy["ContainerFrame.OpenBag"], taintedBy.size = nil, nil, nil
+taintedBy.bankType = nil
+fails(B.BankReads() == "none", "nothing tainted: says so: " .. B.BankReads())
+taintedBy.bankType = "EZGG"
 fails(w.bank:find("#1 after-open(map=clean tab1=clean bankType=clean)", 1, true)
     and w.bank:find("#1 after-close(map=clean tab1=clean bankType=clean)", 1, true)
     and w.bank:find("#2 detected", 1, true), "second visit retains the clean first visit and close")
@@ -103,6 +118,8 @@ fails(#printed == n0 + 1, "told once")
 for i = 1, 40 do B.NoteEvent("E" .. i) end
 B.PrintLog()
 fails(#printed == n0 + 1 + 5, "/ezgg blocked prints the last five")
+fails(printed[n0 + 2]:find("Tainted before the bank opened: #2 ContainerFrameSettingsManager", 1, true), "/ezgg blocked shows them: " .. printed[n0 + 2])
+fails(EZGGAccountDB.blocked[1].reads == nil, "only the bank warning carries them")
 
 -- Action bars that jump to the top are recorded, once, with what they were anchored to
 UIParent.GetHeight = function() return 1000 end

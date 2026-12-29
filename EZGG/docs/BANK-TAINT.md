@@ -1,6 +1,6 @@
 # Bank taint: open investigation
 
-Status: **open**, as of v0.3.47 (22 December 2026).
+Status: **open**, last updated 27 December 2026. The bank bug and the bar jump now look like two separate problems.
 
 ## The problem
 
@@ -9,7 +9,7 @@ Sometimes, when the bank opens, a value in Blizzard's bank code picks up EZGG's 
 - Right-clicking items in your bags can be refused ("EZGG tried to call UseContainerItem()") until `/reload`.
 - On 22 December 2026, on the laptop, the action bars also jumped to the top of the screen during the same bank visit. A `/reload` puts them back. The bar jump has not been proven to come from the same taint, but it happened at the same moment.
 
-It has only been seen on the laptop so far.
+The bank bug is **not** laptop-only. The desktop's log has it too, all on v0.3.45: `UseContainerItem()` refused on 20 December, and `BankPanel.bankType` tainted twice on 21 December. The bar jump has only been seen on the laptop.
 
 ### The action bar jump may be a separate problem
 
@@ -35,6 +35,16 @@ MultiBarBottomRight BOTTOMRIGHT>MainStatusTrackingBarContainer.TOPRIGHT 0,4 top=
 - The recorder now logs the XP bar too: anchor, taint, shown, alpha, height.
 - To test EZGG's part: `/ezgg xpbar` until it says "game default", then play as normal.
 - Workaround: in Edit Mode, move Action Bars 2 and 3 so they are not snapped to the XP bar, and save.
+
+**Likely cause (27 December, from reading Blizzard's code, not yet confirmed in game):**
+
+- When Edit Mode applies a layout, it first parks an XP bar that is in its default place at the top left of the screen (`EditModeSystemMixin:ApplySystemAnchor`). A second step (`UpdateBottomActionBarPositions`) moves it back down, but only for bars that are **shown**.
+- At level 60 with no faction watched, the game hides the XP bar. So it stays at the top, and any action bar snapped to it goes there too.
+- Opening Edit Mode shows the XP bar, so it gets placed properly. That matches the fix players use.
+- This depends on the layout and the level, not on the laptop. "Overall", "Shaman Laptop" and "Leveling" all snap bars to the XP bar. "Hunter 60" does not.
+- TabsMover is unlikely: its built-in list has no action bars and no XP bar. Check `extra` in the laptop's `SavedVariables\TabsMover.lua`; it is empty on the desktop.
+- To confirm: the next `BARJUMP` entry should show `MainStatusTrackingBarContainer TOPLEFT>UIParent.TOPLEFT 0,0` with `shown=false`. If it shows something else, this explanation is wrong.
+- Not known: what makes the game apply the layout again at those moments.
 
 `Blocked.lua` now watches the bottom action bars. When one jumps to the top of the screen outside Edit Mode it logs a `BARJUMP` entry: the anchor, whether you were in combat, tainted values on the bar and on Edit Mode's manager, and the events just before. Read it with `/ezgg blocked`.
 
@@ -68,20 +78,42 @@ bank:   #1 BANKFRAME_OPENED(map=clean tab1=clean bankType=clean) page=clean
 
 - **EZGG's bank handlers.** Restock, Goals, Crafting, Keep, Market, Ledger, Session and Collector all only schedule work for later, or record data. None of them touches the bank frame.
 - **Writing onto Blizzard's bag buttons.** Keep.lua keeps its markers in its own weak table, on its own host frame, and never sets fields on the item buttons.
-- **TabsMover.** It moves the bank, bag and merchant windows, but taint it caused would be reported as TabsMover, not EZGG. The player also uses it on the desktop without this problem.
+- **TabsMover.** It moves the bank, bag and merchant windows, but taint it caused would be reported as TabsMover, not EZGG.
 - **The XP bar.** Bars.lua only changes the XP/rep bar's alpha, which is not layout.
 
-## Suspects, not yet checked against Blizzard's code
+## Checked against Blizzard's code (27 December)
 
-1. **`tinsert(UISpecialFrames, ...)`** in Theme.lua (every EZGG window) and UI.lua (`EZGGPickList`). Blizzard's `CloseSpecialWindows` walks that table. If the window manager calls it while it switches from gossip to bank, it reads EZGG's entries.
-2. **Bag-marker host frames.** Keep.lua creates a child frame inside each Blizzard ContainerFrame (`CreateFrame("Frame", nil, container)`). Opening the bank opens the bags first. Check whether the container layout code reads anything from children it walks.
-3. **WorldFrame `OnMouseDown` hooks** in UI.lua and Fishing.lua, plus the `GLOBAL_MOUSE_DOWN` handlers in UI.lua and Macros.lua. A mouse click came just before the bank opened.
+The source for this exact build is public: `Gethe/wow-ui-source`, branch `forever`. No export from the game is needed.
+
+The bank opens in this order: `BankFrame_Open`, `ShowUIPanel`, `BankFrame:OnShow`, `OpenAllBags`, then `SetTab`, which writes `bankType`. So a tainted value read anywhere in the bag opening is enough.
+
+- **`UISpecialFrames`: ruled out.** Blizzard only reads it through `securecall`, which keeps the taint in.
+- **Bag markers calling `EnumerateValidItems`: unlikely.** It can write the bag's `size`, but only when that is empty, and Blizzard sets it before showing a bag. EZGG only looks at bags that are shown.
+- **Bag-marker host frames: unlikely.** Keep.lua puts a child frame inside each bag, but Blizzard's bag and bank code never walks a bag's children.
+- **Values Blizzard clears again.** `CallbackRegistry:TriggerEvent` sets and clears `executingEvents[event]` without protection. If EZGG's code is running at that moment, the cleared value may stay tainted. No EZGG code was found that sets off one of the bank's own events.
+- **Game settings and the watched faction.** Changing them from EZGG (nameplate range, fishing, Advanced Combat Logging, the battleground rep bar) fires events at once, so Blizzard's handlers run inside EZGG's code. Still possible, but no link to the bank was found.
+
+## Suspects left
+
+1. The last two points above: values Blizzard clears again, and game settings or the watched faction.
+2. **WorldFrame `OnMouseDown` hooks** in UI.lua and Fishing.lua, plus the `GLOBAL_MOUSE_DOWN` handlers in UI.lua and Macros.lua. A mouse click came just before the bank opened.
+
+## Evidence from 27–28 December 2026 (`v0.3.50`, desktop)
+
+Four new `TAINTED` entries in `EZGGAccountDB.blocked` narrowed the origin down to **the very first bag open of a session**, inside `ContainerFrameCombinedBags:Show()`:
+
+- **27 Dec 00:14 (`reads = #1 none`)**: No bags had opened before the bank visit. All watched bag fields were clean at `BANKFRAME_OPENED`, yet `BankPanel.bankType` turned `EZGG` on `#1 after-open`.
+- **28 Dec 12:19 (`reads` before bank)**: `BackpackTokenFrame.Tokens`, `BagItemSearchBox.anchorBag`, `ContainerFrame6.Items`, `ContainerFrame6.size`, `ContainerFrameSettingsManager.bagsShown` — notably **`ContainerFrameCombinedBags.size`, `.Items`, and `.shownSlots` were still clean!**
+- **27 Dec 21:45 & 28 Dec 13:49 (`reads` before bank)**: All of the above **plus** `ContainerFrameCombinedBags.Items`, `.shownSlots`, and `.size`.
+
+Comparing `28 Dec 12:19` against Blizzard's `Mainline/ContainerFrame.lua` (`forever` branch) pinpoints the exact transition:
+1. Inside `ContainerFrame_GenerateFrame(ContainerFrameCombinedBags, 0, 0)`, line 1300 (`SetBagSize`) and line 1303 (`UpdateItemSlots`) ran **clean**.
+2. Execution flipped to `EZGG`-tainted inside line 1304 (`ContainerFrameCombinedBags:Show()`)—before line 1313 (`UpdateSearchBox` → `BagItemSearchBox.anchorBag`), line 1314 (`UpdateContainerFrameAnchors` → `ContainerFrameSettingsManager.bagsShown`), line 1317 (`CheckUpdateDynamicContents` → `BackpackTokenFrame.Tokens`), and the immediately following `OpenBag(5)` (`ContainerFrame6.size` / `.Items`).
+3. On subsequent bag opens, `bagsShown` is already tainted, so `ContainerFrameCombinedBags.size / shownSlots / Items` pick up taint too. When the bank later opens, `BankFrame:OnShow` calls `OpenAllBags()` and then `SetTab()` writes `BankPanel.bankType` tainted.
 
 ## Next steps
 
-1. Get Blizzard's interface code for this client build. Launch WoW with `-console`, then at the login screen press the backquote key (`` ` ``) and run `exportInterfaceFiles code`. The files land in `_forever_\BlizzardInterfaceCode`. Trace everything that runs from `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` (Banker) to the line that sets `BankPanel.bankType`, including `ShowUIPanel` and `OpenAllBags`. List every global or table field it reads.
-2. Compare that list with what EZGG writes: the `UISpecialFrames` entries, child frames of Blizzard frames, and hooks.
-3. To isolate a suspect without a code change, the player can test with the suspect turned off. For example, untick "Show keep badges on bag slots" in EZGG's settings, then do several bank visits on the laptop. With the badges off and no locked items in the bags, Keep.lua creates no host frames inside the bags.
-4. When it happens again, before `/reload`: run `/ezgg blocked` and `/bugsack show`. If you can, also note what was open (bags, EZGG windows, map) and whether a mount, pet or fishing was involved.
+1. Run `/console taintLog 1`, `/reload`, open bags (`B`) and/or open the bank, then `/console taintLog 0`. `Logs\taint.log` will record the exact `Execution tainted by EZGG while reading ...` line inside `ContainerFrameCombinedBags:Show()`.
+2. Once the exact field/hook is named in `taint.log`, fix the root write/hook in EZGG.
 
 Logs live in `WTF\Account\<account>\SavedVariables\EZGG.lua` (`EZGGAccountDB.blocked`) and `!BugGrabber.lua`. `tools/check-bugs.ps1 -WowRoot <WoW _forever_ folder>` scans the BugGrabber records.

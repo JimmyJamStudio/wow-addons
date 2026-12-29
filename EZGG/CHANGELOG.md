@@ -9,6 +9,10 @@ All notable changes to **EZGG** are documented in this file.
 - **More items EZGG tells you not to sell or delete:** Argent Dawn, Timbermaw, Thorium Brotherhood, Ravenholdt and Cenarion Circle turn-ins, Winterspring E'ko, the Cenarion Beacon, and anything an unfinished secret still needs. Rep items lose their mark once you're Exalted.
 - **The Cache of Mau'ari can't be deleted by accident.** E'ko only drops while you carry it, so EZGG locks it. Use `/ezgg unlock` if you really want it gone.
 - **Secrets remember items you've handed in,** so a finished step no longer opens again when the next one uses up its item.
+- **Dungeon quests that are locked now say what comes first.** Unending Torment, for example, showed Master Apothecary Faranell as the giver when he has nothing for you yet: the chain starts from the Abominable Head that The Baron drops in Ruins of Lordaeron. Chains are numbered (1/5) and listed in the order you do them, in the tracker too.
+- **Quests that start from an item name the item and what drops it**, in every leveling dungeon, instead of only "Inside dungeon". Quests that need a chain from outside the dungeon now list those steps, with arrows. City of Dalaran has three more Alliance quests.
+- **EZGG records what items disenchant into**, to work out later whether something is worth more to a vendor or as materials. It saves the item and the materials, never your name.
+- **Fairer drop chances:** EZGG now also counts your solo kills that had nothing on them. Leather skinned from an empty corpse no longer counts as a drop. `/ezgg collect` shows how many it has.
 - Item text EZGG saves no longer includes the "Made by" line of crafted gear, which holds a player's name.
 - **Lures: vendors now offer the strongest one your Fishing skill can use**, not the cheapest. You can also choose which lure to buy, from the arrow on the vendor panel or under Buy at vendors in `/ezgg`.
 - **Turning the Argent Dawn button off no longer puts on your Carrot on a Stick.** If you rode with the Commission on, EZGG forgot which trinket it had replaced. It now remembers your real one, and never picks mount gear instead. Turning Dawn on while mounted now keeps it on when you dismount.
@@ -16,6 +20,7 @@ All notable changes to **EZGG** are documented in this file.
 - **EZGG saves the gear in your bags and your talents** when you log out or `/reload`, next to the bank gear it already kept, so you can compare sets outside the game. It stays on your computer.
 - `/ezgg gear plan base` compares Hunter gear without enchants, so an unenchanted upgrade isn't hidden by the enchant on your old piece. On other classes the gear plan now says it only covers Hunters so far.
 - `/ezgg talents` now lists the talents you've picked, and a respec is recorded right away.
+- `/ezgg blocked` records more when EZGG gets in the way of the bank, to help find the cause of bag right-clicks failing.
 
 ## [0.3.50] - 2026-12-23
 

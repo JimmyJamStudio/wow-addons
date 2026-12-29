@@ -540,8 +540,8 @@ function R.Update()
     for i,b in ipairs(win.raids) do b:SetActive(db.raid==i) end
     win.minimum:SetActive(not db.full)
     win.full:SetActive(db.full)
-    win.role:SetText(UnitClass("player").."  /  "..p.name..(auto and "  |cff8a909e(auto)|r" or "")
-        ..(#R.Specs(class)>1 and "  >" or ""))
+    win.role:SetText("|cff8a909eSpec:|r "..UnitClass("player").." / "..p.name..(auto and "  |cff8a909e(auto)|r" or "")
+        ..(#R.Specs(class)>1 and "  |cff33f29e(switch >)|r" or ""))
     win.note:SetText(raids[db.raid][2])
     local CL=FP.CombatLog
     if CL then

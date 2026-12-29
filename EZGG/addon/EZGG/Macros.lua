@@ -1984,6 +1984,7 @@ local function build()
     local scanBtn = T.Button(ranksPane, 94, 22, "Scan Bars", { small = true })
     scanBtn:SetPoint("LEFT", rankUpgradeAllBtn, "RIGHT", 6, 0)
     scanBtn:SetScript("OnClick", function() Macros.Update() end)
+    ranksPane.scanBtn = scanBtn
 
     rankResetIgnBtn = T.Button(ranksPane, 108, 22, "Reset Ignored", { small = true })
     rankResetIgnBtn:SetPoint("LEFT", scanBtn, "RIGHT", 6, 0)
@@ -1992,7 +1993,7 @@ local function build()
     rankNotifyCB = T.Checkbox(ranksPane, "Auto-popup after training",
         function() return rankDB().autoNotify ~= false end,
         function(v) rankDB().autoNotify = v end, { small = true })
-    rankNotifyCB:SetPoint("LEFT", rankResetIgnBtn, "RIGHT", 10, 0)
+    rankNotifyCB:SetPoint("LEFT", scanBtn, "RIGHT", 12, 0)
 
     rankStatusText = ranksPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     rankStatusText:SetPoint("TOPLEFT", 16, -62)
@@ -2026,6 +2027,11 @@ local function updateRanksPane()
     end
     if rankResetIgnBtn then
         rankResetIgnBtn:SetShown(ignoredCount > 0)
+    end
+    if rankNotifyCB and ranksPane and ranksPane.scanBtn then
+        rankNotifyCB:ClearAllPoints()
+        local anchor = (ignoredCount > 0 and rankResetIgnBtn) or ranksPane.scanBtn
+        rankNotifyCB:SetPoint("LEFT", anchor, "RIGHT", 12, 0)
     end
     if rankStatusText then
         if activeCount > 0 then
