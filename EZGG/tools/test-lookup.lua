@@ -106,4 +106,51 @@ end
 local slots = {}
 for _, s in ipairs(FP.Crafting.GroupRecipesBySet(333, (P.Lookup({}, 333))[1].list)) do slots[s.name] = #s.items end
 fails((slots["Weapon Enchants"] or 0) > 5 and (slots["Boots Enchants"] or 0) > 3, "Enchants are grouped by slot")
+-- Exercise the real profession catalog, including Dawn Armor (the AH may
+-- be the only known source of its pattern). A recent scan of unrelated
+-- items must not hide profit estimates for recipes with older prices.
+do
+    assert(loadfile(dir .. "/SourceFixes.lua"))("EZGG", FP)
+    local lib = FP.Crafting.Lib()
+    FP.ApplySourceFixes(lib)
+    for _, prof in ipairs(P.LOOKUP_PROFS) do
+        local id, recipe
+        for spell, r in pairs(lib:GetRecipes(prof.id)) do
+            if r.craftedItemId and r.reagents and next(r.reagents) and not r.requiredSpec
+                and (not id or spell < id) and (r.requiredSkill or 0) <= 300
+                and not lib:IsHiddenRecipe(spell) and not lib:IsAutoTaughtRecipe(spell)
+                and (prof.id ~= 165 or spell == 1255015)
+                and (lib:GetRecipeItem(spell) or P.LearnCost(lib, spell, "Horde")) then
+                id, recipe = spell, r
+            end
+        end
+        fails(recipe, "Expected an item recipe for " .. prof.name)
+        local pattern = lib:GetRecipeItem(id)
+        ah = {}
+        for mat in pairs(recipe.reagents) do ah[mat] = {p=10} end
+        if pattern then ah[pattern] = {p=5000} end
+        ah[recipe.craftedItemId] = {p=1000000}
+        local function estimate()
+            for _, row in ipairs(P.Learnable({id=prof.id, skill=300})) do
+                if row.id == id then return row end
+            end
+            fails(false, "Missing " .. prof.name .. " recipe " .. id)
+        end
+        fails(not estimate().stale, prof.name .. " fresh estimate")
+        local mat = next(recipe.reagents)
+        ah[mat].stale = true
+        local old = estimate()
+        fails(old.stale and P.LearnText(old):find("Old prices") and not P.LearnTip(old):find("today's prices"),
+            prof.name .. " old material warning")
+        ah[mat].stale = false
+        ah[recipe.craftedItemId].stale = true
+        if pattern then ah[pattern].stale = true end
+        old = estimate()
+        fails(old.stale and old.profit > 0, prof.name .. " keeps older estimates")
+        if prof.id == 165 then
+            fails(old.name == "Dawn Armor" and old.itemID == 252483 and old.req == 300
+                and not old.needsSkill and old.learn.itemID == 252892, "Dawn Armor is learnable at 300")
+        end
+    end
+end
 print("OK test-lookup (" .. total .. " recipes)")

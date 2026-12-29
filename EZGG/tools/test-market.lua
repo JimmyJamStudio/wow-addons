@@ -492,6 +492,39 @@ do
     _G.AuctionHouseFrame.ItemSellFrame = nil
 end
 
+-- A failed page is retried once. If still interrupted, keep partial prices
+-- but never advertise a complete scan or replace its timestamp and totals.
+do
+    local realTimer, retry = _G.C_Timer
+    _G.C_Timer = { After = function(_, fn) retry = fn end }
+    local db = M.DB()
+    local full, total, scans = db.lastFullScan, db.lastScanTotal, db.scanCount
+    nowT = nowT + 10
+    hasFull = false
+    M.StartFullScan()
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch1)
+    local requested = moreRequested
+    fire("AUCTION_HOUSE_BROWSE_FAILURE")
+    fails(M.ScanState().active and retry, "retry on partial browse failure")
+    retry()
+    fails(moreRequested == requested + 1, "next page requested again")
+    fire("AUCTION_HOUSE_BROWSE_FAILURE")
+    fails(not M.ScanState().active and db.partialScan and M.GetRecord(13468).last == nowT,
+        "partial scan saves the item and warns")
+    fails(db.lastFullScan == full and db.lastScanTotal == total and db.scanCount == scans,
+        "partial results leave last complete scan intact")
+    M.StartFullScan()
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", batch1)
+    fire("AUCTION_HOUSE_BROWSE_FAILURE")
+    retry()
+    hasFull = true
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    retry() -- the timeout for the retried page must leave the completed scan alone
+    fails(not db.partialScan and db.lastFullScan == nowT and db.scanCount == scans + 1,
+        "next full scan clears the warning")
+    _G.C_Timer = realTimer
+end
+
 -- 8. Built-in AH Shopping List: Crafting Queue mats + Custom items + 1-click AH Search & Qty Prefill + Auto-Checkoff!
 FP.Goals = {
     Shopping = function()

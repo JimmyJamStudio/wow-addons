@@ -977,8 +977,8 @@ function UI.Update()
     UI.UpdateScanBar()
     win.tipBtn:SetText((root.tooltips ~= false) and "Tooltips: ON" or "Tooltips: OFF")
     win.tipBtn:SetActive(root.tooltips ~= false)
-    win.statusText:SetText(string.format("%d items · Last scan: %s",
-        Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
+    win.statusText:SetText(rdb.partialScan and "|cffffb84dIncomplete scan · Scan AH again|r"
+        or string.format("%d items · Last full scan: %s", Mk.CountItems(), Mk.FormatAge(rdb.lastFullScan)))
     if win.goldBtn then win.goldBtn:SetActive(FP.Ledger and FP.Ledger.IsPanelShown() or false) end
     if win.houseBtn then
         win.houseBtn:SetText(Mk.HouseName())

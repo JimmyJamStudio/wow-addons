@@ -1753,6 +1753,7 @@ local function finishScan(isFull)
     end
     local rdb = M.DB()
     if isFull and updated > 0 then
+        rdb.partialScan = nil
         rdb.lastFullScan = nowT
         rdb.scanCount = (rdb.scanCount or 0) + 1
         if scanState.cursor and scanState.cursor > 0 then
@@ -1781,6 +1782,15 @@ local function finishScan(isFull)
     if FP.MarketUI and FP.MarketUI.UpdateShopping then FP.MarketUI.UpdateShopping() end
     if FP.MarketUI and FP.MarketUI.Update then FP.MarketUI.Update() end
     if FP.Goals and FP.Goals.Update then FP.Goals.Update() end
+    if FP.CraftUI and FP.CraftUI.Update then FP.CraftUI.Update() end
+    return updated
+end
+
+-- Keep prices we actually received without advancing the last full scan.
+local function interruptedScan()
+    M.DB().partialScan = true
+    local updated = finishScan(false)
+    FP:Print(string.format("|cffffb84dIncomplete AH scan.|r %d items updated. Press Scan AH again to refresh the rest.", updated))
 end
 
 local function processAuctionChunk()
@@ -1969,7 +1979,8 @@ local function sendModernBrowseStart()
         return
     end
     scanState.pendingStart = false
-    pcall(C_AuctionHouse.SendBrowseQuery, { searchString = "", sorts = {}, filters = {}, itemClassFilters = {} })
+    local ok = pcall(C_AuctionHouse.SendBrowseQuery, { searchString = "", sorts = {}, filters = {}, itemClassFilters = {} })
+    if not ok then interruptedScan() end
 end
 
 local function requestNextModernBatch()
@@ -1977,12 +1988,15 @@ local function requestNextModernBatch()
     if C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults then
         local okF, full = pcall(C_AuctionHouse.HasFullBrowseResults)
         if okF and full then
+            -- A failed browse may leave "full" set on the now-closed result set.
+            if scanState.failedPage then return interruptedScan() end
             finishScan(true)
             return
         end
     end
     if not (C_AuctionHouse and C_AuctionHouse.RequestMoreBrowseResults) then
-        finishScan(true)
+        if C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults then interruptedScan()
+        else finishScan(true) end
         return
     end
     if not scanMayRequest() then
@@ -1991,7 +2005,14 @@ local function requestNextModernBatch()
         return
     end
     scanState.pendingMore = false
-    pcall(C_AuctionHouse.RequestMoreBrowseResults)
+    if not pcall(C_AuctionHouse.RequestMoreBrowseResults) then
+        interruptedScan()
+    elseif scanState.failedPage and C_Timer and C_Timer.After then
+        local agg = scanState.agg
+        C_Timer.After(15, function()
+            if scanState.active and scanState.agg == agg and scanState.failedPage then interruptedScan() end
+        end)
+    end
 end
 
 local function handleModernBrowseBatch(results)
@@ -2004,10 +2025,11 @@ local function handleModernBrowseBatch(results)
             -- "request more"). Only finish if the server says that was everything.
             if C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults then
                 local okF, full = pcall(C_AuctionHouse.HasFullBrowseResults)
-                if okF and full then finishScan(true) end
+                if okF and full and not scanState.failedPage then finishScan(true) end
             end
             return
         end
+        scanState.failedPage = false
         scanState.stage = "processing"
         scanState.batches = (scanState.batches or 0) + 1
         scanState.cursor = scanState.cursor + added
@@ -2060,6 +2082,8 @@ function M.StartFullScan()
     scanState.stage        = "querying"
     scanState.cursor       = 0
     scanState.batches      = 0
+    scanState.retried      = false
+    scanState.failedPage   = false
     scanState.pendingStart = false
     scanState.pendingMore  = false
     scanState.agg          = {}
@@ -2442,11 +2466,17 @@ end)
 
 FP:On("AUCTION_HOUSE_BROWSE_FAILURE", function()
     if not (scanState.active and scanState.mode == "modern") then return end
-    if scanState.cursor and scanState.cursor > 0 then
-        finishScan(true)
+    -- Retry a failed page once per scan, respecting the Sell tab and AH throttle.
+    if scanState.cursor > 0 and not scanState.retried and C_Timer and C_Timer.After then
+        scanState.retried, scanState.failedPage = true, true
+        local agg, batches = scanState.agg, scanState.batches
+        C_Timer.After(1, function()
+            if scanState.active and scanState.agg == agg and scanState.batches == batches then
+                requestNextModernBatch()
+            end
+        end)
     else
-        FP:Print("|cffffd240EZGG Market:|r Auction House scan interrupted — try clicking Scan AH again.")
-        M.CancelScan()
+        interruptedScan()
     end
 end)
 

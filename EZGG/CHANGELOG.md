@@ -4,6 +4,14 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.51] - 2026-12-29
+
+- **Home** shows your quest count, a suggested dungeon, crafting progress and profession cooldowns. Type `/ezgg home` for shortcuts or `/ezgg tour` for a five-step walkthrough. The Hub still remembers your last tab.
+- **Settings → Simple & Search** puts everyday controls together. Search for a feature like fishing, travel gear or quest pins to jump to it. You can turn off one-time chat tips here.
+- **The new welcome screen** lets you start playing right away and choose whether to keep the Blizzard and Questie quest lists visible. Reopen it with `/ezgg welcome`.
+- **Crafting → Profit** keeps learnable recipes like Dawn Armor visible when prices are over a week old. Fresh estimates come first. Hover an **Old prices** row to see when the items were listed.
+- **Market** retries a failed auction page once. If the scan remains incomplete, EZGG keeps the prices it received and warns you to scan again. The last full scan time stays unchanged.
+
 - **New secret: the Scarlet Hearthstone toy.** `/ezgg secrets` shows where players found it, with an arrow to Tyr's Hand. Pin it and EZGG marks High General Abbendis when you target or hover over the rare. It checks itself off once you've learned the toy.
 - **Six more secrets in `/ezgg secrets`:** the Ghost Katana, the Night Watchman's Torch, the Alcaz Operative Insignia and Traveler's Symbols toys, the Red Bag questline and the full Dawn Waker chain. The steps come from player guides, with arrows wherever the location is known.
 - **More items EZGG tells you not to sell or delete:** Argent Dawn, Timbermaw, Thorium Brotherhood, Ravenholdt and Cenarion Circle turn-ins, Winterspring E'ko, the Cenarion Beacon, and anything an unfinished secret still needs. Rep items lose their mark once you're Exalted.

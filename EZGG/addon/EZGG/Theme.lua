@@ -2469,6 +2469,7 @@ local hubSwitching = false
 
 T.HUB_W, T.HUB_H = 926, 586
 local HUB_TABS = {
+    { key = "home", label = "Home", icon = T.ICON.ZONE, tip = "Your progress, shortcuts and quick tour.", open = function() FP.UI.ShowHome() end },
     { key = "dungeons", label = "Dungeons",      icon = T.ICON.DUNGEON,  tip = "All 28 Classic + Forever Lv 13-60 dungeon quest checklists, prereq chains, and 23 Dungeon Sets.", open = function() if FP.Dungeons and FP.Dungeons.Show then FP.Dungeons.Show() end end },
     { key = "raids", label = "Raids", icon = T.ICON.READY, tip = "Raid readiness, equipment and supplies for your class.", open = function() FP.Raid.Show() end },
     { key = "attune",   label = "Attunements",   icon = T.ICON.ATTUNE,   tip = "Step-by-step Onyxia's Lair, Tier 0.5, MC & BWL attunement chains.", open = function() if FP.Attune and FP.Attune.Show then FP.Attune.Show() end end },
@@ -2605,7 +2606,7 @@ function T.AttachHub(win, activeKey)
             fs:SetShadowColor(0, 0, 0, 0.92)
         end
         local ic = T.IconTag(def.icon, 12)
-        fs:SetText(ic .. " " .. def.label)
+        fs:SetText(def.key == "home" and def.label or (ic .. " " .. def.label))
         local textW = math.ceil((fs.GetStringWidth and fs:GetStringWidth() or 54))
         totalTextW = totalTextW + textW
 
@@ -2646,7 +2647,7 @@ function T.AttachHub(win, activeKey)
             GameTooltip:Show()
         end)
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        tabBtns[#tabBtns + 1] = { btn = btn, textW = textW }
+        tabBtns[#tabBtns + 1] = { btn = btn, textW = textW, fs = fs, label = def.label }
     end
 
     -- Auto-fit tab padding & gaps to the window width so the rightmost tab never clips.
@@ -2664,7 +2665,9 @@ function T.AttachHub(win, activeKey)
     local prev = sep
     for idx, tb in ipairs(tabBtns) do
         local w = math.floor((tb.textW + pad) * scale)
+        if scale < 1 then tb.fs:SetText(tb.label) end
         tb.btn:SetWidth(math.max(w, 40))
+        tb.fs:SetWidth(math.max(w, 40) - 2)
         tb.btn:SetPoint("LEFT", prev, "RIGHT", idx == 1 and 6 or gap, 0)
         prev = tb.btn
     end
@@ -2672,6 +2675,7 @@ function T.AttachHub(win, activeKey)
     -- Sync position on drag & hide other Hub windows automatically when this one opens.
     win:HookScript("OnDragStop", function(self) saveHubPosition(self) end)
     win:HookScript("OnShow", function(self)
+        if FP.db then FP.db.lastHubTab = activeKey end
         if not hubSwitching then
             for k, w in pairs(hubWindows) do
                 if k ~= activeKey and w and w:IsShown() then

@@ -743,10 +743,11 @@ local function buildProfit(prof, text)
 
     -- Recipes you don't know yet that would make money: where to learn them and the payback.
     -- Split by whether your skill is high enough yet; each list is ranked by profit.
-    local learnable, later = {}, {}
+    local learnable, later, oldPrices = {}, {}, 0
     for _, e in ipairs(P.Learnable(prof)) do
         local hay = (e.name or P.ItemName(e.itemID)):lower()
         if needle == "" or hay:find(needle, 1, true) then
+            if e.stale then oldPrices = oldPrices + 1 end
             local into = e.needsSkill and later or learnable
             into[#into + 1] = e
         end
@@ -780,10 +781,13 @@ local function buildProfit(prof, text)
             end,
         }
     end
+    if oldPrices > 0 then
+        addLine("note", "|cffffb84dOld prices|r  Over a week old. A new scan only updates listed items. Hover to see price ages.")
+    end
     addSection("Recipes you could learn now", learnable, learnRow,
         needle ~= "" and "No learnable money makers match." or
         (#later > 0 and "Nothing you can learn at your skill makes a profit yet. See the next list."
-            or string.format("No recipe you don't know (up to %d skill above yours) makes a profit at the prices EZGG has seen.", P.LEARN_AHEAD)),
+            or "No qualifying estimates. Check Recipe Costs for missing prices or use Scan AH at the auction house."),
         key .. "learn", false)
     if #later > 0 then
         addSection("Recipes you could learn with a little more skill",

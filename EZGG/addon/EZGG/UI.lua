@@ -293,7 +293,7 @@ end
 local function dot(on) return on and "|cff33f29e•|r " or "|cff586070•|r " end
 
 function UI.ToggleHub()
-    -- If any Hub window is already open, close it cleanly; otherwise open the last-used Hub tab (defaulting to Dungeons, the first tab).
+    -- If any Hub window is already open, close it cleanly; otherwise open the last-used Hub tab (defaulting to Home).
     if FP.Theme and FP.Theme._hubWindows then
         local closedAny = false
         for _, w in pairs(FP.Theme._hubWindows) do
@@ -304,7 +304,7 @@ function UI.ToggleHub()
         end
         if closedAny then return end
     end
-    local key = (FP.db and FP.db.lastHubTab) or "dungeons"
+    local key = (FP.db and FP.db.lastHubTab) or "home"
     if FP.Theme and FP.Theme.OpenHub then
         FP.Theme.OpenHub(key)
     elseif FP.Dungeons and FP.Dungeons.Show then
@@ -3818,9 +3818,10 @@ function UI.ShowCollectorViewer(mode)
     collectorViewer.Populate(mode)
 end
 
-local optionsTab = "hud"
+local optionsTab = "simple"
 
 local OPTIONS_TABS = {
+    { key = "simple", label = "Simple & Search", icon = T.ICON.ZONE },
     { key = "hud",     label = "HUD & Style",    icon = T.ICON.SETTINGS },
     { key = "restock", label = "Restock & Bags", icon = T.ICON.BAG },
     { key = "marks",   label = "Alerts & Marks", icon = T.ICON.ALERT },
@@ -3887,11 +3888,14 @@ local function buildOptions()
     sideDiv:SetPoint("TOPRIGHT"); sideDiv:SetPoint("BOTTOMRIGHT"); sideDiv:SetWidth(1)
     sideDiv:SetColorTexture(1, 1, 1, 0.08)
 
+    local advanced = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    advanced:SetPoint("TOPLEFT", 14, -57)
+    advanced:SetText("ADVANCED")
     options.sideBtns = {}
     for idx, def in ipairs(OPTIONS_TABS) do
         local b = CreateFrame("Button", nil, side)
         b:SetSize(142, 30)
-        b:SetPoint("TOPLEFT", 4, -10 - (idx - 1) * 33)
+        b:SetPoint("TOPLEFT", 4, -10 - (idx - 1) * 33 - (idx > 1 and 36 or 0))
         local bg = b:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
@@ -3935,6 +3939,14 @@ local function buildOptions()
     scroll:SetScrollChild(body)
     options.scroll = scroll
     options.body = body
+    options.simple = UI.BuildSimpleOptions(options, function(tab, section)
+        UI.ShowOptions(tab)
+        local target = options[section]
+        if target and body:GetTop() and target:GetTop() then
+            scroll:SetVerticalScroll(math.min(math.max(0, body:GetTop() - target:GetTop() - 10),
+                math.max(0, body:GetHeight() - scroll:GetHeight())))
+        end
+    end)
 
     local moveBtn = T.Button(options.header, 86, 22, "Move HUD", { small = true, primary = true })
     moveBtn:SetPoint("RIGHT", options.close, "LEFT", -8, 0)
@@ -4743,7 +4755,7 @@ local function hideList(list)
     for _, item in ipairs(list) do if item and item.Hide then item:Hide() end end
 end
 
-local function updateOptions()
+function UI.UpdateOptions()
     if not (options and options:IsShown()) then return end
 
     -- Sync left sidebar active state
@@ -4783,7 +4795,11 @@ local function updateOptions()
 
     local y = -10
 
-    if optionsTab == "hud" then
+    options.simple:SetShown(optionsTab == "simple")
+    if optionsTab == "simple" then
+        options.simple.refresh()
+        y = -options.simple:GetHeight()
+    elseif optionsTab == "hud" then
         options.secPresets:ClearAllPoints()
         options.secPresets:SetPoint("TOPLEFT", 16, y)
         options.secPresets:Show()
@@ -5008,12 +5024,13 @@ local function updateOptions()
     end
 
     options.body:SetHeight(math.max(-y + 16, 440))
-    options:SetHeight(520)
+    options:SetHeight(T.HUB_H)
 end
 
 function UI.ShowOptions(tab)
     if tab then optionsTab = tab end
     if not options then buildOptions() end
+    if tab then options.scroll:SetVerticalScroll(0) end
     options:Show()
     FP:Refresh()
 end
@@ -5032,7 +5049,7 @@ end
 function UI.Update()
     updateCounter()
     UI.UpdateMountButton()
-    updateOptions()
+    UI.UpdateOptions()
 end
 
 ---------------------------------------------------------------------------
@@ -5304,220 +5321,4 @@ local function registerBlizzOptions()
 end
 
 ---------------------------------------------------------------------------
--- First-Time Welcome & Quick-Start Card (/ezgg welcome)
--- Shows once on brand-new characters so first-time users can pick a HUD
--- preset, hide Blizzard's default tracker if desired, auto-detect Travel
--- Gear, and jump right into the Hub without guessing slash commands.
----------------------------------------------------------------------------
-local welcomeWin
-
-function UI.ShowWelcome()
-    if not welcomeWin then
-        local w = T.Window("EZGGWelcome", 564, 438, "Welcome to EZGG")
-        w:SetFrameStrata("DIALOG")
-        w:SetScript("OnHide", function()
-            if FP.db then FP.db.welcomed = true end
-        end)
-
-        -- Brand hero header
-        local logo = w:CreateTexture(nil, "OVERLAY")
-        logo:SetSize(44, 44)
-        logo:SetPoint("TOPLEFT", 18, -50)
-        logo:SetTexture(LOGO_TEX)
-        logo:SetTexCoord(0, 1, 0, 1)
-
-        local hTitle = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        hTitle:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -2)
-
-        local hSub = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        hSub:SetPoint("TOPLEFT", hTitle, "BOTTOMLEFT", 0, -4)
-        hSub:SetWidth(468)
-        hSub:SetJustifyH("LEFT")
-        hSub:SetWordWrap(true)
-
-        local d1 = T.Divider(w, 528)
-        d1:SetPoint("TOPLEFT", 18, -106)
-
-        -- Step 1: 1-Click Theme / Window Skin
-        local s1 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        s1:SetPoint("TOPLEFT", 18, -116)
-
-        w.skinBtns = {}
-        local skins = T.WINDOW_SKINS or {}
-        local nSkins = math.max(#skins, 1)
-        local skGap = 6
-        local skW = math.floor((528 - skGap * (nSkins - 1)) / nSkins)
-        for idx, sk in ipairs(skins) do
-            local sb = T.Button(w, skW, 28, sk.label, { small = true })
-            sb:SetPoint("TOPLEFT", 18 + (idx - 1) * (skW + skGap), -136)
-            sb._skinKey = sk.key
-            local skinKey = sk.key
-            sb:SetScript("OnClick", function()
-                if FP.db then FP.db.windowSkin = skinKey end
-                if T.ApplyAllWindowSkins then T.ApplyAllWindowSkins() end
-                FP:Refresh()
-                if w._sync then w._sync() end
-            end)
-            sb:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-                GameTooltip:AddLine(sk.label, 0.2, 0.95, 0.62)
-                GameTooltip:AddLine(sk.desc or "", 0.86, 0.90, 0.96, true)
-                GameTooltip:Show()
-            end)
-            sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            w.skinBtns[idx] = sb
-        end
-
-        -- Step 2: 1-Click HUD Presets
-        local s2 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        s2:SetPoint("TOPLEFT", 18, -176)
-
-        w.presetBtns = {}
-        local presets = T.HUD_PRESETS or {}
-        local nPre = math.max(#presets, 1)
-        local preGap = 6
-        local preW = math.floor((528 - preGap * (nPre - 1)) / nPre)
-        for idx, p in ipairs(presets) do
-            local pb = T.Button(w, preW, 28, p.label, { small = true })
-            pb:SetPoint("TOPLEFT", 18 + (idx - 1) * (preW + preGap), -196)
-            pb._preset = p
-            local pk = p.key
-            pb:SetScript("OnClick", function()
-                if T.ApplyHUDPreset then T.ApplyHUDPreset(pk) end
-                if w._sync then w._sync() end
-            end)
-            pb:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-                GameTooltip:AddLine(p.label, 0.2, 0.95, 0.62)
-                GameTooltip:AddLine(p.desc or "", 0.86, 0.90, 0.96, true)
-                GameTooltip:Show()
-            end)
-            pb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            w.presetBtns[idx] = pb
-        end
-
-        -- Step 3: Universal Quick Setup (3 essentials, zero clutter)
-        local s3 = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        s3:SetPoint("TOPLEFT", 18, -236)
-
-        local function trDB() FP.db.tracker = FP.db.tracker or {}; return FP.db.tracker end
-        w.cbHideExt = T.Checkbox(w, "Use EZGG Tracker instead of Blizzard / Questie on-screen tracker",
-            function() return trDB().hideBlizzTracker and true or false end,
-            function(v)
-                trDB().hideBlizzTracker = v
-                if FP.Goals and FP.Goals.ApplyExternalTrackerHide then FP.Goals.ApplyExternalTrackerHide() end
-            end, { small = true })
-        w.cbHideExt:SetPoint("TOPLEFT", 20, -256)
-
-        w.cbKeep = T.Checkbox(w, "Don't-Sell Guard — auto-lock quest items, craft mats & profession tools",
-            function() return FP.db.keep and FP.db.keep.on ~= false end,
-            function(v)
-                FP.db.keep = FP.db.keep or {}
-                FP.db.keep.on = v
-                if FP.Keep and FP.Keep.Changed then FP.Keep.Changed() end
-            end, { small = true })
-        w.cbKeep:SetPoint("TOPLEFT", 20, -280)
-
-        w.cbTravel = T.Checkbox(w, "Auto-swap mount-speed Travel Gear when mounting",
-            function() FP.db.travel = FP.db.travel or { autoSwap = true, slots = {}, savedNormal = {} }; return FP.db.travel.autoSwap ~= false end,
-            function(v) FP.db.travel = FP.db.travel or { slots = {}, savedNormal = {} }; FP.db.travel.autoSwap = v end,
-            { small = true })
-        w.cbTravel:SetPoint("TOPLEFT", 20, -304)
-
-        local detectBtn = T.Button(w, 126, 20, "Auto-detect gear", { small = true })
-        detectBtn:SetPoint("TOPRIGHT", -18, -303)
-        detectBtn:SetScript("OnClick", function()
-            if FP.Travel and FP.Travel.AutoDetect then FP.Travel.AutoDetect(true) end
-        end)
-        detectBtn:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Auto-Detect Mount Gear", 1, 1, 1)
-            GameTooltip:AddLine("Scans your bags & gear for Carrot on a Stick, Mithril Spurs, and Riding Skill Gloves.", 0.85, 0.88, 0.94, true)
-            GameTooltip:Show()
-        end)
-        detectBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-        local privNote = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        privNote:SetPoint("TOPLEFT", 20, -334)
-        privNote:SetWidth(524)
-        privNote:SetJustifyH("LEFT")
-        privNote:SetText("|cff8a909e100% local & private — EZGG never collects personal info or sends data over the internet.|r")
-
-        local d2 = T.Divider(w, 528)
-        d2:SetPoint("TOPLEFT", 18, -356)
-
-        -- Bottom Action Row
-        local openHub = T.Button(w, 138, 28, "Open EZGG Hub", { primary = true })
-        openHub:SetPoint("BOTTOMLEFT", 18, 18)
-        openHub:SetScript("OnClick", function()
-            FP.db.welcomed = true
-            w:Hide()
-            if FP.Dungeons and FP.Dungeons.Show then
-                FP.Dungeons.Show()
-            else
-                UI.ShowOptions("hud")
-            end
-        end)
-
-        local moveHud = T.Button(w, 134, 28, "Move / Scale HUD")
-        moveHud:SetPoint("LEFT", openHub, "RIGHT", 6, 0)
-        moveHud:SetScript("OnClick", function()
-            FP.db.welcomed = true
-            w:Hide()
-            if FP.Layout then FP.Layout.ToggleMove() end
-        end)
-
-        local settingsBtn = T.Button(w, 98, 28, "All Settings")
-        settingsBtn:SetPoint("LEFT", moveHud, "RIGHT", 6, 0)
-        settingsBtn:SetScript("OnClick", function()
-            FP.db.welcomed = true
-            w:Hide()
-            UI.ShowOptions("hud")
-        end)
-
-        local doneBtn = T.Button(w, 114, 28, "Start Playing")
-        doneBtn:SetPoint("BOTTOMRIGHT", -18, 18)
-        doneBtn:SetScript("OnClick", function()
-            FP.db.welcomed = true
-            w:Hide()
-        end)
-
-        w._sync = function()
-            local ac = (T.AccentHex and T.AccentHex()) or "|cff33f29e"
-            hTitle:SetText(ac .. "EZGG|r  |cffffffff— All-in-One Forever HUD & Companion|r")
-            hSub:SetText("|cff9aa4b4Quest & Dungeon Tracker · Waypoint Arrow · Crafting & Market · Travel Gear Swap · Auto-Lock Tools · 1-Click Skinning & Fishing. Click your minimap icon or type " .. ac .. "/ezgg|r anytime.|r")
-            s1:SetText(ac .. "1. PICK YOUR THEME|r  |cff8a909e(updates live right behind this window!)|r")
-            s2:SetText(ac .. "2. PICK YOUR HUD LAYOUT|r  |cff8a909e(bars, fonts & alerts)|r")
-            s3:SetText(ac .. "3. RECOMMENDED BASICS|r  |cff8a909e(change anytime in Settings)|r")
-            local curSkin = T.WindowSkin and T.WindowSkin() or "forged"
-            for _, sb in ipairs(w.skinBtns) do
-                sb:SetActive(sb._skinKey == curSkin)
-            end
-            for _, pb in ipairs(w.presetBtns) do
-                local p = pb._preset
-                local match = (FP.db.hudStyle or "glass") == p.hudStyle
-                    and (FP.db.hudFont or "classic_outline") == p.hudFont
-                    and (FP.db.hudFontSize or "normal") == p.hudFontSize
-                    and (FP.db.alertStyle or "banner") == p.alertStyle
-                pb:SetActive(match)
-            end
-            w.cbHideExt.refresh()
-            w.cbKeep.refresh()
-            w.cbTravel.refresh()
-        end
-        welcomeWin = w
-    end
-    welcomeWin._sync()
-    welcomeWin:Show()
-end
-
-FP:On("PLAYER_LOGIN", function()
-    pcall(registerBlizzOptions)
-    if FP.db and not FP.db.welcomed then
-        FP:Schedule("welcome", 2.5, function()
-            if FP.db and not FP.db.welcomed and not (InCombatLockdown and InCombatLockdown()) then
-                UI.ShowWelcome()
-            end
-        end)
-    end
-end)
+FP:On("PLAYER_LOGIN", function() pcall(registerBlizzOptions) end)

@@ -162,7 +162,10 @@ RECOMMENDED COMPANION ADD-ONS (OPTIONAL):
                  https://www.curseforge.com/wow/addons/auctionator
 
 TIPS IN GAME:
-  - /ezgg           Open options (restock, don't-sell guard, quest marks, companion links)
+  - /ezgg           Open the Hub and return to your last tab
+  - /ezgg home      Find shortcuts and see your progress
+  - /ezgg tour      Take the quick tour
+  - /ezgg settings  Select Simple & Search to find a feature
   - /ezgg dungeons  Dungeon quest prep by faction with prereqs & arrows (or /ezgg mara)
   - /ezgg craft     Crafting planner, craft goals, Craftsman's Writs & Merchant's Favor
   - /ezgg marks     See quest enemies & pickups currently being watched

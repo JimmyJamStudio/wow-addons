@@ -1096,6 +1096,8 @@ local function questLogCount()
     return cur, maxQ
 end
 
+G.QuestLogCount = questLogCount
+
 local function questCountTag()
     local cur, maxQ = questLogCount()
     local col = "|cff9aa4b4"

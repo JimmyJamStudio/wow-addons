@@ -9,6 +9,17 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.51",
+        items = {
+            { "Explore the new Home tab",
+              "Type /ezgg home for shortcuts and crafting progress, or /ezgg tour for a quick walkthrough." },
+            { "Find a feature by name",
+              "Open Settings and pick Simple & Search. Try fishing, mount or arrow. You can turn off one-time tips here too." },
+            { "Older crafting estimates stay visible",
+              "Profit flags old prices instead of hiding recipes. Hover for price ages. If Market reports an incomplete scan, press Scan AH again." },
+        },
+    },
+    {
         version = "0.3.50",
         items = {
             { "Prices for each ruleset and faction",

@@ -1,7 +1,7 @@
 -- EZGG: core (namespace, saved settings, events, timers, slash commands)
 local ADDON, FP = ...
 _G.EZGG = FP
-FP.version = "0.3.50"
+FP.version = "0.3.51"
 
 ---------------------------------------------------------------------------
 -- Output
@@ -402,6 +402,10 @@ SlashCmdList.EZGG = function(msg)
 
     if cmd == "" then
         if FP.UI and FP.UI.ToggleHub then FP.UI.ToggleHub() else FP.UI.ToggleOptions() end
+    elseif cmd == "home" then
+        FP.Theme.OpenHub("home")
+    elseif cmd == "tour" then
+        FP.UI.StartTour()
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         FP.UI.ToggleOptions()
     elseif cmd == "craft" or cmd == "crafting" or cmd == "plan" then

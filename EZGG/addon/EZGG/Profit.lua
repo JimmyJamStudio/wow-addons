@@ -163,12 +163,12 @@ local function ahPrice(itemID)
 end
 
 -- What one unit costs you: the cheaper of a vendor and the AH.
--- Returns cost, "vendor" or "ah", stale.
+-- Returns cost, "vendor" or "ah", stale, and when the AH price was seen.
 function P.UnitCost(itemID)
     local vend = vendorDB()[itemID]
-    local ah, _, stale = ahPrice(itemID)
+    local ah, seen, stale = ahPrice(itemID)
     if vend and (not ah or vend <= ah) then return vend, "vendor", false end
-    if ah then return ah, "ah", stale end
+    if ah then return ah, "ah", stale, seen end
     return nil
 end
 
@@ -199,9 +199,9 @@ function P.Evaluate(id, r, bags, bank, profID)
     local e = { id = id, name = r.name, itemID = r.item, yield = r.yield or 1, reagents = {},
                 cost = 0, priced = true, matsSale = 0, matsSaleKnown = true }
     for rid, need in pairs(r.reagents or {}) do
-        local unit, src, stale = P.UnitCost(rid)
+        local unit, src, stale, seen = P.UnitCost(rid)
         local have = (bags[rid] or 0) + (type(bank[rid]) == "number" and bank[rid] or 0)
-        e.reagents[#e.reagents + 1] = { id = rid, need = need, unit = unit, src = src, stale = stale, have = have }
+        e.reagents[#e.reagents + 1] = { id = rid, need = need, unit = unit, src = src, stale = stale, seen = seen, have = have }
         if unit then e.cost = e.cost + unit * need else e.priced = false end
         if stale then e.stale = true end
         -- "Farmed the materials" compares with selling them; what you'd buy from a vendor
@@ -298,12 +298,14 @@ end
 --   from = { { kind, total, oneMob, sources your faction can use... } }, also when the AH has it }
 function P.LearnCost(lib, spellID, mine)
     local L = { more = 0 }
+    local oldPatternPrice, oldPatternSeen
     local itemID = lib.GetRecipeItem and lib:GetRecipeItem(spellID) or nil
     L.itemID = itemID
     -- The recipe item from the AH, or from a vendor EZGG saw selling it.
     if itemID then
-        local unit, src, stale = P.UnitCost(itemID)
-        if unit and not stale then L.copper, L.how = unit, (src == "vendor") and "vendor" or "ah" end
+        local unit, src, stale, seen = P.UnitCost(itemID)
+        if stale then oldPatternPrice, oldPatternSeen = unit, seen
+        elseif unit then L.copper, L.how = unit, src end
     end
     local sources = FP.RecipeSources(lib, spellID)
     local usable = false
@@ -334,12 +336,17 @@ function P.LearnCost(lib, spellID, mine)
             end
         end
     end
-    if not (usable or L.copper) then return nil end   -- only the other faction can get it
+    -- A past listing can be the only evidence for a tradeable pattern. Prefer
+    -- a usable trainer, drop or vendor over an old auction listing.
+    if not usable and not L.copper and oldPatternPrice then
+        L.copper, L.how, L.stale, L.seen = oldPatternPrice, "ah", true, oldPatternSeen
+    end
+    if not (usable or L.copper) then return nil end
     return L
 end
 
--- Recipes of this profession you haven't learned that make a profit at current prices,
--- best first. Up to LEARN_AHEAD skill points above yours (e.req says what each needs).
+-- Unlearned recipes with positive estimated profit. Keep dated estimates after fresh ones,
+-- up to LEARN_AHEAD skill points above yours (e.req says what each needs).
 -- Leaves out never-implemented recipes, other specializations', the other faction's, and
 -- items whose price just spiked in one scan (usually a reset, not a real price).
 function P.Learnable(prof, bags, bank)
@@ -362,9 +369,10 @@ function P.Learnable(prof, bags, bank)
                 local e = P.Evaluate(id, { name = r.name, item = r.craftedItemId, yield = r.yield or 1,
                                            reagents = r.reagents }, bags, bank, prof.id)
                 local a = M and M.Summary and M.Summary(r.craftedItemId)
-                if e.profit and e.profit > 0 and not e.stale and not (a and a.signal == "SPIKE") then
+                if e.profit and e.profit > 0 and not (a and a.signal == "SPIKE") then
                     e.learn = P.LearnCost(lib, id, mine)
                     if e.learn then
+                        e.stale = e.stale or e.learn.stale
                         e.req, e.needsSkill = req, req > skill
                         if e.learn.copper and e.learn.copper > 0 then
                             e.payback = math.ceil(e.learn.copper / e.profit)
@@ -377,6 +385,7 @@ function P.Learnable(prof, bags, bank)
     end
     table.sort(out, function(a, b)
         if a.needsSkill ~= b.needsSkill then return not a.needsSkill end
+        if a.stale ~= b.stale then return not a.stale end
         if a.profit ~= b.profit then return a.profit > b.profit end
         return (a.name or "") < (b.name or "")
     end)
@@ -457,11 +466,17 @@ function P.LearnText(e)
     else
         parts[1] = "|cff8fd8ffLearn: " .. where .. (L.who and (" " .. L.who) or "") .. "|r"
     end
-    if e.payback then
+    if e.stale then
+        table.insert(parts, 1, "|cffffb84dOld prices|r")
+    elseif e.payback then
         parts[#parts + 1] = e.payback <= 1 and "pays back in 1 craft" or ("pays back in " .. e.payback .. " crafts")
     end
     if e.needsSkill then parts[#parts + 1] = "|cffffb84dneeds " .. e.req .. "|r" end
     return table.concat(parts, " · ")
+end
+
+local function priceAge(seen)
+    return seen and FP.Market and FP.Market.FormatAge and FP.Market.FormatAge(seen) or nil
 end
 
 -- The extra tooltip lines on how to learn it.
@@ -470,7 +485,10 @@ function P.LearnTip(e)
     if not L then return "" end
     local T = {}
     local where
-    if L.how == "ah" then where = "Buy " .. P.ItemName(L.itemID) .. " on the AH for " .. P.Gold(L.copper)
+    if L.stale then
+        local age = priceAge(L.seen)
+        where = P.ItemName(L.itemID) .. " was listed for " .. P.Gold(L.copper) .. (age and (" " .. age) or "")
+    elseif L.how == "ah" then where = "Buy " .. P.ItemName(L.itemID) .. " on the AH for " .. P.Gold(L.copper)
     elseif L.how == "vendor" then
         where = "Buy it from a vendor" .. (L.who and (" (" .. L.who .. ")") or "")
             .. (L.copper and (" for " .. P.Gold(L.copper)) or "")
@@ -484,7 +502,9 @@ function P.LearnTip(e)
     T[#T + 1] = "|cff8fd8ffYou don't know this recipe yet.|r " .. where .. "."
     sourceLines(L, T)
     if e.needsSkill then T[#T + 1] = "|cffffb84dNeeds " .. e.req .. " skill.|r" end
-    if e.payback then
+    if e.stale then
+        T[#T + 1] = "|cffffb84dEstimated from older prices. Check the recipe, materials and finished item before buying.|r"
+    elseif e.payback then
         T[#T + 1] = string.format("Learning it pays for itself after %d craft%s at today's prices.", e.payback, e.payback == 1 and "" or "s")
     end
     T[#T + 1] = " "
@@ -526,7 +546,8 @@ function P.RowText(e)
         end
         return "|cffc4c9d2Not seen on the AH yet|r"
     end
-    local parts = { "Sells " .. gold(e.sell * e.yield) }
+    local parts = { (e.stale and "Last seen " or "Sells ") .. gold(e.sell * e.yield) }
+    if e.stale and not e.learn then table.insert(parts, 1, "|cffffb84dOld prices|r") end
     if e.priced then
         parts[#parts + 1] = "Mats " .. gold(e.cost)
     else
@@ -552,7 +573,8 @@ local function addMaterials(L, e)
         or "Materials (one craft):"
     for _, rg in ipairs(e.reagents) do
         local where = rg.src == "vendor" and "vendor" or (rg.src == "ah" and "AH" or nil)
-        local price = rg.unit and (gold(rg.unit) .. " each, " .. where .. (rg.stale and ", old price" or "")) or "|cffffb84dno price yet|r"
+        local old = rg.stale and (", " .. (priceAge(rg.seen) or "old price")) or ""
+        local price = rg.unit and (gold(rg.unit) .. " each, " .. where .. old) or "|cffffb84dno price yet|r"
         local have = rg.have > 0 and string.format(" · you have %d", rg.have) or ""
         L[#L + 1] = string.format("   %dx %s: %s%s", rg.need, name(rg.id), price, have)
     end
@@ -565,7 +587,7 @@ function P.TipBody(e)
     addMaterials(L, e)
     L[#L + 1] = " "
     if e.sell then
-        local age = FP.Market and FP.Market.FormatAge and e.seen and FP.Market.FormatAge(e.seen) or nil
+        local age = priceAge(e.seen)
         local listed = e.listed and string.format("%d listed", e.listed) or nil
         local extra = {}
         if listed then extra[#extra + 1] = listed end

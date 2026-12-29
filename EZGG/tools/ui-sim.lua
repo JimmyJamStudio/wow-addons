@@ -302,6 +302,7 @@ local function makeWidget(kind, name, parent, template)
     end
     function w:SetRotation(rad) self._rot = rad or 0 end
     function w:SetBlendMode() end
+    function w:ClearFocus() end
     function w:SetAutoFocus() end
     function w:SetTextInsets() end
     function w:SetNumeric() end
@@ -910,20 +911,84 @@ if target == "all" or target == "news" then
     snap("news", "What's new card after an update", _G.EZGGNewsWindow)
 end
 
--- The Settings window needs its layout pass, which the sim doesn't run yet: "settings" is opt-in.
+-- Run first-use interactions separately from the full advanced settings layout.
 if target == "all" or target == "welcome" or target == "settings" then
     _G.StaticPopupDialogs = _G.StaticPopupDialogs or {}
     _G.UISpecialFrames = _G.UISpecialFrames or {}
     _G.tinsert = _G.tinsert or table.insert
     assert(loadfile(dir .. "/UI.lua"))("EZGG", FP)
+    FP.db.tracker = {hideBlizzTracker=true}
+    FP.db.keep = {on=true}
+    FP.db.minimap = {shown=true}
+    local events = {}
+    function FP:On(event, cb) events[event] = cb end
+    assert(loadfile(dir .. "/Discovery.lua"))("EZGG", FP)
     FP.db.windowSkin = "forged"
     if target ~= "settings" then
         FP.UI.ShowWelcome()
         snap("welcome_hunter", "Welcome screen for a new hunter", _G.EZGGWelcome)
         _G.EZGGWelcome:Hide()
+        _G.EZGGWelcome:GetScript("OnHide")()
+        assert(FP.db.welcomed)
+        FP.Goals = {
+            QuestLogCount=function() return 12,40 end, List=function() return {{}} end,
+            Shopping=function() return {} end, Summary=function() return 5,2 end,
+        }
+        FP.Crafting = {ProfessionCooldowns=function() return {{readyInBags=true},{}} end}
+        for _, w in pairs(FP.Theme._hubWindows) do w:Hide() end
+        FP.db.lastHubTab = nil
+        FP.UI.ToggleHub()
+        local home = assert(EZGGHome)
+        assert(home:IsShown() and FP.db.lastHubTab == "home")
+        snap("home", "Home for a level 56 hunter", home)
+        FP.UI.StartTour()
+        home.nextBtn:Click()
+        assert(home.heading:GetText():find("2 / 5"))
+        snap("tour", "Quick tour", home)
+        home.prev:Click()
+        home.skip:Click()
+        assert(not home.prev:IsShown())
+        home:Hide()
+        local printed = 0
+        function FP:Print() printed = printed+1 end
+        events.QUEST_ACCEPTED("QUEST_ACCEPTED")
+        events.QUEST_ACCEPTED("QUEST_ACCEPTED")
+        assert(printed == 1)
+        FP.db.hideTips = true
+        events.TRADE_SKILL_SHOW("TRADE_SKILL_SHOW")
+        assert(printed == 1)
+        local p = CreateFrame("Frame", nil, UIParent)
+        p:SetSize(740, 500)
+        local options = {body=p, scroll=CreateFrame("ScrollFrame", nil, p)}
+        local dest
+        local simple = FP.UI.BuildSimpleOptions(options, function(_, section) dest=section end)
+        simple.refresh()
+        snap("simple", "Simple settings", p)
+        local input = simple._children[1]
+        input:SetText("arrow")
+        input:GetScript("OnTextChanged")(input)
+        snap("search", "Search results", p)
+        input:GetScript("OnEnterPressed")(input)
+        assert(dest == "secHUD")
     end
     if target == "settings" then
-        FP.UI.ShowOptions("mount")
+        function FP:Refresh() self.UI.UpdateOptions() end
+        FP.UI.ShowOptions("simple")
+        snap("settings_simple", "Simple settings in the Hub", EZGGOptions)
+        local input = EZGGOptions.simple._children[1]
+        local function searchFor(query)
+            input:SetText(query)
+            input:GetScript("OnTextChanged")(input)
+        end
+        for _, query in ipairs({"party sync", "fishing", "mount", "loot", "buyback", "arrow", "travel gear"}) do
+            searchFor(query)
+            assert(EZGGOptions.simple._children[4]:IsShown(), query)
+        end
+        searchFor("no-match[%")
+        assert(not EZGGOptions.simple._children[4]:IsShown())
+        searchFor("mount button")
+        input:GetScript("OnEnterPressed")(input)
+        assert(EZGGOptions.mountRow:IsShown() and not EZGGOptions.simple:IsShown())
         snap("settings_mount", "Settings: Mount & UI tab on a hunter", _G.EZGGOptions)
     end
 end

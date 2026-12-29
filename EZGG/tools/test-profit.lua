@@ -275,6 +275,19 @@ do
     fails(gloves.needsSkill and gloves.req == 120 and gloves.learn.how == "vendor" and gloves.learn.copper == 1000
         and gloves.payback == 2 and P.LearnText(gloves):find("needs 120", 1, true),
         "vendor recipe 20 skill above yours: " .. P.LearnText(gloves))
+    ah[KIT].stale = true
+    local mixed = P.Learnable({id=165, skill=100})
+    fails(#mixed == 3 and mixed[1].id == 4009 and mixed[2].id == 4001 and mixed[2].stale,
+        "fresh estimates come before older ones even when older margins are higher")
+    ah[KIT].stale = nil
+    ah[PATTERN].stale = true
+    fails(P.LearnCost(lib, 4001, "Horde").how == "drop", "prefer a known drop to an old pattern price")
+    src[4001] = nil
+    local oldPattern = P.Learnable({id=165, skill=100})[2]
+    fails(oldPattern.id == 4001 and oldPattern.learn.stale and P.LearnText(oldPattern):find("Old prices")
+        and not P.LearnTip(oldPattern):find("Buy Pattern"), "a stale pattern alone marks the estimate")
+    ah[PATTERN] = nil
+    fails(#P.Learnable({id=165, skill=100}) == 2, "absent pattern and no source still excluded")
     lib = nil
     ah[PATTERN], ah[SPIKY], ah[SPIKY + 1] = nil, nil, nil
 end
