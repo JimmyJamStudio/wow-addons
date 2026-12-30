@@ -117,6 +117,16 @@ At 15:33:21 local time, visit 2 recorded interaction 67. Before opening, EZGG al
 
 The local recorder now saves the first EZGG-affected sample for each of eight bag fields in the bank warning's bagTrace, with time, visit and recent events. Samples can narrow the interval but cannot identify the instruction that wrote a value. Consecutive identical gossip checks now share one entry.
 
+## 29 December 2026, desktop v0.3.52
+
+The first saved bagTrace puts the first affected sample 65 seconds before bank visit 1. All times are local.
+
+- 19:16:03, after the auction house opened (interaction 21), a poll found EZGG on the three combined bag fields, both ContainerFrame6 fields, BackpackTokenFrame.Tokens and BagItemSearchBox.anchorBag.
+- 19:16:27, after a purchase and auction house close, a poll first found ContainerFrameSettingsManager.bagsShown affected.
+- 19:17:08, the bank opened (interaction 8). All eight fields were already affected. BankPanel.bankType was clean at BANKFRAME_OPENED and attributed to EZGG at after-open.
+
+This predates any cleanup click during that bank visit. The polls do not identify a specific writer. The native taint log had no new entries. As a precaution, auction dock and sell frame setup now wait until the next frame. The recorder samples at auction and interaction events and around the deferred UI work.
+
 ## Next steps
 
 1. On the next natural occurrence, inspect the saved bagTrace and compare the first affected fields with the bank opening. If native logging was enabled, check `Logs\taint.log` for the first relevant read.

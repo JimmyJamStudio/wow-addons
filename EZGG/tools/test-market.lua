@@ -467,7 +467,20 @@ do
     }
     _G.AuctionHouseFrame.CommoditiesSellFrame = sellFrame
     _G.AuctionHouseFrame.ItemSellFrame = itemFrame
+    local schedule, pending = FP.Schedule
+    FP.Schedule = function(self, key, delay, fn)
+        if key == "marketAuctionUI" then pending = pending or fn
+        else schedule(self, key, delay, fn) end
+    end
     fire("AUCTION_HOUSE_SHOW")
+    fails(pending and sellFrame:GetDepositAmount() == nil, "leave sell frames alone while Blizzard opens bags")
+    fire("AUCTION_HOUSE_CLOSED")
+    pending()
+    fails(sellFrame:GetDepositAmount() == nil, "closing before the next frame cancels pending setup")
+    pending = nil
+    fire("AUCTION_HOUSE_SHOW")
+    FP.Schedule = schedule
+    pending()
     fails(sellFrame:GetDepositAmount() == 0, "a nil deposit reads as 0, so GetMoney() >= deposit can't error")
     fails(itemFrame:GetDepositAmount() == 1250, "a real deposit passes through unchanged")
     fire("AUCTION_HOUSE_SHOW")

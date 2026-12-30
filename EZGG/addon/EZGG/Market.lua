@@ -2341,6 +2341,21 @@ function M.GuardSellFrames()
     guardSellFrameDeposit(ahf.ItemSellFrame)
 end
 
+-- Blizzard opens/closes bags during the auction window transition. Let that
+-- finish before touching sell frames or building the dock. Both event paths
+-- share the same pending callback and only the final open state matters.
+local function syncAuctionUI()
+    local sample = FP.Blocked and FP.Blocked.SampleBags
+    if sample then sample("before-auction-ui") end
+    if ahOpen then
+        pcall(M.GuardSellFrames)
+        if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
+    elseif FP.MarketUI and FP.MarketUI.OnAHClosed then
+        FP.MarketUI.OnAHClosed()
+    end
+    if sample then sample("after-auction-ui") end
+end
+
 local function onAHShow()
     ahOpen = true
     openHouse = M.DetectHouse()
@@ -2348,9 +2363,8 @@ local function onAHShow()
         M._neutralNoted = true
         FP:Print("Neutral Auction House: EZGG keeps its prices separate from your faction's (15% cut here).")
     end
-    pcall(M.GuardSellFrames)
     invReady = true
-    if FP.MarketUI and FP.MarketUI.OnAHShow then FP.MarketUI.OnAHShow() end
+    FP:Schedule("marketAuctionUI", 0, syncAuctionUI)
 end
 
 local function onAHClosed()
@@ -2358,7 +2372,7 @@ local function onAHClosed()
     M.CancelScan()
     M.CancelQuickBuy()
     openHouse = nil
-    if FP.MarketUI and FP.MarketUI.OnAHClosed then FP.MarketUI.OnAHClosed() end
+    FP:Schedule("marketAuctionUI", 0, syncAuctionUI)
 end
 
 -- Hook commodity purchases so EZGG auto-checks off bought crafting mats immediately (before mail pickup!)

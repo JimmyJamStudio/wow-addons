@@ -75,6 +75,7 @@ for i = 1, 20 do B.NoteEvent("GOSSIP_SHOW") end
 _G.ContainerFrame6 = {}
 B.NoteEvent("BAG_OPEN", 0)
 taintedBy.Items = "EZGG"
+B.NoteEvent("AUCTION_HOUSE_SHOW")
 B.CheckTaint()
 taintedBy.Items = nil
 taintedBy[1] = "EZGG"
@@ -104,6 +105,7 @@ local w = EZGGAccountDB.blocked[#EZGGAccountDB.blocked]
 fails(w.e == "TAINTED" and w.fn == "BankPanel.bankType", "logged as tainted")
 fails(#w.bagTrace == 2 and w.bagTrace[1].fields[1] == "ContainerFrame6.Items"
     and w.bagTrace[1].visit == 1 and w.bagTrace[1].before:find("BAG_OPEN(0)", 1, true)
+    and w.bagTrace[1].stage == "AUCTION_HOUSE_SHOW"
     and w.bagTrace[2].fields[1] == "ContainerFrame6.size" and w.bagTrace[2].visit == 2,
     "first bag changes retain event context across bank visits")
 fails(w.reads == "#2 ContainerFrameSettingsManager.isUsingCombinedBags,EventRegistry.deferredCallbacks.ContainerFrame.OpenBag,"

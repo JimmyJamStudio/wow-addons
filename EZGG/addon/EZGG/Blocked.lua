@@ -88,6 +88,10 @@ local function checkBagFields(stage)
     end
 end
 
+function B.SampleBags(stage)
+    if #bagProbes > 0 then pcall(checkBagFields, stage) end
+end
+
 -- What Blizzard's code reads on its way to setting BankPanel.bankType (traced in its source,
 -- docs/BANK-TAINT.md). If one of these already carries EZGG's taint when the bank opens, that's
 -- the value that spreads it. The names are asked for one by one because a value EZGG's code
@@ -160,7 +164,10 @@ function B.NoteEvent(event, arg1)
     recent[#recent + 1] = entry
     if #recent > RECENT then table.remove(recent, 1) end
     if event == "BAG_OPEN" or event == "BANKFRAME_OPENED" or event == "BAG_UPDATE_DELAYED" then
-        pcall(checkBagFields, event)
+        B.SampleBags(event)
+    elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED"
+        or event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+        B.SampleBags(entry)
     end
 end
 FP.NoteEvent = B.NoteEvent
@@ -246,7 +253,7 @@ local flagged = {}
 
 function B.CheckTaint()
     if not issecurevariable then return end
-    if #bagProbes > 0 then pcall(checkBagFields, "poll") end
+    B.SampleBags("poll")
     -- BANKFRAME_OPENED can run before Blizzard finishes selecting the tab.
     -- Keep the settled state too, including clean visits before a failure.
     if pendingBank then
