@@ -2079,7 +2079,7 @@ function D.TrackerLines()
             local s = D.Summary(dg)
             local hdrIdx = #out + 1
             keys[hdrIdx] = dg.key
-            local dgKey, dgName = dg.key, dg.name
+            local dgKey, dgName = dg.key, dg.name:gsub(" %(.+%)$", "")
             local hdrTip = "Click to open the " .. dgName .. " quest prep list."
             if (s.xpLeft or 0) > 0 then
                 local xpLines = {}

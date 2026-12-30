@@ -9,6 +9,19 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.53",
+        items = {
+            { "Plan your Tier 1 run",
+              "Raid Tier 1 shows your active armor quests, dungeon objectives and turn-ins. Expand Dire Maul or Blackrock Spire to see quests by wing." },
+            { "Check quest rewards",
+              "Open quest details from the tracker to see currency rewards, including Honor Points and Rank Points for Field of Honor." },
+            { "Spot reputation items",
+              "Look for a green bag marker and a Rep turn-in tooltip on items like Deadwood Tribal Beads." },
+            { "Compare auction and disenchant prices",
+              "Look for the EZGG Market section on gear. Hold Shift to see how the estimate was calculated and what each material is worth." },
+        },
+    },
+    {
         version = "0.3.52",
         items = {
             { "Find materials worth farming",

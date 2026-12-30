@@ -58,7 +58,7 @@ local ALLOWED_GGET = setOf({
     -- C_* namespaces
     "C_AddOns", "C_Bank", "C_ChatInfo", "C_Container", "C_CurrencyInfo", "C_CVar",
     "C_EquipmentSet", "C_GossipInfo", "C_Item", "C_Macro", "C_Map", "C_Minimap", "C_MerchantFrame",
-    "C_MountJournal", "C_NamePlate", "C_PetInfo", "C_QuestLog", "C_Reputation",
+    "C_MountJournal", "C_NamePlate", "C_PetInfo", "C_QuestInfoSystem", "C_QuestLog", "C_Reputation",
     "C_Spell", "C_SpellBook", "C_StableInfo", "C_SuperTrack", "C_Timer", "C_TooltipInfo",
     "C_TradeSkillUI", "C_Traits", "C_ClassTalents", "C_UI", "C_VignetteInfo",
     "GetHitModifier", "GetCombatRatingBonus", "CR_HIT_RANGED", "GetCritChance", "GetRangedCritChance",

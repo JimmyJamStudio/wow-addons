@@ -9,6 +9,7 @@ Click the minimap icon or type **`/ezgg`** to open the Hub. **Home** shows your 
 - **Quest by destination.** Group quests by where you need to go, even when you picked them up somewhere else. See which bag items start new quests and compare progress with party members running EZGG.
 - **Follow the built-in waypoint arrow.** Click a quest with a known location to get directions, distance, and an estimated arrival time. Queue multiple stops or enter your own coordinates with `/way`.
 - **Track weekly PvP quests.** Field of Honor keeps catch-up weeks together. Right-click a tracked quest to share it when eligible.
+- **Plan Tier 1 armor runs.** The tracker groups active token quests by armor slot and shows where to go for each objective and turn-in.
 - **Spot what you need.** Mark quest enemies, get reminders for important drops, and follow patrol routes for Rexxar and the Un’Goro Devilsaurs. In Blackrock Depths, look for the **TORCH!** marker on Flame Keepers.
 
 ## Get ready before the group heads out

@@ -4,10 +4,15 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.53] - 2026-12-30
+
+- The tracker merges duplicate dungeon headings and groups quests by wing in Dire Maul, Blackrock Spire, Stratholme and Maraudon.
+- **Raid Tier 1** groups active armor quests below Field of Honor. Each row shows the armor slot, dungeon and objectives, then a turn-in waypoint when ready.
 - Quest details in the tracker now include currency rewards such as Honor Points and Rank Points, along with reputation, spells, titles and skill points when available.
 - Reputation turn-ins now show a green bag marker and a **Rep turn-in** tooltip until Exalted. Deadwood Tribal Beads now show where to turn them in for Barkskin Burrow reputation.
 - **EZGG Market** groups auction and disenchant prices in a right-aligned column. Hold Shift on gear to see the estimate source, material chances and prices.
 - Market prices and disenchant estimates now use WoW’s gold, silver, and copper icons.
+- **Bank issue still under investigation.** EZGG now waits a frame before updating its Auction House panels and records more detail around bag changes. If the bank warning returns, type `/ezgg blocked` to see the latest report and `/reload` to clear the warning.
 
 ## [0.3.52] - 2026-12-29
 

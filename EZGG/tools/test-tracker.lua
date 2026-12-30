@@ -1292,6 +1292,64 @@ do
     end
     fails(not sawDupWCZone, "Pinned Wailing Caverns does not spawn a duplicate zone:Wailing Caverns header")
     fails(sawTaggedInBarrens, "Pinned WC quest ready to turn in in The Barrens still shows tagged under The Barrens")
+    -- The quest log names the instance, while the guide also lists its wings.
+    local oldLines = FP.Dungeons.TrackerLines
+    local dm = { key = "dm", name = "Dire Maul (East, West & North)" }
+    local brs = { key = "brs", name = "Blackrock Spire (LBRS & UBRS)" }
+    local strat = { key = "strat", name = "Stratholme" }
+    FP.db.dungeons = {}
+    FP.Dungeons.LIST = { dm, brs, strat }
+    FP.Dungeons.TrackedQuestRoles = function() return {}, {} end
+    FP.Dungeons.AllQuestRoles = function()
+        return { [7441]={dm}, [7461]={dm}, [4903]={brs}, [4974]={brs}, [5251]={strat}, [5263]={strat} }, {}
+    end
+    FP.Dungeons.TrackerLines = function() return {}, {}, {} end
+    questLogEntries = {
+        {isHeader=true,title="Dire Maul"},
+        {questID=7461,title="The Madness Within"}, {questID=7441,title="Pusillin"},
+        {isHeader=true,title=dm.name}, {questID=7461,title="The Madness Within"},
+        {isHeader=true,title="Blackrock Spire"},
+        {questID=4974,title="For the Horde!"}, {questID=4903,title="Warlord's Command"},
+        {isHeader=true,title="Stratholme"},
+        {questID=5263,title="Above and Beyond"}, {questID=5251,title="The Archivist"},
+    }
+    questComplete[7461] = true
+    G.Update()
+    local function checkWings(key, expected)
+        local found, seq, inside = nil, {}, false
+        for _, row in ipairs(tracker._out) do
+            if row.section then
+                inside = row.dungeonKey == key
+                if inside then
+                    fails(not found, "single dungeon header for " .. key)
+                    found = row
+                end
+            elseif inside then
+                seq[#seq+1] = row.wingLabel and row.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","") or row.questID
+            end
+        end
+        fails(found and table.concat(seq,",") == expected, key .. " wings and unique IDs: " .. table.concat(seq,","))
+        return found
+    end
+    local dmHeader = checkWings("dm", "East,7441,West,7461")
+    fails(dmHeader.secKey == "zone:Dire Maul" and dmHeader.progCur == 1 and dmHeader.progMax == 2,
+        "short name and one ready of two across aliases")
+    checkWings("brs", "Lower,4903,Upper,4974")
+    checkWings("strat", "Living,5251,Undead,5263")
+    dmHeader.onClick()
+    G.Update()
+    checkWings("dm", "")
+    dmHeader.onClick()
+    FP.db.dungeons = { dm=true }
+    FP.Dungeons.TrackerLines = function()
+        return {"Dire Maul","Pusillin","The Madness Within"}, {"dm"}, {{section=true},{questID=7441},{questID=7461}}
+    end
+    FP.Dungeons.TrackedQuestRoles = function() return { [7441]=dm.name, [7461]=dm.name }, {} end
+    table.insert(questLogEntries, 2, {questID=999001,title="New quest"})
+    G.Update()
+    fails(checkWings("dm", "999001,East,7441,West,7461").secKey == "dg:dm", "pinned dungeon keeps uncatalogued quests")
+    FP.Dungeons.TrackerLines = oldLines
+    questComplete[7461] = nil
     FP.db.dungeons = nil
     FP.db.tracker.showTrackedInZones = savedShowInZones
     FP.Dungeons.TrackedQuestRoles = savedTrackedRoles
@@ -1440,6 +1498,47 @@ do
     C_QuestLog.IsQuestFlaggedCompleted = function() return true end
     G.Update()
     fails(not findRow("Check for Week"), "no reminder after all known weeks")
+    questLogEntries = {{isHeader=true,title="Mount Hyjal"},
+        {questID=99036,title="The Path of Frost"}, {questID=99030,title="A Kingly Tribute"},
+        {questID=96913,title="Field of Honor: Week 2"}}
+    questObjs[99036] = {{text="Everfrost Sample: 0/1", finished=false}}
+    questComplete[99030] = true
+    C_QuestLog.IsPushableQuest = function(id) return id == 99036 end
+    G.Update()
+    local tier, copies = nil, 0
+    for _,r in ipairs(tracker._out) do
+        if r.secKey == "raidTier1" then tier = r end
+        if r.questID == 99036 then copies = copies + 1 end
+    end
+    fails(firstAfterBagStarters().secKey == "fieldOfHonor" and tier and tier.progCur == 1 and tier.progMax == 2
+        and copies == 1, "active Tier 1 quests grouped below PvP without zone duplicates")
+    local boots = findRow("The Path of Frost")
+    fails(boots and boots.sub:find("Boots") and boots.sub:find("Scholomance") and boots.sub:find("Everfrost Sample"),
+        "boots show dungeon and live objectives")
+    rightClick(rowButton("The Path of Frost")).value()
+    fails(pushedQuests[#pushedQuests] == 99036, "share the selected Tier 1 quest")
+    findRow("A Kingly Tribute").onClick()
+    fails(destination[2] == "Loren Ravenlock" and destination[7] == 2482, "completed quest routes to Mount Hyjal")
+    local priorZone = currentZone
+    currentZone, IsInInstance = "Scholomance", function() return true, "party" end
+    G.Update()
+    fails(findRow("The Path of Frost"), "boots stay visible in Scholomance")
+    currentZone, IsInInstance = priorZone, oldInstance
+    tier.remove()
+    fails(findRow("The Path of Frost") and not (findRow("The Path of Frost").sub or ""):find("Boots"), "zone fallback")
+    FP.db.tracker.raidTier1 = true
+    questLogEntries = {}
+    for _,id in ipairs({93799,98985,99016,99007,99017,99042}) do
+        questLogEntries[#questLogEntries+1] = {questID=id,title="Localized title"}
+    end
+    local rows, grouped = {}, {}
+    G.AppendRaidTierRows(rows, grouped)
+    fails(#rows == 7 and rows[1].progMax == 6 and grouped[99042], "all slots match by ID")
+    questLogEntries = {{questID=100,title="Blood Pact"}}
+    rows = {}
+    G.AppendRaidTierRows(rows, {})
+    fails(#rows == 0, "no empty section or title-only matches")
+    questLogEntries = {}
     UnitLevel = function() return 59 end
     C_QuestLog.IsQuestFlaggedCompleted = function() return false end
     G.Update()

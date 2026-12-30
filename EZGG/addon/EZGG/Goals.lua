@@ -923,6 +923,15 @@ local function showTrackerOptions(anchor, opts)
               G.Update()
               reopen()
           end }
+    local tierOn = trackerOption("raidTier1", true)
+    entries[#entries + 1] = { text = dot(tierOn) .. "Raid Tier 1 (armor quests)", keepOpen = true,
+          tip = "Group active Tier 1 token quests by armor slot. Turn off to list them by zone.",
+          value = function()
+              FP.db.tracker = FP.db.tracker or {}
+              FP.db.tracker.raidTier1 = not tierOn
+              G.Update()
+              reopen()
+          end }
     local partyOn = trackerOption("partyQuests", true)
     entries[#entries + 1] = { text = dot(partyOn) .. "Teammates' quests", keepOpen = true,
           tip = "With party quest sync on: lists quests your teammates running EZGG are on that you don't have (even ones you've already done), with their progress.",
@@ -1981,6 +1990,7 @@ layoutTracker = function()
             txt = txt:sub(3)
         end
         local leftX = isSec and (line.secCollapsible and 16 or 8) or (line.rail and 11 or (4 + indent))
+        if line.inWing then leftX = leftX + 8 end
         local rightPad = isSec and (20 + (line.craft and 62 or 0) + (line.useItem and 26 or 0)) or (baseRightPad + (line.craft and 62 or 0))
         local textW = math.max(contentW - leftX - rightPad, 80)
         local topPad = isSec and 4 or 1
@@ -3017,7 +3027,178 @@ local function fieldOfHonorRows()
     return rows, ids
 end
 
-local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
+-- Forever has a separate quest ID for each class. Match IDs so localized
+-- titles work and unrelated quests called Blood Pact stay in their zones.
+do
+    local slots = {}
+    local function slot(name, dungeon, title, ids)
+        local info = { name = name, dungeon = dungeon, title = title }
+        for _, id in ipairs(ids) do slots[id] = info end
+    end
+    slot("Helm", "Blackrock Spire", "The Eyes of the Spire", {93799,98968,98969,98970,98971,98972,98974,98975,98976})
+    slot("Shoulders", "Stratholme", "The Weight of the World", {98978,98979,98980,98981,98982,98985,99004,99005,99006})
+    slot("Chest", "Shaper's Terrace", "Heart of Flesh, Heart of Stone", {99016,99018,99019,99020,99021,99022,99023,99024,99025})
+    slot("Gloves", "Dire Maul West", "Blood Pact", {99007,99008,99009,99010,99011,99012,99013,99014,99015})
+    slot("Legs", "Dire Maul Tribute", "A Kingly Tribute", {99017,99026,99027,99028,99029,99030,99031,99032,99033})
+    slot("Boots", "Scholomance", "The Path of Frost", {99034,99035,99036,99037,99038,99039,99040,99041,99042})
+    local npc = { label = "Loren Ravenlock", kind = "Turn in", areaID = 616, uiMap = 2482,
+        zoneName = "Mount Hyjal", x = 68.6, y = 47.8 }
+    local function waypoint()
+        if FP.Trade and FP.Trade.Waypoint then
+            FP.Trade.Waypoint("Raid Tier 1", npc.label, npc.areaID, npc.x, npc.y, npc.zoneName, npc.uiMap)
+        else
+            FP:Print("Loren Ravenlock in Mount Hyjal (68.6, 47.8)")
+        end
+    end
+
+    function G.AppendRaidTierRows(rows, grouped)
+        local QL = C_QuestLog
+        if not trackerOption("raidTier1", true) or not (QL and QL.GetInfo) then return end
+        local hidden = FP.db.tracker and FP.db.tracker.hiddenQuests or {}
+        local start, ready = #rows + 1, 0
+        for i = 1, safeCall(QL.GetNumQuestLogEntries) or 0 do
+            local info = safeCall(QL.GetInfo, i)
+            local id = info and not info.isHeader and not info.isHidden and info.questID
+            local piece = slots[id]
+            if piece and not grouped[id] and not hidden[id] then
+                grouped[id] = true
+                local q = { id = id, logIdx = i, title = info.title or piece.title }
+                local done = safeCall(QL.IsComplete, id) or info.isComplete == true or info.isComplete == 1
+                local nav = done and npc or nil
+                local parts = {}
+                if done then
+                    ready = ready + 1
+                    parts[1] = piece.name .. "  |cff33f29eTurn in to Loren Ravenlock in Mount Hyjal|r"
+                else
+                    parts[1] = piece.name .. "  |cff91cfff" .. piece.dungeon .. "|r"
+                    for _, obj in ipairs(safeCall(QL.GetQuestObjectives, id) or {}) do
+                        local line = FP.FormatObjective and FP.FormatObjective(obj) or obj.text
+                        if line and line ~= "" then parts[#parts+1] = line end
+                    end
+                end
+                rows[#rows+1] = {
+                    text = (done and "|cff33f29e" or "|cffffd200") .. q.title .. "|r",
+                    sub = table.concat(parts, "\n"), indent = 8, rail = done and "done" or "active",
+                    questID = id, questNav = nav, tip = q.title,
+                    tipBody = piece.name .. " - " .. piece.dungeon .. "\n"
+                        .. (done and "Click for a turn-in waypoint." or "Click for quest details and rewards.")
+                        .. " Right-click to share or link.",
+                    onClick = done and waypoint or function() openQuestInLog(q.logIdx, id, nil, q.title) end,
+                    onRightClick = function(anchor) showQuestContextMenu(q, nav, anchor) end,
+                }
+                if focus and (focus.mode == "world" or focus.mode == "raid"
+                    or (focus.mode == "party" and focus.place ~= "" and piece.dungeon:find(focus.place, 1, true))) then
+                    focus.primary.raidTier1 = true
+                end
+            end
+        end
+        local count = #rows - start + 1
+        if count == 0 then return end
+        table.insert(rows, start, {
+            section = true, secKey = "raidTier1", zoneCount = count, progCur = ready, progMax = count,
+            text = accentHex() .. "Raid Tier 1|r  |cff9aa4b4Armor quests|r",
+            tip = "Raid Tier 1", tipBody = "Complete the dungeon objectives, then return to Loren Ravenlock in Mount Hyjal. Right-click for a waypoint.",
+            onClick = waypoint, removeTip = "Return Tier 1 quests to the zone list. Re-enable under Quests.",
+            remove = function()
+                FP.db.tracker = FP.db.tracker or {}
+                FP.db.tracker.raidTier1 = false
+                G.Update()
+            end,
+        })
+    end
+end
+
+-- The guide lists wings in parentheses, but the quest log and instance
+-- typically use the short zone name. Keep one key through grouping and focus.
+local function dungeonName(name)
+    return (name:gsub(" %(.+%)$", ""))
+end
+
+-- Only assign a wing when the objective has a specific destination. Shared
+-- and uncatalogued quests stay directly beneath the dungeon header.
+local wings = {
+    dm = {
+        {"East", 7441,7488,7489,5526},
+        {"West", 7461,7462,7481,7482},
+        {"North", 7703},
+        {"Library", 7498,7499,7500,7501,7502,7503,7504,7505,7506},
+    },
+    brs = {
+        {"Lower", 4862,4729,4866,4724,4701,4768,4764,4788,4903,5081,4742,4867,4982,5001},
+        {"Upper", 4974,5102,5160,5124,5127,6602,6502},
+    },
+    strat = {
+        {"Living", 5282,5251,5262,5214,5242},
+        {"Undead", 5263,5213,5225},
+    },
+    maraudon = {
+        {"Orange", 7029,7041}, {"Purple", 7068,7070}, {"Inner", 7064,7065},
+    },
+}
+for _, list in pairs(wings) do
+    list.byID = {}
+    for _, wing in ipairs(list) do
+        for i = 2, #wing do list.byID[wing[i]] = wing[1] end
+    end
+end
+
+-- Pinned guide rows precede zone rows. Fold any extra live quests into that
+-- same section without changing the guide's completion totals or callbacks.
+local function groupDungeonWings(rows)
+    local groups, out, group = {}, nil, nil
+    for i, row in ipairs(rows) do
+        if row.section then
+            local key = row.dungeonKey
+            group = key and wings[key] and groups[key]
+            if key and wings[key] and not group then
+                if not out then
+                    out = {}
+                    for j = 1, i - 1 do out[j] = rows[j] end
+                end
+                group = { header = row, seen = {}, shared = {}, parts = {}, list = wings[key] }
+                groups[key] = group
+            end
+        end
+        if not group then
+            if out then out[#out+1] = row end
+        elseif row.section then
+            if row == group.header then out[#out+1] = row end
+        else
+            local id = row.questID
+            if not id or not group.seen[id] then
+                if id then group.seen[id] = true end
+                local wing = group.list.byID[id]
+                local dest = group.shared
+                if wing then
+                    dest = group.parts[wing] or {}
+                    group.parts[wing] = dest
+                    row.inWing = true
+                    row.text = row.text:gsub("%[LBRS%] ", ""):gsub("%[UBRS%] ", "")
+                end
+                dest[#dest+1] = row
+            end
+        end
+    end
+    if not out then return rows end
+    local result = {}
+    for _, row in ipairs(out) do
+        result[#result+1] = row
+        local g = groups[row.dungeonKey]
+        if g then
+            for _, q in ipairs(g.shared) do result[#result+1] = q end
+            for _, wing in ipairs(g.list) do
+                local part = g.parts[wing[1]]
+                if part then
+                    result[#result+1] = { text = "|cff91cfff" .. wing[1] .. "|r", indent = 6, wingLabel = true }
+                    for _, q in ipairs(part) do result[#result+1] = q end
+                end
+            end
+        end
+    end
+    return result
+end
+
+local function buildZoneQuestRows(showQItems, localDungeonQuests, groupedIDs)
     local rows = {}
     if not zoneQuestsEnabled() then return rows end
     local QL = C_QuestLog
@@ -3036,14 +3217,15 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
     local pinnedDg = (FP.db and FP.db.dungeons) or {}
     local pinnedDgNames, dgByNorm = {}, {}
     for _, dg in ipairs(FP.Dungeons and FP.Dungeons.LIST or {}) do
-        local dn = normZone(dg.name)
+        local dn = normZone(dungeonName(dg.name))
         if dn then
             dgByNorm[dn] = dg
+            dgByNorm[normZone(dg.name)] = dg
             if pinnedDg[dg.key] then pinnedDgNames[dn] = true end
         end
     end
     for _, dName in pairs(dgMain) do
-        local dn = normZone(dName)
+        local dn = normZone(dungeonName(dName))
         if dn then pinnedDgNames[dn] = true end
     end
     local attMain = {}
@@ -3060,16 +3242,19 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
     local groups, groupOrder = {}, {}
     local holidayOn = holidayGroupEnabled()
     local function ensureGroup(zName, isCur, holidayIcon)
+        local dg = not holidayIcon and dgByNorm[normZone(zName)]
+        if dg then zName = dungeonName(dg.name) end
         local key = holidayIcon and "holiday" or (normZone(zName) or "other")
         local g = groups[key]
         if not g then
             g = { name = zName or "Other Quests", key = key, isCur = isCur and true or false, order = #groupOrder + 1, quests = {}, ready = 0, xpTotal = 0,
-                  holidayIcon = holidayIcon, holidayNames = holidayIcon and {} or nil }
+                  holidayIcon = holidayIcon, holidayNames = holidayIcon and {} or nil, byID = {} }
             groups[key] = g
             groupOrder[#groupOrder + 1] = g
         elseif isCur then
             g.isCur = true
         end
+        if dg then g.dungeonKey, g.isDungeon = dg.key, true end
         return g
     end
 
@@ -3099,7 +3284,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                     seenQuests = seenQuests + 1
                     local qid = info.questID
                     local inSection = dgMain[qid] or attMain[qid]
-                    if (alsoInZones or not inSection) and not hiddenQ[qid] and not honorIDs[qid] and not (localDungeonQuests and localDungeonQuests[qid]) then
+                    if (alsoInZones or not inSection) and not hiddenQ[qid] and not groupedIDs[qid] and not (localDungeonQuests and localDungeonQuests[qid]) then
                     local isComplete = safeCall(QL.IsComplete, qid) and true or false
                     local isFailed = (info.isFailed or safeCall(QL.IsFailed, qid)) and true or false
                     local objs = safeCall(QL.GetQuestObjectives, qid)
@@ -3165,6 +3350,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                     -- the tracker, don't spawn a second duplicate zone header with the same dungeon
                     -- name below it (quests whose next step/turn-in is in an outside zone still
                     -- appear under that outside zone tagged with [Dungeon]).
+                    local destDg = dgByNorm[normZone(groupName)]
+                    if destDg then groupName = dungeonName(destDg.name) end
                     local dupPinnedDg = (not holidayName) and (dgMain[qid] ~= nil)
                         and pinnedDgNames[normZone(groupName)]
                     local qEntry = {
@@ -3191,9 +3378,12 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                             g.holidayNames[holidayName] = holidayIcon
                             g.holidayNames[#g.holidayNames + 1] = holidayName
                         end
-                        if isComplete then g.ready = g.ready + 1 end
-                        g.xpTotal = g.xpTotal + xp
-                        g.quests[#g.quests + 1] = qEntry
+                        if not g.byID[qid] then
+                            g.byID[qid] = qEntry
+                            if isComplete then g.ready = g.ready + 1 end
+                            g.xpTotal = g.xpTotal + xp
+                            g.quests[#g.quests + 1] = qEntry
+                        end
                     end
                     -- Keep copies of related quests & prerequisites under their unpinned dungeon group
                     -- so dungeon quests never vanish from the dungeon section when ready to turn in
@@ -3204,7 +3394,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                             if not pinnedDg[role.key] then
                                 local bucket = unpinnedDgEntries[role.key]
                                 if not bucket then
-                                    bucket = { key = role.key, name = role.name, hasMain = false, quests = {}, seen = {} }
+                                    bucket = { key = role.key, name = dungeonName(role.name), hasMain = false, quests = {}, seen = {} }
                                     unpinnedDgEntries[role.key] = bucket
                                 end
                                 if not isPre then bucket.hasMain = true end
@@ -3235,9 +3425,7 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
         local inDgNow = (curZoneNorm ~= nil and dgNorm == curZoneNorm)
         if bucket.hasMain or (dgNorm and groups[dgNorm]) or inDgNow then
             local dgGroup = ensureGroup(bucket.name, inDgNow, nil)
-            dgGroup.isDungeon = true
-            local haveID = {}
-            for _, existing in ipairs(dgGroup.quests) do haveID[existing.id] = true end
+            dgGroup.isDungeon, dgGroup.dungeonKey = true, bucket.key
             for _, item in ipairs(bucket.quests) do
                 local src = item.entry
                 local qData = item.quest
@@ -3255,8 +3443,8 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                         }
                     end
                 end
-                if not haveID[src.id] then
-                    haveID[src.id] = true
+                local existing = dgGroup.byID[src.id]
+                if not existing then
                     local copy = {}
                     for k, v in pairs(src) do copy[k] = v end
                     copy.promoted = false
@@ -3265,18 +3453,14 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
                     if item.isPre and not copy.prereqOf then copy.prereqOf = bucket.name end
                     if tiInfo and not copy.nav then copy.nav = tiInfo end
                     if qData then copy.dgQuest = qData end
+                    dgGroup.byID[src.id] = copy
                     dgGroup.quests[#dgGroup.quests + 1] = copy
                     if copy.isComplete then dgGroup.ready = dgGroup.ready + 1 end
                     dgGroup.xpTotal = dgGroup.xpTotal + (copy.xp or 0)
                 else
-                    for _, existing in ipairs(dgGroup.quests) do
-                        if existing.id == src.id then
-                            if qData then existing.dgQuest = qData end
-                            if tiInfo and not existing.nav then existing.nav = tiInfo end
-                            if item.isPre then existing.isDungeonPre = true end
-                            break
-                        end
-                    end
+                    if qData then existing.dgQuest = qData end
+                    if tiInfo and not existing.nav then existing.nav = tiInfo end
+                    if item.isPre then existing.isDungeonPre = true end
                 end
             end
         end
@@ -3351,12 +3535,13 @@ local function buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
             and (" |cffe5a95c· " .. primaryHub .. "|r") or ""
         local zIcon = (FP.Theme and FP.Theme.IconTag and FP.Theme.ICON)
             and (FP.Theme.IconTag(g.holidayIcon or (g.isDungeon and FP.Theme.ICON.DUNGEON) or FP.Theme.ICON.ZONE, 12) .. " ") or ""
-        if isHoliday then hubTag = "" end
+        if isHoliday or wings[g.dungeonKey] then hubTag = "" end
         rows[#rows + 1] = {
             text = string.format("%s%s%s|r%s  |cff9aa4b4%s|r%s", zIcon, acHex, g.name, hubTag, countStr, hereTag),
             section = true,
             secKey = secKey,
             secIsZone = not isHoliday or nil,
+            dungeonKey = g.dungeonKey,
             secIsHoliday = isHoliday or nil,
             zoneCount = total,
             compactTitle = string.format("%s%s%s|r  |cffb4c0cf%s|r", zIcon, acHex, g.name, countStr),
@@ -4373,7 +4558,7 @@ local function focusRows(rows)
             local key = row.secKey or ""
             if focus.primary[key] then dest = out
             elseif row.secIsZone or row.secIsHoliday or key == "_collapsedLog" or key == "party" then dest = groups[1]
-            elseif key:match("^dg:") or key:match("^set:") then dest = groups[2]
+            elseif key:match("^dg:") or key:match("^set:") or key == "raidTier1" then dest = groups[2]
             elseif key == "goals" or key:match("^cd:") then dest = groups[3]
             else dest = groups[4] end
             if dest ~= out then dest.count = (dest.count or 0) + (row.zoneCount or 1) end
@@ -4478,7 +4663,7 @@ local function updateTracker(lines)
         focus.primary = {}
         if focus.mode == "party" or focus.mode == "raid" then
             for _, dungeon in ipairs(FP.Dungeons and FP.Dungeons.LIST or {}) do
-                if dungeon.name:gsub(" %(.+%)$", "") == focus.place then
+                if dungeonName(dungeon.name) == focus.place then
                     focus.primary["dg:" .. dungeon.key] = true
                 end
             end
@@ -4491,15 +4676,16 @@ local function updateTracker(lines)
             end
         end
     end
-    local honorRows, honorIDs = fieldOfHonorRows()
-    local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests, honorIDs)
+    local priorityRows, groupedIDs = fieldOfHonorRows()
+    G.AppendRaidTierRows(priorityRows, groupedIDs)
+    local zoneRows = buildZoneQuestRows(showQItems, localDungeonQuests, groupedIDs)
     if focus and (focus.mode == "world" or focus.mode == "pvp" or focus.mode == "arena") then
         focus.primary.fieldOfHonor = true
     end
     local partyRows = partyQuestRows()
     local bagStarters, bagByQuest = scanBagQuestStarters()
 
-    if (#honorRows == 0 and #bagStarters == 0 and #partyRows == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
+    if (#priorityRows == 0 and #bagStarters == 0 and #partyRows == 0 and #goals() == 0 and #cdLines == 0 and #attune == 0 and #secLines == 0 and #umLines == 0 and #dgLines == 0 and #setLines == 0 and #zoneRows == 0) or not shown then
         if tracker then tracker:Hide() end
         applyExternalTrackerHide()
         return
@@ -4507,7 +4693,7 @@ local function updateTracker(lines)
     applyExternalTrackerHide()
     if not tracker then buildTracker() end
     -- Keep the weekly above pinned professions. Quest starters in bags still take priority.
-    local raw = honorRows
+    local raw = priorityRows
     -- Pinned Profession Cooldowns (Salt Shaker, Mooncloth, Transmutes) alongside Craft Goals.
     for i, l in ipairs(cdLines) do
         local row = { text = l }
@@ -4666,6 +4852,7 @@ local function updateTracker(lines)
         if key then
             row.section = true
             row.secKey = "dg:" .. tostring(key)
+            row.dungeonKey = key
             row.remove = function() FP.Dungeons.SetTracked(key, false) end
             row.removeTip = "Stop tracking this dungeon.\n|cffc4c9d2Turn it back on in Dungeon quests (/ezgg dungeons).|r"
         end
@@ -4716,6 +4903,7 @@ local function updateTracker(lines)
     for _, zrow in ipairs(zoneRows) do
         raw[#raw + 1] = zrow
     end
+    raw = groupDungeonWings(raw)
     for _, prow in ipairs(partyRows) do
         raw[#raw + 1] = prow
     end
@@ -4810,7 +4998,7 @@ local function updateTracker(lines)
             curSec = row.secKey
         elseif curSec then
             row._parentSec = curSec
-            childCounts[curSec] = (childCounts[curSec] or 0) + 1
+            if not row.wingLabel then childCounts[curSec] = (childCounts[curSec] or 0) + 1 end
         end
     end
     local secFlags = {}
