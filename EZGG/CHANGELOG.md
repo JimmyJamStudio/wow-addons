@@ -4,6 +4,11 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+- Quest details in the tracker now include currency rewards such as Honor Points and Rank Points, along with reputation, spells, titles and skill points when available.
+- Reputation turn-ins now show a green bag marker and a **Rep turn-in** tooltip until Exalted. Deadwood Tribal Beads now show where to turn them in for Barkskin Burrow reputation.
+- **EZGG Market** groups auction and disenchant prices in a right-aligned column. Hold Shift on gear to see the estimate source, material chances and prices.
+- Market prices and disenchant estimates now use WoW’s gold, silver, and copper icons.
+
 ## [0.3.52] - 2026-12-29
 
 - Fixed a Raid Prep error when adding supplies to the shopping list. Existing quantities count toward the order for your current faction.

@@ -57,6 +57,19 @@ end
 
 assert(loadfile(dir .. "/Market.lua"))("EZGG", FP)
 local M = FP.Market
+do
+    local function coins(amount, compact)
+        return (M.FormatGold(amount, compact):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    local gold = [[|TInterface\MoneyFrame\UI-GoldIcon:11:11|t]]
+    local silver = [[|TInterface\MoneyFrame\UI-SilverIcon:11:11|t]]
+    local copper = [[|TInterface\MoneyFrame\UI-CopperIcon:11:11|t]]
+    fails(coins(0) == "--", "Missing price stays blank")
+    fails(coins(8672) == "86"..silver.." 72"..copper, "Silver and copper icons")
+    fails(coins(8672, true) == "86"..silver, "Compact silver omits copper")
+    fails(coins(1009999, true) == "100"..gold, "Compact large amount shows gold alone")
+    fails(coins(10203) == "1"..gold.." 2"..silver, "Gold and silver icons")
+end
 fails(M ~= nil, "FP.Market loaded")
 
 -- 1. Seed 5 prior days of historical candles so analytics have a real baseline
@@ -625,7 +638,7 @@ _G.EZGGShopDrawer.nextBtn._scripts.OnClick(_G.EZGGShopDrawer.nextBtn)
 _G.EZGGShopDrawer.buyBtn._scripts.OnClick(_G.EZGGShopDrawer.buyBtn)
 fails(startBuyCalls == 1 and M.QuickBuyState().stage == "locking", "Quick Buy click 1 locks live price via StartCommoditiesPurchase")
 fire("COMMODITY_PRICE_UPDATED", 505000, 1009999)
-fails(_G.EZGGShopDrawer.buyBtn:GetText():find("100g.*99s.*99c"), "Confirmation includes every coin")
+fails(_G.EZGGShopDrawer.buyBtn:GetText():find("100|r|T.-GoldIcon.-99|r|T.-SilverIcon.-99|r|T.-CopperIcon"), "Confirmation includes every coin")
 fails(M.QuickBuyState().stage == "confirm" and _G.EZGGShopDrawer.buyBtn:GetText():find("CONFIRM x2", 1, true),
     "Price lock flips Quick Buy button to glowing gold CONFIRM x2")
 -- The second half of a double-click (same instant as the price lock) must not confirm an unseen total.
@@ -776,17 +789,23 @@ do
     _G.TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) cb = fn end }
     fire("PLAYER_LOGIN")
     local tt = { lines = {} }
-    function tt:AddDoubleLine(l) self.lines[#self.lines + 1] = l end
+    function tt:AddDoubleLine(l, r)
+        if l:find(" AH") then fails(r:find("Icon:"), "Auction prices occupy the right column") end
+        self.lines[#self.lines + 1] = l
+    end
     cb(tt, { id = 14047 })
-    fails(tt.lines[1] and tt.lines[1]:find("EZGG Neutral AH:", 1, true), "Tooltip names the neutral house")
-    fails(tt.lines[2] and tt.lines[2]:find("Horde AH:", 1, true), "Tooltip adds the Horde house's price")
+    fails(tt.lines[1]:find("EZGG") and tt.lines[2]:find("Neutral AH"), "Tooltip names the neutral house under EZGG")
+    fails(tt.lines[3]:find("Horde AH"), "Tooltip adds the Horde house's price")
     M.SetViewNeutral(false)
     tt.lines = {}
     cb(tt, { id = 14047 })
-    fails(tt.lines[1]:find("EZGG AH:", 1, true) and tt.lines[2]:find("Neutral AH:", 1, true), "From the Horde house: neutral price second")
+    fails(tt.lines[2]:find("Horde AH") and tt.lines[3]:find("Neutral AH"), "From the Horde house: neutral price second")
     tt.lines = {}
     cb(tt, { id = 13466 })
-    fails(#tt.lines == 1, "No second line when the other house has no price")
+    fails(#tt.lines == 2, "Header and one quote when the other house has no price")
+    tt.lines = {}
+    cb(tt, { id = 99999999 })
+    fails(#tt.lines == 0, "No empty market header")
     _G.TooltipDataProcessor = nil
     sub, zone = "", "Orgrimmar"
 end

@@ -192,7 +192,7 @@ function M.DisenchantValue(id, link)
         quality, level, class = quality or rec.q, level or rec.l, class or rec.c
     end
     if class ~= 2 and class ~= 4 then return end
-    local mats, samples
+    local mats, samples, modeled
     if rule and rule.mat then
         mats = { [rule.mat] = drop(1, rule.qty) }
     else
@@ -204,11 +204,14 @@ function M.DisenchantValue(id, link)
         end
         if rec and (rec.q ~= quality or rec.c ~= class or (rec.l and rec.l ~= level)) then rec = nil end
         if not slot and not rec then return end -- wait for the client to cache the gear
-        mats, samples = withHistory(estimate(quality, level, class == 2), rec)
+        local base = estimate(quality, level, class == 2)
+        modeled = base ~= nil
+        mats, samples = withHistory(base, rec)
     end
     if not mats then return end
 
-    local result = { mats = {}, samples = samples, vendor = vendor, custom = rule ~= nil, fixed = rule and rule.mat ~= nil }
+    local result = { mats = {}, samples = samples, vendor = vendor, custom = rule ~= nil,
+        modeled = modeled, fixed = rule and rule.mat ~= nil }
     local gross, keep = 0, 1 - M.AHCut()
     for mat, m in pairs(mats) do
         local a = M.Summary(mat)
@@ -242,11 +245,9 @@ local function bound(data)
     return false
 end
 
-function M.AddDisenchantTooltip(tt, id, data, link)
-    local v, reason, personal = M.DisenchantValue(id, link)
-    local expanded = IsShiftKeyDown and IsShiftKeyDown()
+function M.AddDisenchantTooltip(tt, id, data, v, reason, personal, expanded)
     if reason then
-        tt:AddDoubleLine("|cffffb84dCannot disenchant|r", "|cff9aa4b4" .. reason .. "|r")
+        tt:AddDoubleLine("|cffffb84dCannot disenchant|r", "|cffd0d9e8" .. reason .. "|r")
         if expanded then
             local action = personal and "reset " or "normal "
             tt:AddDoubleLine("|cff9aa4b4Item " .. id .. "|r", "|cff9aa4b4/ezgg de " .. action .. id .. "|r")
@@ -254,27 +255,31 @@ function M.AddDisenchantTooltip(tt, id, data, link)
         return
     end
     if not v then return end
-    local source = v.samples and ("Est. with " .. v.samples .. (v.samples == 1 and " roll" or " rolls")) or "Estimate"
-    if v.custom then source = v.fixed and "Your rule" or "Your override" end
-    local value = v.net and ("~" .. M.FormatGold(v.net)) or "|cff9aa4b4Scan AH|r"
-    tt:AddDoubleLine("|cffc8a3ffDisenchant (net)|r " .. value,
-        "|cff9aa4b4" .. source .. (expanded and "" or "  ·  Shift") .. "|r")
+    local label = "|TInterface\\Icons\\INV_Enchant_Disenchant:14:14|t |cffe0baffDisenchant|r |cffadb8c8(net)|r"
+    local value = v.net and ("|cffc4cede~ |r" .. M.FormatGold(v.net)) or "|cffffb84dScan AH|r"
+    tt:AddDoubleLine(label, value)
     if not expanded then return end
+
+    local source = v.fixed and "|cffffdd70Your rule|r" or "|cffdec3ffItem quality and level|r"
+    if v.samples then
+        local rolls = v.samples .. (v.samples == 1 and " roll" or " rolls")
+        source = (v.modeled and "|cffdec3ffBase + |r|cff63ffbayour " or "|cff63ffbaYour ") .. rolls .. "|r"
+    end
+    tt:AddDoubleLine("|cffc4cedeEstimate source|r", source)
     if v.custom then
         tt:AddDoubleLine("|cff9aa4b4" .. (v.fixed and "Fixed materials" or "Standard estimate") .. "|r",
             "|cff9aa4b4/ezgg de reset " .. id .. "|r")
     end
-    local vendor = v.vendor and v.vendor > 0 and ("Vendor " .. M.FormatGold(v.vendor)) or ""
-    local ah = v.ah and not bound(data) and ("AH if tradable " .. M.FormatGold(v.ah)) or ""
-    if vendor ~= "" or ah ~= "" then tt:AddDoubleLine(vendor, ah) end
-    tt:AddDoubleLine("|cffc8a3ffChance and avg. drop|r", "|cff9aa4b47-day median|r")
+    if v.vendor and v.vendor > 0 then tt:AddDoubleLine("|cffc4cedeVendor|r", M.ExactGold(v.vendor)) end
+    if v.ah and not bound(data) then tt:AddDoubleLine("|cffc4cedeAH if tradable (net)|r", M.ExactGold(v.ah)) end
+    tt:AddDoubleLine("|cffe0baffChance and avg. drop|r", "|cff55daff7-day median|r")
     for _, m in ipairs(v.mats) do
         local name = m.name or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(m.id))
         local pct = m.chance < 0.001 and "<0.1" or string.format("%.1f", m.chance * 100):gsub("%.0$", "")
         local stack = string.format("%.2f", m.qty / m.chance):gsub("0+$", ""):gsub("%.$", "")
-        tt:AddDoubleLine(string.format("|cffc4c9d2%s%%  %s x %s|r", pct, stack, name or ("Item " .. m.id)),
+        tt:AddDoubleLine(string.format("|cffffdd70%s%%|r  |cffffffff%s x %s|r", pct, stack, name or ("Item " .. m.id)),
             m.price and M.FormatGold(m.price) or "|cffffb84dNo recent price|r")
     end
-    tt:AddDoubleLine("|cff9aa4b4" .. M.HouseName() .. "  ·  per unit|r",
-        string.format("|cff9aa4b4Net after %d%% cut|r", M.AHCut()*100))
+    tt:AddDoubleLine("|cff55daff" .. M.HouseName() .. "|r  |cffd0d9e8per unit|r",
+        string.format("|cffd0d9e8Net after %d%% cut|r", M.AHCut()*100))
 end

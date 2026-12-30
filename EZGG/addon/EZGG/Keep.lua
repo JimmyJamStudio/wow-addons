@@ -434,6 +434,7 @@ local TURN_IN_ITEMS = {
     -- Felwood
     [11511] = { why = "Felwood: carry the Cenarion Beacon to loot Corrupted Soul Shards" },
     [11515] = { why = "Felwood: trade Corrupted Soul Shards for Cenarion Plant Salve" },
+    [263439] = { why = "Barkskin Burrow rep: give 8 beads to Brerufa in Felwood for 150 reputation", rep = 2747 },
     [21377] = { why = "Timbermaw Hold rep: turn in Deadwood Headdress Feathers in Felwood", rep = 576 },
     [21383] = { why = "Timbermaw Hold rep: turn in Winterfall Spirit Beads in Winterspring", rep = 576 },
     -- Argent Dawn
@@ -477,7 +478,7 @@ local function turnInItems(out)
     for id, info in pairs(TURN_IN_ITEMS) do
         local f = info.rep
         if f and exalted[f] == nil then exalted[f] = isExalted(f) end
-        if not (f and exalted[f]) then add(out, id, "future", info.why) end
+        if not (f and exalted[f]) then add(out, id, f and "rep" or "future", info.why) end
     end
 end
 
@@ -663,19 +664,24 @@ local function dbItemQuestLines(id, existingReasons)
 end
 K.ItemQuestLines = dbItemQuestLines
 
+local function hasReason(reasons, kind)
+    for _, reason in ipairs(reasons) do
+        if reason.kind == kind then return true end
+    end
+    return false
+end
+
 local function addLines(tt, id, doShow)
     local r = K.Reasons(id)
     local dbLines = dbItemQuestLines(id, r)
     if not r and not dbLines then return end
     if r then
         local isLocked = K.IsLocked(id) ~= nil
-        local hasFuture = false
-        for _, x in ipairs(r) do
-            if x.kind == "future" then hasFuture = true; break end
-        end
         if isLocked then
             tt:AddLine("|cff33f29eEZGG|r |cffffd240— LOCKED (don't sell or delete)|r", 1, 0.85, 0.35)
-        elseif hasFuture then
+        elseif hasReason(r, "rep") then
+            tt:AddLine("|cff33f29eEZGG|r |cff85ff74Rep turn-in|r |cffff8026— DO NOT SELL|r")
+        elseif hasReason(r, "future") then
             tt:AddLine("|cff33f29eEZGG|r |cffff8026— DO NOT SELL (you'll need this later)|r", 1, 0.72, 0.28)
         else
             tt:AddLine("|cff33f29eEZGG|r |cffff8026— don't sell (needed)|r", 1, 0.82, 0.5)
@@ -683,6 +689,8 @@ local function addLines(tt, id, doShow)
         for _, x in ipairs(r) do
             if x.kind == "lock" then
                 tt:AddLine("  " .. x.text, 0.25, 0.95, 0.65)
+            elseif x.kind == "rep" then
+                tt:AddLine("  " .. x.text, 0.75, 1, 0.72, true)
             elseif x.kind == "future" then
                 tt:AddLine("  " .. x.text, 1, 0.82, 0.32, true)
             else
@@ -864,7 +872,9 @@ local function markButton(b, bag, slot, container)
             else
                 tex:SetTexture(ICON)
                 if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
-                if tex.SetVertexColor then tex:SetVertexColor(1, 1, 1, 1) end
+                if tex.SetVertexColor then
+                    tex:SetVertexColor(hasReason(reasons, "rep") and 0.22 or 1, 1, 1, 1)
+                end
                 tex:SetSize(14, 14)
             end
         end
@@ -1127,7 +1137,7 @@ FP:On("MERCHANT_SHOW", function()
 end)
 FP:On("MERCHANT_CLOSED", function() atMerchant = false end)
 -- Bags change on a sale; quests change on accept, progress and turn-in; skills change when training professions.
-for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "SKILL_LINES_CHANGED" }) do
+for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "SKILL_LINES_CHANGED", "UPDATE_FACTION" }) do
     FP:On(ev, K.Changed)
 end
 -- BankFrame opens bags before selecting its bank type. Never run overlay

@@ -32,11 +32,65 @@ end
 ---------------------------------------------------------------------------
 -- What we know about a quest (no frames: tested offline)
 ---------------------------------------------------------------------------
+-- Currency rewards are separate from item rewards, including the PvP weeklies.
+local function currency(out, info)
+    if type(info) ~= "table" or not info.name or info.name == "" then return end
+    local amount = info.totalRewardAmount or info.baseRewardAmount
+    if not amount or amount <= 0 then return end
+    out[#out + 1] = { name = info.name, icon = info.texture, amount = amount, currencyID = info.currencyID }
+end
+
+local function extraRewards(q)
+    local id, out = q.id, q.bonuses
+    local system, log = C_QuestInfoSystem or {}, C_QuestLog or {}
+    local currencies = call(system.GetQuestRewardCurrencies, id)
+    if not currencies or #currencies == 0 then currencies = call(log.GetQuestRewardCurrencies, id) end
+    for _, info in ipairs(currencies or {}) do currency(out, info) end
+    if #out == 0 then
+        for i = 1, call(_G.GetNumQuestLogRewardCurrencies, id) or 0 do
+            local info = call(log.GetQuestRewardCurrencyInfo, id, i, false)
+            if not info then
+                local name, texture, amount, currencyID = call(_G.GetQuestLogRewardCurrencyInfo, i, id)
+                info = { name = name, texture = texture, totalRewardAmount = amount, currencyID = currencyID }
+            end
+            currency(out, info)
+        end
+    end
+    local honor = call(_G.GetQuestLogRewardHonor, id)
+    if type(honor) == "number" and honor > 0 then
+        local label = _G.HONOR_POINTS or "Honor Points"
+        local found = false
+        for _, c in ipairs(out) do
+            if c.name == label or c.name == "Honor Points" or c.name == _G.HONOR then found = true end
+        end
+        if not found then out[#out + 1] = { name = label, amount = honor } end
+    end
+    for _, rep in ipairs(call(log.GetQuestLogMajorFactionReputationRewards, id) or {}) do
+        local faction = C_Reputation and call(C_Reputation.GetFactionDataByID, rep.factionID)
+        local name = faction and faction.name or call(_G.GetFactionInfoByID, rep.factionID)
+        if name and rep.rewardAmount then
+            out[#out + 1] = { name = name .. " reputation", amount = rep.rewardAmount }
+        end
+    end
+    for _, spellID in ipairs(call(system.GetQuestRewardSpells, id) or {}) do
+        local spell = call(system.GetQuestRewardSpellInfo, id, spellID)
+        if spell and spell.name and spell.name ~= "" then
+            out[#out + 1] = { name = spell.name, icon = spell.texture }
+        end
+    end
+    local skill, icon, points = call(_G.GetQuestLogRewardSkillPoints, id)
+    if skill and type(points) == "number" and points > 0 then
+        out[#out + 1] = { name = skill, icon = icon, amount = points }
+    end
+    local title = call(_G.GetQuestLogRewardTitle, id)
+    if type(title) == "string" and title ~= "" then out[#out + 1] = { name = "Title: " .. title } end
+end
+
 -- { id, title, level, zone, complete, failed, description, objectiveText,
 --   objectives = { { text, done } }, money, xp,
 --   rewards = { { itemID, name, icon, count } }, choices = { ... } }
 function QI.Collect(qid)
-    local q = { id = qid, objectives = {}, rewards = {}, choices = {} }
+    local q = { id = qid, objectives = {}, rewards = {}, choices = {}, bonuses = {} }
     local QL = C_QuestLog
     local logIdx = logIndexFor(qid)
     q.logIdx = logIdx
@@ -84,14 +138,20 @@ function QI.Collect(qid)
     local function items(countFn, infoFn, out)
         local n = call(countFn, qid) or 0
         for i = 1, (type(n) == "number" and n or 0) do
-            local name, icon, count, _, _, itemID = call(infoFn, i, qid)
-            if name or itemID then
-                out[#out + 1] = { name = name, icon = icon, count = count or 1, itemID = itemID }
+            local loot = out == q.choices and call(_G.GetQuestLogChoiceInfoLootType, i, qid)
+            if loot == 1 then -- LOOT_LIST_CURRENCY
+                currency(out, QL and call(QL.GetQuestRewardCurrencyInfo, qid, i, true))
+            else
+                local name, icon, count, _, _, itemID = call(infoFn, i, qid)
+                if name or itemID then
+                    out[#out + 1] = { name = name, icon = icon, count = count or 1, itemID = itemID }
+                end
             end
         end
     end
     items(_G.GetNumQuestLogRewards, _G.GetQuestLogRewardInfo, q.rewards)
     items(_G.GetNumQuestLogChoices, _G.GetQuestLogChoiceInfo, q.choices)
+    extraRewards(q)
     return q
 end
 
@@ -103,6 +163,7 @@ local current        -- { id, nav, link, share } for the quest shown
 
 local function gold(c)
     local M = FP.Market
+    if M and M.ExactGold then return M.ExactGold(c) end
     if M and M.FormatGold then return M.FormatGold(c) end
     return string.format("%dg %ds %dc", math.floor(c / 10000), math.floor(c / 100) % 100, c % 100)
 end
@@ -298,7 +359,13 @@ local function render(q)
         y = y + (fs:GetStringHeight() or 14) + (gap or 4)
     end
     local function heading(s) if y > 0 then y = y + 8 end; text(s, 0.20, 0.95, 0.62, 4) end
+    local function bonus(it)
+        local icon = it.icon and ("|T" .. it.icon .. ":18:18|t ") or ""
+        local amount = it.amount and ("|cffffd240" .. it.amount .. "|r ") or ""
+        text(icon .. amount .. it.name, 1, 1, 1, 6)
+    end
     local function item(it)
+        if it.amount then return bonus(it) end
         ni = ni + 1
         local r = itemRow(ni)
         r:ClearAllPoints()
@@ -329,12 +396,13 @@ local function render(q)
         heading("Description")
         text(q.description, 0.86, 0.84, 0.78)
     end
-    if q.money or q.xp or #q.rewards > 0 or #q.choices > 0 then
+    if q.money or q.xp or #q.rewards > 0 or #q.choices > 0 or #q.bonuses > 0 then
         heading("Rewards")
         local parts = {}
         if q.money then parts[#parts + 1] = gold(q.money) end
         if q.xp then parts[#parts + 1] = string.format("|cffb48eff%d XP|r", q.xp) end
         if #parts > 0 then text(table.concat(parts, "   "), 1, 1, 1) end
+        for _, it in ipairs(q.bonuses) do bonus(it) end
         for _, it in ipairs(q.rewards) do item(it) end
         if #q.choices > 0 then
             text("Choose one:", 0.75, 0.78, 0.84)

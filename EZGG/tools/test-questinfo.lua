@@ -151,6 +151,67 @@ fails(sb.shown and sb.point[4] == 900 - 16, "after combat the button comes back 
 win:Hide()
 fails(not sb.shown, "closing the window hides the button")
 
+-- Field of Honor has only currency rewards. Test the actual visible lines.
+do
+    local function visible()
+        local lines = {}
+        for _, line in ipairs(win.lines) do
+            if line.shown then lines[#lines+1] = line.text end
+        end
+        return table.concat(lines, " ")
+    end
+    log[3] = { title = "Field of Honor: Week 2", level = 60, questID = 96913 }
+    local money, xp, items, choices = GetQuestLogRewardMoney, GetQuestLogRewardXP, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local function zero() return 0 end
+    GetQuestLogRewardMoney, GetQuestLogRewardXP, GetNumQuestLogRewards, GetNumQuestLogChoices = zero, zero, zero, zero
+    local currencies = {}
+    C_QuestInfoSystem = { GetQuestRewardCurrencies = function(id) if id == 96913 then return currencies end end }
+    QI.Show(96913)
+    fails(not visible():find("Rewards") and not win.items[1].shown, "no stale items while waiting for rewards")
+    currencies = {
+        { name = "Honor Points", totalRewardAmount = 300, texture = 101 },
+        { name = "Rank Points", baseRewardAmount = 400, totalRewardAmount = 500, texture = 102 },
+    }
+    GetQuestLogRewardHonor = function() return 300 end
+    fire("QUEST_LOG_UPDATE")
+    local shown = visible()
+    fails(shown:find("Rewards") and shown:find("|T101:18:18|t") and shown:find("300|r Honor Points")
+        and shown:find("500|r Rank Points") and select(2, shown:gsub("Honor Points", "")) == 1, "weekly shows both currencies once")
+    C_QuestInfoSystem = nil
+    C_QuestLog.GetQuestRewardCurrencies = function() return { currencies[2] } end
+    fails(#QI.Collect(96913).bonuses == 2, "separate honor reward alongside rank currency")
+    GetQuestLogRewardHonor, C_QuestLog.GetQuestRewardCurrencies = nil, nil
+    GetNumQuestLogRewardCurrencies = function() return 1 end
+    GetQuestLogRewardCurrencyInfo = function() return "Tokens", 103, 7, 123 end
+    fails(QI.Collect(96913).bonuses[1].amount == 7, "legacy currency reward")
+    GetNumQuestLogRewardCurrencies, GetQuestLogRewardCurrencyInfo = nil, nil
+    GetQuestLogRewardMoney, GetQuestLogRewardXP, GetNumQuestLogRewards, GetNumQuestLogChoices = money, xp, items, choices
+    GetQuestLogChoiceInfoLootType = function(i) return i == 2 and 1 or 0 end
+    C_QuestLog.GetQuestRewardCurrencyInfo = function(id, i, choice)
+        if id == 4101 and i == 2 and choice then return currencies[2] end
+    end
+    local mixed = QI.Show(4101)
+    fails(#mixed.choices == 2 and mixed.choices[2].amount == 500 and visible():find("Choose one:.*Rank Points"),
+        "optional currency stays with item choices")
+    GetQuestLogChoiceInfoLootType, C_QuestLog.GetQuestRewardCurrencyInfo = nil, nil
+    log[3] = nil
+    C_QuestInfoSystem = {
+        GetQuestRewardSpells = function() return { 123 } end,
+        GetQuestRewardSpellInfo = function() return { name = "Healing Touch", texture = 104 } end,
+    }
+    C_QuestLog.GetQuestLogMajorFactionReputationRewards = function() return { { factionID = 2747, rewardAmount = 150 } } end
+    C_Reputation = { GetFactionDataByID = function() return { name = "Barkskin Burrow" } end }
+    GetQuestLogRewardTitle = function() return "Explorer" end
+    GetQuestLogRewardSkillPoints = function() return "Leatherworking", 105, 5 end
+    QI.Show(4101)
+    shown = visible()
+    fails(shown:find("Healing Touch") and shown:find("150|r Barkskin Burrow reputation")
+        and shown:find("Title: Explorer") and shown:find("5|r Leatherworking"), "extra rewards alongside money, XP and items")
+    C_QuestInfoSystem, C_QuestLog.GetQuestLogMajorFactionReputationRewards, C_Reputation = nil, nil, nil
+    GetQuestLogRewardTitle, GetQuestLogRewardSkillPoints = nil, nil
+    fails(not visible():find("Rank Points") and win.items[3].shown, "switching quests restores normal items")
+end
+
 -- 4. The quest finishes (turned in): an open window closes on the next log update
 QI.Show(4101, {})
 table.remove(log, 2)

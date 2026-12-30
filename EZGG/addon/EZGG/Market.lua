@@ -202,6 +202,11 @@ end
 ---------------------------------------------------------------------------
 -- Currency Formatting
 ---------------------------------------------------------------------------
+-- Inline Blizzard coins keep market rows compact and preserve the colored numbers.
+local GOLD = "|cffffd240%d|r|TInterface\\MoneyFrame\\UI-GoldIcon:11:11|t"
+local SILVER = "|cffc8d2de%d|r|TInterface\\MoneyFrame\\UI-SilverIcon:11:11|t"
+local COPPER = "|cffd68c54%d|r|TInterface\\MoneyFrame\\UI-CopperIcon:11:11|t"
+
 function M.FormatGold(copper, compact)
     copper = math.floor(tonumber(copper) or 0)
     if copper <= 0 then return "|cff7c8594--|r" end
@@ -209,20 +214,17 @@ function M.FormatGold(copper, compact)
     local s = math.floor((copper % 10000) / 100)
     local c = copper % 100
     if g > 0 then
-        if compact and g >= 100 then
-            return string.format("|cffffd240%dg|r", g)
+        if s > 0 and not (compact and g >= 100) then
+            return string.format(GOLD .. " " .. SILVER, g, s)
         end
-        if s > 0 then
-            return string.format("|cffffd240%dg|r |cffc8d2de%ds|r", g, s)
-        end
-        return string.format("|cffffd240%dg|r", g)
+        return string.format(GOLD, g)
     elseif s > 0 then
         if c > 0 and not compact then
-            return string.format("|cffc8d2de%ds|r |cffd68c54%dc|r", s, c)
+            return string.format(SILVER .. " " .. COPPER, s, c)
         end
-        return string.format("|cffc8d2de%ds|r", s)
+        return string.format(SILVER, s)
     end
-    return string.format("|cffd68c54%dc|r", c)
+    return string.format(COPPER, c)
 end
 
 function M.FormatAge(ts)
@@ -2256,10 +2258,7 @@ end
 ---------------------------------------------------------------------------
 -- Item Tooltip Integration (Live EZGG Market Price, % vs Avg & Volume!)
 ---------------------------------------------------------------------------
-local function addAuctionPrices(tt, itemID)
-    local a = M.Summary(itemID)
-    if not a then return end
-
+local function addAuctionPrice(tt, a, compact)
     local tag
     if a.signal == "BUY" then
         tag = string.format("|cff33f29e%d%% BUY|r", a.pctVsAvg)
@@ -2267,26 +2266,18 @@ local function addAuctionPrices(tt, itemID)
         tag = string.format("|cffffd240+%d%% SELL|r", a.pctVsAvg)
     elseif a.signal == "SPIKE" then
         tag = string.format("|cffff9f43+%d%% spike?|r", a.pctVsAvg)
-    elseif a.signal == "VENDOR" then
-        tag = "|cff9aa4b4Vendor " .. M.FormatGold(math.floor(a.vendor + 0.5), true) .. "|r"
     elseif a.stale then
-        tag = "|cff7c8594Old price|r"
+        tag = "|cffffb84dOld price|r"
+    elseif compact then
+        tag = "|cffadb8c8" .. M.FormatAge(a.last) .. "|r"
     elseif a.days >= 2 then
-        tag = string.format("|cff9aa4b4%s%d%% avg|r", a.pctVsAvg >= 0 and "+" or "", a.pctVsAvg)
+        tag = string.format("|cffd0d9e8%+d%% vs usual|r", a.pctVsAvg)
     else
-        tag = "|cff7c8594Vol " .. tostring(a.volNow) .. "|r"
+        tag = "|cffd0d9e8" .. tostring(a.volNow) .. " listed|r"
     end
-    local label = M.IsNeutral() and "EZGG Neutral AH:" or "EZGG AH:"
-    tt:AddDoubleLine(
-        "|cff33f29e" .. label .. "|r " .. M.FormatGold(a.curMin, true),
-        tag .. " |cffaab3c1(" .. M.FormatAge(a.last) .. ")|r"
-    )
-    -- The other house's price too, when EZGG has one (Neutral vs your faction's).
-    local other = M.OtherHouse()
-    local op, oseen = M.Price(itemID, other)
-    if op then
-        tt:AddDoubleLine("|cff8fd8ff" .. M.HouseName(other) .. ":|r " .. M.FormatGold(op, true),
-            "|cffaab3c1(" .. M.FormatAge(oseen) .. ")|r")
+    tt:AddDoubleLine("|cff55daff" .. M.HouseName() .. "|r  " .. tag, M.FormatGold(a.curMin))
+    if a.signal == "VENDOR" then
+        tt:AddDoubleLine("|cffc4cedeBuy from vendor|r", M.FormatGold(math.floor(a.vendor + 0.5)))
     end
 end
 
@@ -2294,9 +2285,29 @@ local function addMarketTooltip(tt, itemID, data, link)
     if not (tt and tt.AddDoubleLine and itemID and itemID > 0) then return end
     local _, root = M.DB()
     if root.tooltips == false then return end
-    addAuctionPrices(tt, itemID)
-    -- A soulbound drop may have no AH record, but its materials can still be priced.
-    if M.AddDisenchantTooltip then M.AddDisenchantTooltip(tt, itemID, data, link) end
+    local a = M.Summary(itemID)
+    local other = M.OtherHouse()
+    local op, oseen = M.Price(itemID, other)
+    -- Keep AH quotes available if gear metadata isn't readable in this tooltip.
+    local ok, v, reason, personal
+    if M.DisenchantValue then ok, v, reason, personal = pcall(M.DisenchantValue, itemID, link) end
+    local hasDE = ok and (v or reason)
+    if not (a or op or hasDE) then return end
+    local expanded = hasDE and IsShiftKeyDown and IsShiftKeyDown()
+    local hint = ""
+    if hasDE and not expanded then
+        hint = "|cffc4cedeShift for details|r"
+    elseif a then
+        hint = "|cffadb8c8" .. M.FormatAge(a.last) .. "|r"
+    end
+    if tt.AddLine then tt:AddLine(" ") end
+    tt:AddDoubleLine("|cff41ffafEZGG Market|r", hint)
+    if a then addAuctionPrice(tt, a, hasDE and not expanded) end
+    if op then
+        tt:AddDoubleLine("|cff8dbfff" .. M.HouseName(other) .. "|r  |cffadb8c8" .. M.FormatAge(oseen) .. "|r",
+            M.FormatGold(op))
+    end
+    if hasDE then M.AddDisenchantTooltip(tt, itemID, data, v, reason, personal, expanded) end
 end
 
 FP:On("PLAYER_LOGIN", function()

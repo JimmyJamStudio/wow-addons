@@ -31,8 +31,14 @@ local function quote(id, price, age)
 end
 local function tooltip(data)
     local rows = {}
-    callback({AddDoubleLine=function(_,l,r) rows[#rows+1] = l.." "..r end}, data or {id=4314})
-    return table.concat(rows,"\n"), #rows
+    local spacer
+    callback({
+        AddLine=function(_,s) spacer = #rows == 0 and s == " " end,
+        AddDoubleLine=function(_,l,r) rows[#rows+1] = l.." "..r end,
+    }, data or {id=4314})
+    assert((#rows == 0 and not spacer) or spacer, "only visible Market sections get a leading gap")
+    local raw = table.concat(rows,"\n")
+    return raw:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""), #rows, raw
 end
 
 -- Recorded totals are spread over all rolls. Do not multiply by chance again.
@@ -50,10 +56,15 @@ assert(v.net == 745 and v.samples == 4 and v.vendor == 350 and not v.ah, "materi
 assert(v.mats[1].qty == 3.75 and v.mats[2].qty == (12*0.15*1.5+2)/16)
 assert(math.abs(v.mats[2].chance-0.175)<0.00001 and math.abs(v.mats[3].chance-0.075)<0.00001)
 local text, n = tooltip()
-assert(n == 1 and text:find("4 rolls") and text:find("Shift") and text:find("45c"))
+assert(n == 2 and text:find("^EZGG Market Shift for details") and text:find("Disenchant %(net%) ~ 7|T.-45|T.-CopperIcon"))
+assert(not text:find("rolls") and not text:find("Horde AH"), "compact view keeps the source in Shift details")
 quote(4314, 670)
 shift = true
-text = tooltip()
+local raw
+text, n, raw = tooltip()
+assert(text:find("^EZGG Market") and select(2,text:gsub("EZGG","")) == 1)
+assert(text:find("Horde AH") < text:find("Disenchant") and text:find("Base + your 4 rolls",1,true))
+assert(raw:find("|cff55daffHorde AH") and raw:find("INV_Enchant_Disenchant") and text:find("Estimate source"))
 assert(text:find("Vendor") and text:find("AH if tradable") and text:find("75%%  5 x") and text:find("17.5%%  1.68 x"))
 assert(M.DisenchantValue(4314).ah == 637)
 ITEM_SOULBOUND = "Soulbound"
@@ -147,7 +158,7 @@ EZGGCollectedDB = {disenchants={[4314]={q=2,l=22,c=4,n=1,m={[10998]={1,2}}}}}
 local original = M.DisenchantValue(4314).net
 M.DisenchantCommand("block " .. gear)
 assert(not M.DisenchantValue(4314) and tooltip():find("/ezgg de reset 4314"))
-assert(not tooltip():find("Disenchant %(net%)") and tooltip():find("EZGG AH"))
+assert(not tooltip():find("Disenchant %(net%)") and tooltip():find("EZGG Market") and tooltip():find("Horde AH"))
 M.DisenchantCommand("gives " .. gear .. " " .. material .. " 2")
 local custom = M.DisenchantValue(4314)
 assert(custom.custom and custom.net == 253 and #custom.mats == 1 and custom.mats[1].chance == 1)

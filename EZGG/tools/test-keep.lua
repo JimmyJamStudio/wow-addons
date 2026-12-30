@@ -42,6 +42,7 @@ local function button(bag, slot)
     function b:CreateTexture()
         local t = { shown = false }
         function t:SetTexture() end
+        function t:SetVertexColor(red) self.red = red end
         function t:SetSize() end
         function t:SetPoint() end
         function t:SetShown(v) self.shown = v end
@@ -71,6 +72,9 @@ function StaticPopup_Show(name, a, b) popup = { name = name, a = a, b = b }; ret
 
 assert(loadfile(dir .. "Keep.lua"))("EZGG", FP)
 local K = FP.Keep
+local itemTooltip
+Enum = { TooltipDataType = { Item = 1 } }
+TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) itemTooltip = fn end }
 fire("PLAYER_LOGIN")
 
 local r = K.Reasons(1)
@@ -209,6 +213,32 @@ K.Changed()
 fails(not K.Reasons(21377) and not K.Reasons(21383), "Timbermaw items clear at Exalted")
 fails(K.Reasons(12840) and K.Reasons(12431), "other turn-ins stay marked")
 fails(not K.CheckDelete("DELETE_ITEM", 12840, "Minion's Scourgestone"), "turn-ins warn, but aren't blocked")
+do
+    local function tooltip(id)
+        local lines = {}
+        itemTooltip({ AddLine = function(_, text) lines[#lines + 1] = text end }, { id = id })
+        return table.concat(lines, " ")
+    end
+    local beads = 263439
+    local text = tooltip(beads)
+    fails(text:find("Rep turn-in", 1, true) and text:find("DO NOT SELL") and text:find("Barkskin Burrow")
+        and text:find("8 beads to Brerufa") and text:find("150 reputation"), "Barkskin beads have their own turn-in details")
+    fails(tooltip(12840):find("Rep turn-in", 1, true) and not tooltip(12431):find("Rep turn-in", 1, true),
+        "rep labels distinguish Scourgestones from E'ko")
+    btns[4].slot = beads
+    standing[2747] = 7
+    fire("UPDATE_FACTION")
+    local mark = K.OverlayFor(btns[4])
+    fails(mark and mark.shown and mark.red < 1, "beads have a green bag mark at Revered")
+    standing[2747] = 8
+    fire("UPDATE_FACTION")
+    fails(not mark.shown and not K.Reasons(beads) and K.Reasons(12840), "only Barkskin rep mark clears")
+    btns[4].slot = 12431
+    K.MarkBags()
+    fails(mark.shown and mark.red == 1, "ordinary marks reset the slot color")
+    btns[4].slot = 4
+    K.MarkBags()
+end
 
 -- Secrets: items by ID, and by name when the ID isn't known.
 NAMES[77] = "Ancient Hilt"
