@@ -181,6 +181,12 @@ local KNOWN = {
 local NIGHTCLAW = { "vendor", "Nightclaw Druids reputation reward", {} }
 for id = 1301421, 1301469 do if id ~= 1301467 then NIGHTCLAW[3][#NIGHTCLAW[3] + 1] = id end end
 KNOWN[#KNOWN + 1] = NIGHTCLAW
+-- The 72 crafted Raid Tier 1 patterns and plans, all seen in this vendor's list by EZGG's collector.
+-- She takes Malleable Essence of Nature: 8 for legs, 6 for the rest.
+local TIER1 = { "vendor", "Aisarra Nightmeadow", {}, "Mount Hyjal", 264797 }
+for id = 1292920, 1292988 do if id ~= 1292922 then TIER1[3][#TIER1[3] + 1] = id end end
+for id = 1299914, 1299917 do TIER1[3][#TIER1[3] + 1] = id end
+KNOWN[#KNOWN + 1] = TIER1
 
 local known   -- [recipe spell] = the same shape lib:GetRecipeSources returns
 local function knownSources(spellID)

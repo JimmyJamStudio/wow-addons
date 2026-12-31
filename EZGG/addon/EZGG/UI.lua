@@ -1095,11 +1095,24 @@ local function mountDB()
     return FP.db.mountBtn
 end
 
--- Classic Paladin level-40 summon spell (60%, not epic — avoid matching "Warhorse" below).
-local NON_EPIC_SPELLS = { [13819] = true, [34769] = true, [5784] = true }
+-- 60% mounts the name patterns below could mistake for epic: the level-40 Paladin and Warlock
+-- summons, and Striped Nightsaber (10793; the level-60 "Nightsaber" is the epic one).
+local NON_EPIC_SPELLS = { [13819] = true, [34769] = true, [5784] = true, [10793] = true }
+-- Level-60 (100%) mounts whose spell text gives no speed and whose name fits no pattern below.
+local EPIC_SPELLS = {
+    [1309109] = true, -- Cerulean Prideclaw
+    [1309381] = true, -- Mossmane Groverunner
+    [1302661] = true, -- Spectral Bear
+    [1321233] = true, -- Spectral Wolf Pack
+    [1321221] = true, -- Crimson Rooster
+    [1321200] = true, -- Verdant Sea Turtle
+    [1301636] = true, -- Pack Kodo
+    [64659]   = true, -- Venomhide Ravasaur
+}
 
 local function isEpicJournalMount(spellID, name)
     if spellID and NON_EPIC_SPELLS[spellID] then return false end
+    if spellID and EPIC_SPELLS[spellID] then return true end
     -- 1. Check live spell description (catches Classic & custom Forever 100% mounts accurately).
     local desc
     if spellID then

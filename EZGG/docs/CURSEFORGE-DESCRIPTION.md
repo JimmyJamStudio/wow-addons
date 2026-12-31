@@ -27,6 +27,7 @@ Click the minimap icon or type **`/ezgg`** to open the Hub. **Home** shows your 
 - **Crafting → Profit** estimates what you’ll earn after materials and the AH cut. Hover to compare crafting with selling the raw materials. See profitable recipes you could learn, where to get them, and how many crafts could cover the pattern cost.
 - **Recipe Costs** works even for professions you don’t have. Try `/ezgg cost crusader` to check the materials for an enchant before hiring someone.
 - **Crafting goals** combine ingredients across recipes and show how many more you need. Track cooldowns, plan Craftsman’s Writs, and work toward Merchant’s Favor.
+- **Crafting → Raid Tier 1** lists the crafted Tier 1 pieces by class and spec, shows which armor slots you can learn, and points you to the pattern vendor.
 - **Farm** shows which materials are rising or falling. Try `/ezgg farm wool` or click **Mats** in Crafting to see ingredient trends.
 - **Disenchant estimates** use your auction prices and recorded drops. Hold Shift over gear to compare with selling it.
 - **Market** shows price and supply charts, price rises and drops, and a personal watchlist. The shopping drawer fills in missing quantities and asks you to confirm purchases.

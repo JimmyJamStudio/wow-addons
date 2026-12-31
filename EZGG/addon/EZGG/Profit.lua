@@ -712,7 +712,8 @@ function P.Lookup(words, profID)
             for id, r in pairs(lib:GetRecipes(p.id) or {}) do
                 if r.name and r.reagents and next(r.reagents)
                         and not (lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)) then
-                    local hay = (r.name .. " " .. (r.effect or "") .. " " .. p.name):lower()
+                    local raid = C.RaidWords and C.RaidWords({ id = id, reagents = r.reagents }) or ""
+                    local hay = (r.name .. " " .. (r.effect or "") .. " " .. p.name .. " " .. raid):lower()
                     local hit = true
                     for _, w in ipairs(words or {}) do
                         if not hay:find(w, 1, true) then hit = false break end

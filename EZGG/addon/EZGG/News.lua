@@ -9,6 +9,17 @@ FP.News = N
 -- each, three or four per version. The full list stays in CHANGELOG.md.
 N.ENTRIES = {
     {
+        version = "0.3.54",
+        items = {
+            { "Find crafted Tier 1 recipes",
+              "Open Crafting > Raid Tier 1 on a leatherworker, blacksmith or tailor. Pieces are grouped by class and spec, with your class first." },
+            { "See which armor slots you can learn",
+              "Patterns are marked Can learn or Locked, with the quest that opens the next slot. Click the vendor line for a map arrow." },
+            { "More mounts count as epic",
+              "The random mount button now includes Cerulean Prideclaw and seven other 100% mounts it was leaving out." },
+        },
+    },
+    {
         version = "0.3.53",
         items = {
             { "Plan your Tier 1 run",

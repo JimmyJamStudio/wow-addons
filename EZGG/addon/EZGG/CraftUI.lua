@@ -12,7 +12,7 @@ local WRITS_TAB = "writs"
 local FAVOR_TAB = "favor"
 local LOOKUP_TAB = "lookup"
 
-local win, scroll, content, search, planBtn, allBtn, profitBtn, specsBtn, groupSetBtn, showBtn, sortBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
+local win, scroll, content, search, planBtn, allBtn, raidBtn, profitBtn, specsBtn, groupSetBtn, showBtn, sortBtn, ahBtn, trackBtn, clearBtn, arrowsBtn, nearBtn, writAHBtn, skillBar
 local tabs, rows = {}, {}
 local lookupBtns = {}
 local collapsedSections = {}
@@ -133,6 +133,20 @@ local function recipeTooltip(row)
             colored(e), learnAt, d[2], d[3], d[4]), 1, 1, 1)
     else
         GameTooltip:AddLine(colored(e) .. "  |cffc4c9d2new on Forever: skill colours unknown|r", 1, 1, 1)
+    end
+    local tier = C.TierInfo(e.id)
+    if tier and not e.learned then
+        local s = C.TierUnlocks().slots[tier.slot]
+        if s.state == "open" then
+            GameTooltip:AddLine(tier.slot .. ": you can learn this slot's patterns.", 0.2, 1, 0.6, true)
+        elseif s.state == "pick" then
+            GameTooltip:AddLine(tier.slot .. ": you can learn this only if it's the slot you picked. If not, the next pick comes with "
+                .. s.step.name .. " (" .. s.step.repName .. ").", 1, 0.82, 0, true)
+        else
+            GameTooltip:AddLine(string.format("%s: locked until the quest %s (%s with Guardians of Hyjal).",
+                tier.slot, s.step.name, s.step.repName), 1, 0.5, 0.25, true)
+        end
+        GameTooltip:AddLine("The finished pieces bind when equipped, so another crafter can make the slots you can't.", 0.82, 0.86, 0.92, true)
     end
     if e.spec then
         local sp = C.SpecInfo and C.SpecInfo(e.spec)
@@ -441,7 +455,8 @@ local function searchResults(prof, text)
         local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
         if not hidden and C.Craftable(r) and r.name then
             local sum = r.craftedItemId and C.ItemSummary and C.ItemSummary(r.craftedItemId) or ""
-            if matchesWords((r.name .. " " .. sum):lower(), words) then
+            local raid = C.RaidWords({ id = id, reagents = r.reagents })
+            if matchesWords((r.name .. " " .. sum .. " " .. raid):lower(), words) then
                 local e = entryFor(prof, id, r)
                 if e then out[#out + 1] = e end
             end
@@ -519,7 +534,7 @@ local function buildAllRecipes(prof, text)
                 local srcStr = sourceText(e, true)
                 local spTag = e.spec and C.SpecName(e.spec)
                 local sum = e.craftedItemId and C.ItemSummary and C.ItemSummary(e.craftedItemId) or ""
-                local hay = (e.name .. " " .. srcStr .. " " .. (spTag or "") .. " " .. sum):lower()
+                local hay = (e.name .. " " .. srcStr .. " " .. (spTag or "") .. " " .. sum .. " " .. C.RaidWords(e)):lower()
                 local wanted = show == "all" or (show == "known") == (e.learned and true or false)
                 if wanted and matchesWords(hay, words) then
                     e._srcStr = withStat(e, srcStr)
@@ -865,6 +880,9 @@ local function buildProfession(plan)
     if view == "specs" and C.SPECS and C.SPECS[prof.id] then
         buildSpecs(prof, text:len() >= 2 and text or "")
         return
+    elseif view == "raid" and C.HasTierRecipes(prof.id) then
+        UI.BuildRaid(prof, text:len() >= 2 and text or "")
+        return
     elseif view == "all" then
         buildAllRecipes(prof, text:len() >= 2 and text or "")
         return
@@ -1013,6 +1031,88 @@ local function buildProfession(plan)
         local right = e.soon and ("At " .. e.req) or pct(e.chance)
         addLine("learn", colored(e), withStat(e, sourceText(e, true)), right, e, plus(e))
     end, "No unlearned recipes give skill-ups at your level.", "learn:" .. prof.id)
+end
+
+---------------------------------------------------------------------------
+-- Raid Tier 1 view: the crafted tier pieces by class and spec, then other raid crafts
+---------------------------------------------------------------------------
+local TIER_STATE = { open = "|cff6bb0ffCan learn|r", pick = "|cffffd240If picked|r", locked = "|cffff8040Locked|r" }
+
+-- "Slots you can learn" and what opens the next one.
+local function addTierSlots(unlocks)
+    local open, pick, locked, step = {}, {}, {}, nil
+    for _, slot in ipairs({ "Legs", "Hands", "Shoulders", "Feet" }) do
+        local s = unlocks.slots[slot]
+        local list = s.state == "open" and open or s.state == "pick" and pick or locked
+        list[#list + 1] = slot
+        step = step or s.step
+    end
+    local text = "|cff8a909eSlots you can learn:|r " .. (#open > 0 and "|cff33f29e" .. table.concat(open, ", ") .. "|r" or "none yet")
+    if #pick > 0 then text = text .. " |cff8a909eand the one you picked of|r |cffffd240" .. table.concat(pick, ", ") .. "|r" end
+    if #locked > 0 then text = text .. "   |cff8a909eLocked:|r |cffff8040" .. table.concat(locked, ", ") .. "|r" end
+    local tip = "Legs come first. After that, each quest from Aisarra Nightmeadow opens one more slot of your choice, and the slots you skip stay locked until the next quest:"
+    for i, st in ipairs(C.TIER_STEPS) do
+        tip = tip .. string.format("\n%s (%s): %s", st.name, st.repName,
+            i == 1 and "legs" or i == 2 and "pick hands, shoulders or feet" or i == 3 and "pick one of the two left" or "the last slot")
+    end
+    lines[#lines + 1] = { kind = "note", left = text, mid = "", right = "", tip = tip }
+    if step then
+        local names = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+        local have = unlocks.standing and names[unlocks.standing]
+        lines[#lines + 1] = { kind = "note", mid = "", right = "", tip = tip,
+            left = string.format("|cff8a909eNext slot:|r %s |cff8a909e(%s with Guardians of Hyjal%s)|r",
+                step.name, step.repName, have and ", you're " .. have or "") }
+    end
+end
+
+function UI.BuildRaid(prof, text)
+    local lib = C.Lib()
+    local words = searchWords(text)
+    local list, known, total = {}, 0, 0
+    for id, r in pairs(lib:GetRecipes(prof.id) or {}) do
+        local hidden = lib.IsHiddenRecipe and lib:IsHiddenRecipe(id)
+        local tier = C.TierInfo(id)
+        if not hidden and r.name and C.Craftable(r) and (tier or C.IsRaidCraft({ id = id, reagents = r.reagents })) then
+            local e = entryFor(prof, id, r)
+            if e then
+                if tier then
+                    total = total + 1
+                    if e.learned then known = known + 1 end
+                end
+                local src = sourceText(e, true)
+                local sum = e.craftedItemId and C.ItemSummary and C.ItemSummary(e.craftedItemId) or ""
+                if matchesWords((e.name .. " " .. src .. " " .. sum .. " " .. C.RaidWords(e)):lower(), words) then
+                    e._mid = (tier and ("|cffffd240" .. tier.slot .. "|r |cff646c7a·|r ") or "") .. withStat(e, src)
+                    list[#list + 1] = e
+                end
+            end
+        end
+    end
+    local bags, bank = C.Inventory()
+    local have = (bags[C.TIER_ESSENCE] or 0) + (bank[C.TIER_ESSENCE] or 0)
+    addLine("note", string.format("Crafted Raid Tier 1 for %s: |cff33f29e%d|r known / |cffffffff%d|r total.  You have |cffffffff%d|r %s.",
+        prof.name, known, total, have, (itemName(C.TIER_ESSENCE):gsub("^item %d+$", "Malleable Essence of Nature"))))
+    local zone, areaID, x, y = C.NpcLocation(C.TIER_VENDOR)
+    lines[#lines + 1] = {
+        kind = "note", mid = "", right = "",
+        left = "|cff8a909ePatterns:|r Aisarra Nightmeadow |cff6bb0ff(" .. zone .. ")|r|cff8a909e, 8 essence for legs and 6 for the rest. Click for a map arrow.|r",
+        tip = "Click to set a map arrow to Aisarra Nightmeadow in " .. zone .. ".",
+        click = function() C.WaypointTo("Raid Tier 1 patterns", "Aisarra Nightmeadow", areaID, x, y, zone) end,
+    }
+    local unlocks = C.TierUnlocks()
+    addTierSlots(unlocks)
+    addLine("gap")
+    if #list == 0 then
+        addLine("note", "|cff8a909eNo raid recipes match your filter.|r")
+        return
+    end
+    for _, g in ipairs(C.GroupRecipesBySet(prof.id, list)) do
+        addSection(string.format("%s  |cff8a909e(%d/%d known)|r", g.name, g.known, #g.items), g.items, function(e)
+            local tier = C.TierInfo(e.id)
+            local right = e.learned and "|cff33f29eKnown|r" or (tier and TIER_STATE[unlocks.slots[tier.slot].state]) or ""
+            addLine("all", levelTag(e) .. colored(e), e._mid, right, e, plus(e))
+        end, "", "raid:" .. prof.id .. ":" .. g.name, false)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1521,9 +1621,12 @@ local function build()
         "Complete recipe catalog for this profession with exact NPC sources, locations, and specialization tags.")
     allBtn:SetPoint("LEFT", planBtn, "RIGHT", 4, 0)
 
+    raidBtn = viewTab("Raid Tier 1", 92, "raid",
+        "The crafted Raid Tier 1 pieces this profession can make, by class and spec with your own class first, and where to buy the patterns.")
+
     profitBtn = viewTab("Profit", 70, "profit",
         "What each recipe you know earns at current Auction House prices: sale price after the AH cut, minus the materials. Uses your last AH scan.")
-    profitBtn:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
+    -- Placed in UI.Update: after Raid Tier 1 when the profession has it, else after All Recipes.
 
     specsBtn = viewTab("Specializations", 118, "specs",
         "Specializations guide: unlock quests, trainers, required items, and every specialization-exclusive recipe.")
@@ -1694,10 +1797,19 @@ function UI.Update()
     if onProf and FP.db.craftView == "specs" and not hasSpecs then
         FP.db.craftView = "plan"
     end
+    local hasTier = onProf and current and C.HasTierRecipes(current.id) or false
+    if onProf and FP.db.craftView == "raid" and not hasTier then
+        FP.db.craftView = "plan"
+    end
     local view = FP.db.craftView or "plan"
     if view == "known" then view = "plan" end
     planBtn:SetShown(onProf)
     allBtn:SetShown(onProf)
+    raidBtn:SetShown(hasTier)
+    raidBtn:ClearAllPoints()
+    raidBtn:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
+    profitBtn:ClearAllPoints()
+    profitBtn:SetPoint("LEFT", hasTier and raidBtn or allBtn, "RIGHT", 4, 0)
     profitBtn:SetShown(onProf)
     specsBtn:SetShown(hasSpecs)
     if groupSetBtn then
@@ -1721,6 +1833,7 @@ function UI.Update()
     if onProf then
         planBtn:SetActive(view == "plan")
         allBtn:SetActive(view == "all")
+        raidBtn:SetActive(view == "raid")
         profitBtn:SetActive(view == "profit")
         specsBtn:SetActive(view == "specs")
     end
@@ -1732,6 +1845,8 @@ function UI.Update()
         search.hint:SetText("Any recipe or enchant")
     elseif view == "all" then
         search.hint:SetText("Search name, stat, zone")
+    elseif view == "raid" then
+        search.hint:SetText("Class, spec, slot, stat")
     elseif view == "specs" then
         search.hint:SetText("Filter spec recipes")
     elseif view == "profit" then
@@ -1833,6 +1948,20 @@ function UI.ShowLookup(text)
     scroll:SetVerticalScroll(0)
 end
 
+-- Crafted Raid Tier 1: the profession you had open if it makes tier pieces, else your first
+-- that does. Without one, Recipe Costs lists every profession's.
+function UI.ShowRaid()
+    if not win then build() end
+    local pick
+    for _, p in ipairs(C.Professions()) do
+        if C.HasTierRecipes(p.id) and (not pick or p.id == UI.selected) then pick = p.id end
+    end
+    if not pick then UI.ShowLookup("raid tier 1") return end
+    FP.db.craftView = "raid"
+    UI.ShowTab(pick)
+    scroll:SetVerticalScroll(0)
+end
+
 function UI.ShowGoals() UI.ShowTab(GOALS_TAB) end
 function UI.ShowWrits() UI.ShowTab(WRITS_TAB) end
 function UI.ShowFavor() UI.ShowTab(FAVOR_TAB) end
@@ -1842,3 +1971,4 @@ FP:On("BAG_UPDATE_DELAYED", soon)
 FP:On("SKILL_LINES_CHANGED", soon)
 FP:On("GET_ITEM_INFO_RECEIVED", soon)
 FP:On("TRAIT_CONFIG_UPDATED", soon)
+FP:On("QUEST_TURNED_IN", soon)

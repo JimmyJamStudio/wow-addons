@@ -37,6 +37,9 @@ fails(#update == 1 and update[1].version == "0.3.52" and #update[1].items == 4,
 update = N.Pending("0.3.52", "0.3.53")
 fails(#update == 1 and update[1].version == "0.3.53" and #update[1].items == 4,
     "the 0.3.53 upgrade shows one four-item card")
+update = N.Pending("0.3.53", "0.3.54")
+fails(#update == 1 and update[1].version == "0.3.54" and #update[1].items == 3,
+    "the 0.3.54 upgrade shows one three-item card")
 local shown
 N.ENTRIES = {
     { version = "0.3.47", items = { { "C", "c" } } },

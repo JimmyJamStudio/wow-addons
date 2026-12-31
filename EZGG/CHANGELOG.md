@@ -4,6 +4,15 @@ All notable changes to **EZGG** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.54] - 2026-12-31
+
+- The random mount button no longer leaves out some 100% mounts when "Epic (100%) only when available" is on: **Cerulean Prideclaw**, Mossmane Groverunner, Spectral Bear, Spectral Wolf Pack, Crimson Rooster, Verdant Sea Turtle, Pack Kodo and Venomhide Ravasaur. Their spell text doesn't give a speed.
+- Striped Nightsaber (60%) no longer counts as a 100% mount.
+- **Crafting → Raid Tier 1** is a new tab for Leatherworking, Blacksmithing and Tailoring. It lists every crafted Tier 1 piece by class and spec, with your own class first, and shows how much Malleable Essence of Nature you have. Click the pattern line for a map arrow to Aisarra Nightmeadow in Mount Hyjal, who sells all 72 patterns.
+- The Raid Tier 1 tab also shows which armor slots you can learn. Legs come first at Friendly with Guardians of Hyjal. After that, each quest from Aisarra Nightmeadow opens one more slot of your choice, and the others stay locked until the next one. Patterns are marked **Can learn** or **Locked**, and the tab names the quest and reputation you need next. The Revered and Exalted steps are marked "likely" because they aren't confirmed in game yet.
+- Tier pieces are also at the top of **All Recipes** and **Recipe Costs** when recipes are grouped by set. Before, priest and warrior pieces were at the bottom under "Other Recipes".
+- Recipe searches now understand words like **tier 1**, **raid**, a class, a spec or a slot. Try "tier 1 druid legs".
+
 ## [0.3.53] - 2026-12-30
 
 - The tracker merges duplicate dungeon headings and groups quests by wing in Dire Maul, Blackrock Spire, Stratholme and Maraudon.

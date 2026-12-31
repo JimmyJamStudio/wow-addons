@@ -153,4 +153,88 @@ do
         end
     end
 end
+-- Crafted Raid Tier 1: every listed spell is a real recipe, grouped by class and spec, own class first.
+do
+    local C = FP.Crafting
+    local lib = C.Lib()
+    local savedClass = _G.UnitClass
+    _G.UnitClass = function() return "Shaman", "SHAMAN" end
+    local tierTotal, vendorTotal = 0, 0
+    local want = { [165] = 9, [164] = 5, [197] = 4 }
+    for prof, sets in pairs(want) do
+        fails(C.HasTierRecipes(prof), "Profession " .. prof .. " has tier recipes")
+        local list = {}
+        for id, r in pairs(lib:GetRecipes(prof)) do
+            if r.name and r.reagents and not lib:IsHiddenRecipe(id) then
+                list[#list + 1] = { id = id, name = r.name, req = r.requiredSkill or 0, reagents = r.reagents }
+            end
+        end
+        local groups, n = C.GroupRecipesBySet(prof, list), 0
+        for i, g in ipairs(groups) do
+            local isTier = g.name:find("Raid Tier 1", 1, true) == 1
+            if isTier then
+                n = n + 1
+                fails(i == n, "Tier sets come before every other group: " .. g.name)
+                fails(#g.items == 4, g.name .. " has 4 pieces, got " .. #g.items)
+                fails(C.TierInfo(g.items[1].id).slot == "Legs" and C.TierInfo(g.items[4].id).slot == "Feet", g.name .. " is in slot order")
+            end
+            for _, e in ipairs(g.items) do
+                -- The materials prove a piece is in the right place: 3 or 5 essence is tier, 1 to 4 is other gear.
+                if C.TierInfo(e.id) then
+                    tierTotal = tierTotal + 1
+                    local legs = C.TierInfo(e.id).slot == "Legs"
+                    fails(isTier and e.reagents[C.TIER_ESSENCE] == (legs and 5 or 3), e.name .. " takes the right essence")
+                    local src = FP.RecipeSources(lib, e.id)
+                    local v = src and src.vendor and src.vendor[1]
+                    if v and v.id == C.TIER_VENDOR and v.name == "Aisarra Nightmeadow" then vendorTotal = vendorTotal + 1 end
+                elseif e.reagents[C.TIER_ESSENCE] then
+                    fails(g.name:find("Raid Crafts", 1, true) == 1, e.name .. " is a raid craft, got " .. g.name)
+                end
+            end
+        end
+        fails(n == sets, "Profession " .. prof .. " has " .. sets .. " tier sets, got " .. n)
+        if prof == 165 then
+            fails(groups[1].name:find("Shaman", 1, true) and groups[3].name:find("Shaman", 1, true) and groups[4].name:find("Druid", 1, true),
+                "Your own class comes first, got " .. groups[1].name)
+        end
+    end
+    fails(tierTotal == 72 and vendorTotal == 72, "72 tier recipes, all with their vendor: " .. tierTotal .. ", " .. vendorTotal)
+    fails(not C.HasTierRecipes(185), "Cooking has no tier recipes")
+    local zone, area, x, y = C.NpcLocation(C.TIER_VENDOR)
+    fails(zone == "Mount Hyjal" and area == 616 and x > 70 and y > 51, "The pattern vendor has a spot without QuestieDB")
+    local function count(...) local _, n = P.Lookup({ ... }) return n end
+    fails(count("tier", "1") == 72, "Searching tier 1 finds all 72, got " .. count("tier", "1"))
+    fails(count("tier", "1", "druid", "legs") == 4, "tier 1 druid legs finds one per spec, got " .. count("tier", "1", "druid", "legs"))
+    fails(count("raid") >= 72 + 15, "Searching raid also finds the other raid crafts, got " .. count("raid"))
+    _G.UnitClass = savedClass
+
+    -- Which slots a crafter may learn: legs, then one more pick with each quest.
+    local savedQL, savedLearned = _G.C_QuestLog, C.IsLearned
+    local done, learned = {}, {}
+    _G.C_QuestLog = { IsQuestFlaggedCompleted = function(id) return done[id] or false end }
+    C.IsLearned = function(prof, id) return learned[id] == prof end
+    local function states()
+        local s = C.TierUnlocks().slots
+        return s.Legs.state .. " " .. s.Hands.state .. " " .. s.Shoulders.state .. " " .. s.Feet.state,
+            (s.Feet.step or {}).repName
+    end
+    local function expect(want, wantRep, what)
+        local got, rep = states()
+        fails(got == want and rep == wantRep, what .. ": " .. got .. " / " .. tostring(rep))
+    end
+    expect("locked locked locked locked", "Honored", "New crafter")
+    done[96344] = true
+    expect("open locked locked locked", "Honored", "After Friendly Advice only legs are open")
+    done[96366] = true
+    expect("open pick pick pick", "likely Revered", "Picked, but no pattern shows which slot")
+    learned[1292921] = 165   -- Grovekeeper Grips (hands)
+    expect("open open locked locked", "likely Revered", "Picking hands locks the other two")
+    done[96367] = true; learned[1292923] = 165
+    expect("open open open locked", "likely Exalted", "The second pick leaves one locked")
+    done[96368] = true
+    expect("open open open open", nil, "The last quest opens everything")
+    done = {}
+    expect("open open open locked", "likely Exalted", "Known patterns count without the quest flags")
+    _G.C_QuestLog, C.IsLearned = savedQL, savedLearned
+end
 print("OK test-lookup (" .. total .. " recipes)")

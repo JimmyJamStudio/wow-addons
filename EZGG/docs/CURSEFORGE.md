@@ -1,6 +1,6 @@
 # EZGG CurseForge listing
 
-[Copy the public description](CURSEFORGE-DESCRIPTION.md) into the project description editor. This draft reflects v0.3.53. Keep unreleased changes out until the corresponding build ships.
+[Copy the public description](CURSEFORGE-DESCRIPTION.md) into the project description editor. This draft reflects v0.3.54. Keep unreleased changes out until the corresponding build ships.
 
 Release notes come from the matching version in [CHANGELOG.md](../CHANGELOG.md). The upload script attaches them to the release file. The project description is maintained separately.
 

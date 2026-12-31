@@ -247,6 +247,32 @@ for _ = 1, 20 do
         "preferEpic=true strictly filters Random mode to 100% epic mount (ID 2), got " .. tostring(summonedIDs[#summonedIDs]))
 end
 
+-- Some level-60 mounts give no speed in their spell text; they're 100% mounts and must be rolled too.
+for spellID, name in pairs({
+    [1309109] = "Cerulean Prideclaw", [1309381] = "Mossmane Groverunner", [1302661] = "Spectral Bear",
+    [1321233] = "Spectral Wolf Pack", [1321221] = "Crimson Rooster", [1321200] = "Verdant Sea Turtle",
+    [1301636] = "Pack Kodo", [64659] = "Venomhide Ravasaur",
+}) do
+    spellDesc[spellID] = "Summons and dismisses this mount."
+    journalMounts[4] = { name = name, spellID = spellID, icon = 132266, isUsable = true, isCollected = true, isFav = false }
+    local saw = false
+    for _ = 1, 20 do
+        clickMount(mb)
+        local last = summonedIDs[#summonedIDs]
+        fails(last ~= 1, "preferEpic=true still skips the 60% mount with " .. name .. " owned")
+        if last == 4 then saw = true end
+    end
+    fails(saw, "preferEpic=true rolls " .. name .. " as a 100% mount")
+end
+-- Striped Nightsaber is a 60% mount, unlike the level-60 Nightsaber.
+spellDesc[10793] = "Summons and dismisses a rideable Sabre Cat."
+journalMounts[4] = { name = "Striped Nightsaber", spellID = 10793, icon = 132266, isUsable = true, isCollected = true, isFav = false }
+for _ = 1, 20 do
+    clickMount(mb)
+    fails(summonedIDs[#summonedIDs] == 2, "preferEpic=true skips Striped Nightsaber (60%)")
+end
+journalMounts[4] = nil
+
 -- Unchecking preferEpic allows both 60% (ID 1) and 100% (ID 2) mounts to be rolled!
 FP.db.mountBtn.preferEpic = false
 local sawRegular, sawEpic = false, false

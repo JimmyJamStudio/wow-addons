@@ -863,6 +863,24 @@ if target == "lookup" then
     FP.CraftUI.Update()
     snap("lookup_browse", "Recipe Costs: browse Enchanting by slot", _G.EZGGCrafting)
     FP.Goals.Set(333, 20034, 1)
+    -- Raid Tier 1: from the shortcut, then the same sets on top of All Recipes.
+    local realClass = _G.UnitClass
+    _G.UnitClass = function() return "Shaman", "SHAMAN" end
+    -- A leatherworker at Honored who picked hands.
+    local realUnlocks = FP.Crafting.TierUnlocks
+    local nextStep = FP.Crafting.TIER_STEPS[3]
+    FP.Crafting.TierUnlocks = function()
+        return { standing = 6, slots = { Legs = { state = "open" }, Hands = { state = "open" },
+            Shoulders = { state = "locked", step = nextStep }, Feet = { state = "locked", step = nextStep } } }
+    end
+    FP.CraftUI.ShowRaid()
+    snap("raid_tier", "Crafting: Raid Tier 1", _G.EZGGCrafting)
+    FP.Crafting.TierUnlocks = realUnlocks
+    FP.db.craftView = "all"
+    FP.CraftUI.Update()
+    snap("raid_tier_all", "Crafting: All Recipes, tier sets on top", _G.EZGGCrafting)
+    _G.UnitClass = realClass
+    FP.db.craftView = "plan"
     FP.CraftUI.ShowGoals()
     snap("lookup_queue", "Queue: an enchant's materials", _G.EZGGCrafting)
     for _, data in ipairs({

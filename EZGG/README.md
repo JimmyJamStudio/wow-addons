@@ -58,6 +58,7 @@ Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes.
 - **Recipe Costs (`/ezgg cost crusader`):** What the materials cost for any recipe or enchant, even for professions you don't have. Search by name or effect, or browse a profession. Prices come from your last AH scan or a vendor, whichever is cheaper, and **+** puts the materials on your shopping list.
 - **What to farm** — Open **Market → Farm** or type `/ezgg farm`. Search with `/ezgg farm turtle` or `/ezgg farm wool`. Choose **Rises** for materials above their usual price or **Drops** for those below it. EZGG uses the median of earlier daily lows over 14 days. **All mats** also includes flat prices, old quotes and materials without enough history. **Top moves** puts thin supply and possible spikes lower down. You can also sort by percentage change, unit price, supply, name or **Net 20** (estimated proceeds from selling 20 after the AH cut). Supply counts units listed for sale.
 - **Material prices** — Click **Mats** beside a recipe in **Profit** or **Recipe Costs** to see each ingredient's price change and the difference in cost per craft. EZGG uses the cheaper vendor or auction price for totals. Click a material with auction history to open its chart.
+- **Crafted Raid Tier 1 (`/ezgg craft` → Raid Tier 1):** Every crafted Tier 1 piece for Leatherworking, Blacksmithing and Tailoring by class and spec, which armor slots you can learn, and a map arrow to the pattern vendor.
 - **Craft Profits (`/ezgg profit`, or *Craft profits* in the Market window):** Every recipe you know, priced from your last AH scan: what it sells for after the 5% AH cut, what the materials cost (the cheaper of the AH or a vendor), and the profit per craft, best earners first. Hover for the breakdown, how many you can make right now, and whether crafting beats selling the materials you farmed. Reads your recipes from your own profession window, so no other addon is needed.
 - **Recipes you could learn now** shows unlearned recipes with estimated profit, fresh prices first. **Old prices** means at least one price is over a week old. Hover to see when items were listed. A scan only refreshes items it finds. If Market says **Incomplete scan**, click **Scan AH** again.
 - **Gold Ledger (`/ezgg gold`, or *Gold* in the Market window):** Money in and out by source (AH sales with item and AH cut, vendors, loot, quests, repairs, flights, training, deposits...) for today, yesterday, 7 or 30 days, per character or across all of them, plus net AH profit, best sellers and every character's gold.
@@ -83,7 +84,7 @@ Open `/ezgg raid` or `/ezgg prep` for Minimum and Full prep on all nine classes.
 Search for **EZGG** in the CurseForge app (under WoW: Forever `1.60.1`) and click **Install**.
 
 ### Option 2: Manual / Windows Installer
-1. Download `EZGG-0.3.53.zip` (or `EZGG-0.3.53-Windows-Installer.zip`) from Releases.
+1. Download `EZGG-0.3.54.zip` (or `EZGG-0.3.54-Windows-Installer.zip`) from Releases.
 2. Extract the `EZGG` folder into `World of Warcraft\_forever_\Interface\AddOns\EZGG`.
 3. Launch WoW: Forever and run `/ezgg` (or click the sculpted **EZ GG** button on your minimap).
 

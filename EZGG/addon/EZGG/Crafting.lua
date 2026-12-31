@@ -1321,8 +1321,14 @@ end
 -- Look up an NPC's zone & coords from optional QuestieDB (or FP.ZONES).
 -- Returns (zoneName, areaID, x, y) or nil.
 local npcLocCache = {}
+-- Spots EZGG's own collector recorded, so they work without QuestieDB: { zone, areaID, x, y }.
+local NPC_SPOTS = {
+    [264797] = { "Mount Hyjal", 616, 70.9, 51.4 }, -- Aisarra Nightmeadow (Raid Tier 1 patterns)
+}
 function C.NpcLocation(npcID)
     if not npcID then return nil end
+    local spot = NPC_SPOTS[npcID]
+    if spot then return spot[1], spot[2], spot[3], spot[4] end
     local cached = npcLocCache[npcID]
     if cached ~= nil then
         if cached == false then return nil end
@@ -1867,6 +1873,129 @@ local function classifyUtilityOrCategory(profID, name, summary)
     return nil, nil
 end
 
+---------------------------------------------------------------------------
+-- Crafted Raid Tier 1 (each item is "Unique-Equipped: Artisan's Tier")
+---------------------------------------------------------------------------
+C.TIER_ESSENCE = 274030   -- Malleable Essence of Nature: pays for the patterns and goes into every piece
+C.TIER_VENDOR = 264797    -- Aisarra Nightmeadow, Mount Hyjal
+local TIER_SLOTS = { "Legs", "Hands", "Shoulders", "Feet" }
+-- { class, spec or nil, set name, profession, recipe spell of each slot in TIER_SLOTS order }.
+-- Sets and classes are from the items themselves; the spec is read off the set bonuses.
+local TIER_SETS = {
+    { "DRUID",   "Balance",      "Grovekeeper Eclipse",      165, 1292920, 1292921, 1292923, 1292924 },
+    { "DRUID",   "Feral",        "Grovekeeper Ferocity",     165, 1292925, 1292926, 1292927, 1292928 },
+    { "DRUID",   "Feral Tank",   "Grovekeeper Rage",         165, 1292933, 1292934, 1292935, 1292936 },
+    { "DRUID",   "Restoration",  "Grovekeeper Raiment",      165, 1292929, 1292930, 1292931, 1292932 },
+    { "HUNTER",  nil,            "Wildstalker Armor",        165, 1292937, 1292938, 1292939, 1292940 },
+    { "MAGE",    nil,            "Manaflare Regalia",        197, 1292941, 1292942, 1292943, 1292944 },
+    { "PALADIN", "Holy",         "Justice Armor",            164, 1292949, 1292950, 1292951, 1292952 },
+    { "PALADIN", "Protection",   "Justice Battleplate",      164, 1292953, 1292954, 1292955, 1292956 },
+    { "PALADIN", "Retribution",  "Justice Battlegear",       164, 1292945, 1292946, 1292947, 1292948 },
+    { "PRIEST",  "Healing",      "Vestments of Conviction",  197, 1292961, 1292962, 1292963, 1292964 },
+    { "PRIEST",  "Shadow",       "Raiments of Conviction",   197, 1292957, 1292958, 1292959, 1292960 },
+    { "ROGUE",   nil,            "Grimstitch Armor",         165, 1292965, 1292966, 1292967, 1292968 },
+    { "SHAMAN",  "Elemental",    "The Spiritcaller's Storm", 165, 1299914, 1299915, 1299916, 1299917 },
+    { "SHAMAN",  "Enhancement",  "The Spiritcaller's Rage",  165, 1292969, 1292970, 1292971, 1292972 },
+    { "SHAMAN",  "Restoration",  "The Spiritcaller",         165, 1292973, 1292974, 1292975, 1292976 },
+    { "WARLOCK", nil,            "Demonheart Raiment",       197, 1292977, 1292978, 1292979, 1292980 },
+    { "WARRIOR", "Arms & Fury",  "Battlegear of Glory",      164, 1292981, 1292982, 1292983, 1292984 },
+    { "WARRIOR", "Protection",   "Battleplate of Glory",     164, 1292985, 1292986, 1292987, 1292988 },
+}
+local tierBySpell, tierProfs = {}, {}
+for rank, s in ipairs(TIER_SETS) do
+    local class = s[1]:sub(1, 1) .. s[1]:sub(2):lower()
+    local title = "Raid Tier 1 · " .. class .. (s[2] and (" · " .. s[2]) or "")
+    tierProfs[s[4]] = true
+    for i, slot in ipairs(TIER_SLOTS) do
+        tierBySpell[s[4 + i]] = {
+            class = s[1], prof = s[4], set = s[3], slot = slot, slotIndex = i, rank = rank, title = title,
+            words = ("raid tier 1 tier1 t1 crafted tier set " .. class .. " " .. (s[2] or "") .. " " .. s[3] .. " " .. slot):lower(),
+        }
+    end
+end
+
+-- The tier piece a recipe makes: { class, prof, set, slot, slotIndex, rank, title, words }, or nil.
+function C.TierInfo(spellID) return spellID and tierBySpell[spellID] or nil end
+function C.HasTierRecipes(profID) return tierProfs[profID] == true end
+
+-- Who may learn what: legs first, then one more slot of your choice with each later quest
+-- from the pattern vendor. The quest texts say the slots you pass over come later.
+-- "likely": the standing is from one guide or the quest's name, not confirmed in game.
+C.TIER_FACTION = 2765   -- Guardians of Hyjal
+C.TIER_STEPS = {
+    { quest = 96344, name = "Friendly Advice",        repName = "Friendly" },   -- legs
+    { quest = 96366, name = "Honorable Mentions",     repName = "Honored" },    -- pick one of three
+    { quest = 96367, name = "A Crafter's Reverence",  repName = "likely Revered" },    -- pick one of the two left
+    { quest = 96368, name = "Exalted At Last",        repName = "likely Exalted" },    -- the last one
+}
+
+local function questDone(id)
+    local fn = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+    if not fn then return false end
+    local ok, yes = pcall(fn, id)
+    if not ok or (issecretvalue and issecretvalue(yes)) then return false end
+    return yes and true or false
+end
+
+local function factionStanding(id)
+    local standing
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local ok, d = pcall(C_Reputation.GetFactionDataByID, id)
+        standing = ok and type(d) == "table" and d.reaction
+    elseif GetFactionInfoByID then
+        local ok, _, _, s = pcall(GetFactionInfoByID, id)
+        standing = ok and s
+    end
+    if issecretvalue and issecretvalue(standing) then return nil end
+    return type(standing) == "number" and standing or nil
+end
+
+-- What this character may learn: { standing, slots = { [slot] = { state, step } } }.
+-- state is "open", "locked" (step = what opens it next) or "pick" (a slot was picked, but no
+-- pattern learned yet shows which one; the game doesn't tell addons).
+function C.TierUnlocks()
+    local steps = C.TIER_STEPS
+    local knows, opened, picks = {}, 0, 0
+    for spellID, t in pairs(tierBySpell) do
+        if not knows[t.slot] and C.IsLearned(t.prof, spellID) then
+            knows[t.slot] = true
+            if t.slot ~= "Legs" then opened = opened + 1 end
+        end
+    end
+    for i = 2, #steps do
+        if questDone(steps[i].quest) then picks = picks + 1 end
+    end
+    if picks < opened then picks = opened end
+    local out = { standing = factionStanding(C.TIER_FACTION), slots = {} }
+    for _, slot in ipairs(TIER_SLOTS) do
+        local s = { state = "open" }
+        if slot == "Legs" then
+            if not knows.Legs and picks == 0 and not questDone(steps[1].quest) then s.state, s.step = "locked", steps[1] end
+        elseif not knows[slot] and picks < 3 then
+            s.state, s.step = picks > opened and "pick" or "locked", steps[picks + 2]
+        end
+        out.slots[slot] = s
+    end
+    return out
+end
+
+-- Other gear made with the raid essence. Reagents are { [itemID] = n }, or a list of { id = } from Profit.
+function C.IsRaidCraft(e)
+    if not e or tierBySpell[e.id] or not e.reagents then return false end
+    if e.reagents[C.TIER_ESSENCE] then return true end
+    for _, rg in ipairs(e.reagents) do
+        if type(rg) == "table" and rg.id == C.TIER_ESSENCE then return true end
+    end
+    return false
+end
+
+-- Extra search words for a recipe ("tier 1 druid legs"), "" when it has none.
+function C.RaidWords(e)
+    local t = e and tierBySpell[e.id]
+    if t then return t.words end
+    return C.IsRaidCraft(e) and "raid craft" or ""
+end
+
 -- Group a list of recipe entries into ordered `{ name, items, maxReq, order }` sets.
 function C.GroupRecipesBySet(profID, list)
     local prefixes = SET_PREFIXES[profID]
@@ -1874,11 +2003,21 @@ function C.GroupRecipesBySet(profID, list)
     local dynCounts = {} -- [prefix] = count (for automatic detection of Forever custom sets)
     local dynName = {}
 
+    local _, myClass
+    if UnitClass then _, myClass = UnitClass("player") end
+
     for i, e in ipairs(list) do
         local name = e.name or ""
         local matched, ord
+        -- 0. Raid Tier 1 first, your own class at the very top, then the other raid crafts
+        local tier = C.TierInfo(e.id)
+        if tier then
+            matched, ord = tier.title, (tier.class == myClass and -2 or -1) + tier.rank / 100
+        elseif C.IsRaidCraft(e) then
+            matched, ord = "Raid Crafts (Malleable Essence of Nature)", 0
+        end
         -- 1. Check explicit iconic sets (longest-prefix ordered)
-        if prefixes then
+        if not matched and prefixes then
             local low = name:lower()
             for _, p in ipairs(prefixes) do
                 if low:find(p[1]:lower(), 1, true) == 1 then
@@ -1939,6 +2078,8 @@ function C.GroupRecipesBySet(profID, list)
     for _, g in ipairs(groups) do
         table.sort(g.items, function(a, b)
             if (a.req or 0) ~= (b.req or 0) then return (a.req or 0) < (b.req or 0) end
+            local ta, tb = C.TierInfo(a.id), C.TierInfo(b.id)
+            if ta and tb and ta.slotIndex ~= tb.slotIndex then return ta.slotIndex < tb.slotIndex end
             return (a.name or "") < (b.name or "")
         end)
     end
